@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -22,8 +23,24 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from backend.config import DEFAULT_MODULE_ID, LUA_DIR, SUPPORTED_MODULES, RuntimeSettings
+from backend.config import (
+    DEFAULT_MODULE_ID,
+    DEFAULT_VDD_VIEWPORT_HEIGHT,
+    DEFAULT_VDD_VIEWPORT_WIDTH,
+    LUA_DIR,
+    SUPPORTED_MODULES,
+    RuntimeSettings,
+)
+from backend.vdd_manager import (
+    VddPlacement,
+    disable_vdd_monitor,
+    enable_vdd_monitor,
+    install_vdd_driver,
+    is_dcs_running,
+    uninstall_vdd_driver,
+)
 
 # Relative path inside a DCS World installation directory.
 REL_DEFS_PATH = Path("Mods") / "aircraft" / "C130J" / "Cockpit" / "Scripts" / "CNI_MU" / "definitions.lua"
@@ -47,6 +64,8 @@ MONITOR_SETUP_DIR_REL = Path("Config") / "MonitorSetup"
 DISPLAY_START_MARKER = "-- >>> DCS-GLASSPAD DISPLAY EXPORT START >>>"
 DISPLAY_END_MARKER = "-- <<< DCS-GLASSPAD DISPLAY EXPORT END <<<"
 DISPLAY_SHADOW_TAG = "-- [dcs-glasspad:shadow-copy]"
+DISPLAY_VDD_TAG = "-- [dcs-glasspad:vdd-mode]"
+VDD_OPTIONS_BACKUP_REL = EXPORT_SUBDIR / "vdd_options_backup.json"
 
 _DISPLAY_BLOCK_RE = re.compile(
     r"(?:\r?\n)?"
@@ -195,6 +214,7 @@ class DcsInstallStatus:
     display_export_installed: bool
     game_patch_installed: bool
     active_mode: str  # "not_installed" | "none" | "display_export" | "game_patch" | "mixed"
+    vdd_display_mode: bool = False
 
 
 def _add_unique_dir(dirs: list[Path], candidate: Path | str | None) -> None:
@@ -750,13 +770,164 @@ def resolve_active_monitor_setup_file(
     return sg_mon_dir / f"{profile_stem}.lua", None
 
 
+def _find_graphics_block_span(text: str) -> tuple[int, int] | None:
+    """Locate the inner character span ``(start, end)`` of ``["graphics"] = { ... }``."""
+    match = re.search(r'\["graphics"\]\s*=\s*\{', text)
+    if match is None:
+        return None
+    open_idx = match.end() - 1
+    depth = 0
+    for idx in range(open_idx, len(text)):
+        ch = text[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return open_idx + 1, idx
+    return None
+
+
+def read_graphics_options(saved_games_dir: Path) -> dict[str, Any]:
+    """Read ``width``, ``height``, and ``fullScreen`` from ``Config/options.lua``.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS`` (or variant).
+
+    Returns:
+        Dict with keys present among ``"width"``, ``"height"``, and ``"fullScreen"``.
+    """
+    options_path = saved_games_dir / "Config" / "options.lua"
+    if not options_path.is_file():
+        return {}
+    try:
+        text = options_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    span = _find_graphics_block_span(text)
+    if span is None:
+        return {}
+    block = text[span[0] : span[1]]
+    out: dict[str, Any] = {}
+    for key in ("width", "height"):
+        m = re.search(rf'\["{key}"\]\s*=\s*(\d+)', block)
+        if m:
+            out[key] = int(m.group(1))
+    m_fs = re.search(r'\["fullScreen"\]\s*=\s*(true|false)', block)
+    if m_fs:
+        out["fullScreen"] = m_fs.group(1) == "true"
+    return out
+
+
+def _write_graphics_options(saved_games_dir: Path, updates: dict[str, Any]) -> bool:
+    """Surgically update only the specified keys inside ``["graphics"] = { ... }``."""
+    options_path = saved_games_dir / "Config" / "options.lua"
+    if not options_path.is_file():
+        return False
+    text = options_path.read_text(encoding="utf-8", errors="replace")
+    span = _find_graphics_block_span(text)
+    if span is None:
+        return False
+
+    start, end = span
+    block = text[start:end]
+    eol = "\r\n" if "\r\n" in text else "\n"
+    new_block = block
+    for key, val in updates.items():
+        if isinstance(val, bool):
+            lua_val = "true" if val else "false"
+        else:
+            lua_val = str(int(val))
+        pattern = re.compile(rf'(\["{re.escape(key)}"\]\s*=\s*)(?:\d+|true|false)')
+        if pattern.search(new_block):
+            new_block = pattern.sub(rf"\g<1>{lua_val}", new_block, count=1)
+        else:
+            sep = "" if new_block.endswith("\n") else eol
+            new_block = new_block + f'{sep}\t\t["{key}"] = {lua_val},{eol}'
+
+    if new_block == block:
+        return False
+    options_path.write_text(text[:start] + new_block + text[end:], encoding="utf-8")
+    return True
+
+
+def apply_vdd_graphics_options(
+    saved_games_dir: Path,
+    total_w: int,
+    total_h: int,
+    *,
+    fallback_w: int | None = None,
+    fallback_h: int | None = None,
+) -> bool:
+    """Back up original graphics options (once) and expand DCS canvas to cover VDD.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS``.
+        total_w: Total borderless canvas width covering primary + virtual display.
+        total_h: Total borderless canvas height covering primary + virtual display.
+        fallback_w: Primary monitor width to back up if ``options.lua`` was already
+            expanded before a backup file existed.
+        fallback_h: Primary monitor height to back up if ``options.lua`` was already
+            expanded before a backup file existed.
+
+    Returns:
+        True if ``options.lua`` was modified.
+    """
+    backup_path = saved_games_dir / VDD_OPTIONS_BACKUP_REL
+    if not backup_path.is_file():
+        original = read_graphics_options(saved_games_dir)
+        if original:
+            orig_w = int(original.get("width", 0))
+            orig_h = int(original.get("height", 0))
+            # Avoid backing up an already-expanded VDD canvas when no prior backup exists.
+            if (
+                fallback_w is not None
+                and fallback_h is not None
+                and orig_w >= int(total_w)
+                and orig_h >= int(total_h)
+                and (int(fallback_w) < int(total_w) or int(fallback_h) < int(total_h))
+            ):
+                original["width"] = int(fallback_w)
+                original["height"] = int(fallback_h)
+            backup_path.parent.mkdir(parents=True, exist_ok=True)
+            backup_path.write_text(json.dumps(original, indent=2), encoding="utf-8")
+    return _write_graphics_options(
+        saved_games_dir,
+        {"width": int(total_w), "height": int(total_h), "fullScreen": False},
+    )
+
+
+def restore_vdd_graphics_options(saved_games_dir: Path) -> bool:
+    """Restore original ``options.lua`` resolution/fullscreen from backup if present.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS``.
+
+    Returns:
+        True if original settings were restored and the backup was cleaned up.
+    """
+    backup_path = saved_games_dir / VDD_OPTIONS_BACKUP_REL
+    if not backup_path.is_file():
+        return False
+    try:
+        saved = json.loads(backup_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        backup_path.unlink(missing_ok=True)
+        return False
+    updates = {k: v for k, v in saved.items() if k in ("width", "height", "fullScreen")}
+    changed = _write_graphics_options(saved_games_dir, updates) if updates else False
+    backup_path.unlink(missing_ok=True)
+    return changed
+
+
 def _render_display_export_block(
     is_shadow: bool,
     eol: str,
     width: int = 120,
     height: int = 80,
+    vdd_placement: VddPlacement | None = None,
 ) -> str:
-    """Build the Lua block adding C-130J-only viewports at the main monitor's lower-right.
+    """Build the Lua block adding C-130J-only viewports (overlay or off-screen VDD).
 
     Uses only ``Viewports``, ``screen``, and local arithmetic so it executes cleanly
     inside DCS's minimal ``optionsUtils.lua`` sandbox.
@@ -767,6 +938,9 @@ def _render_display_export_block(
         eol: Line ending style (``"\\r\\n"`` or ``"\\n"``) matching the host file.
         width: Width in pixels for each exported CNI-MU viewport.
         height: Height in pixels for each exported CNI-MU viewport.
+        vdd_placement: Optional active Virtual Display placement; when set, locks
+            ``Viewports.Center`` to the primary monitor and places full-size CNI
+            viewports inside the off-screen virtual display.
 
     Returns:
         Delimited Lua snippet ready to append at EOF.
@@ -774,20 +948,157 @@ def _render_display_export_block(
     lines = [DISPLAY_START_MARKER]
     if is_shadow:
         lines.append(DISPLAY_SHADOW_TAG)
-    lines.extend(
-        [
-            "do",
-            "    local __main = (Viewports and Viewports.Center) or { x = 0, y = 0, width = screen.width, height = screen.height }",
-            f"    local __w = {int(width)}",
-            f"    local __h = {int(height)}",
-            "    local __y = __main.y + __main.height - __h",
-            "    C130J_PILOT_CNI   = { x = __main.x + __main.width - (__w * 2), y = __y, width = __w, height = __h }",
-            "    C130J_COPILOT_CNI = { x = __main.x + __main.width - __w,       y = __y, width = __w, height = __h }",
-            "end",
-            DISPLAY_END_MARKER,
-        ]
-    )
+    if vdd_placement is not None:
+        lines.append(DISPLAY_VDD_TAG)
+        pw = int(vdd_placement.primary_width)
+        ph = int(vdd_placement.primary_height)
+        vp_w = min(int(width), max(60, int(vdd_placement.width) // 2))
+        vp_h = min(int(height), max(40, int(vdd_placement.height)))
+        vx = int(vdd_placement.x)
+        vy = int(vdd_placement.y)
+        req_w = max(pw, vx + vp_w * 2)
+        req_h = max(ph, vy + vp_h)
+        lines.extend(
+            [
+                "do",
+                f"    if screen and screen.width and screen.height and screen.width >= {req_w} and screen.height >= {req_h} then",
+                "        Viewports = Viewports or {}",
+                "        Viewports.Center = {",
+                "            x = 0,",
+                "            y = 0,",
+                f"            width = {pw},",
+                f"            height = {ph},",
+                "            viewDx = 0,",
+                "            viewDy = 0,",
+                f"            aspect = {pw} / {ph},",
+                "        }",
+                "        GU_MAIN_VIEWPORT = Viewports.Center",
+                "        UIMainView = Viewports.Center",
+                f"        C130J_PILOT_CNI   = {{ x = {vx}, y = {vy}, width = {vp_w}, height = {vp_h} }}",
+                f"        C130J_COPILOT_CNI = {{ x = {vx + vp_w}, y = {vy}, width = {vp_w}, height = {vp_h} }}",
+                "    end",
+                "end",
+                DISPLAY_END_MARKER,
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "do",
+                "    local __main = (Viewports and Viewports.Center) or { x = 0, y = 0, width = screen.width, height = screen.height }",
+                f"    local __w = {int(width)}",
+                f"    local __h = {int(height)}",
+                "    local __y = __main.y + __main.height - __h",
+                "    C130J_PILOT_CNI   = { x = __main.x + __main.width - (__w * 2), y = __y, width = __w, height = __h }",
+                "    C130J_COPILOT_CNI = { x = __main.x + __main.width - __w,       y = __y, width = __w, height = __h }",
+                "end",
+                DISPLAY_END_MARKER,
+            ]
+        )
     return eol.join(lines) + eol
+
+
+def is_vdd_display_export_installed(saved_games_dir: Path | None) -> bool:
+    """Return True when the installed Display Export block targets a Virtual Display."""
+    if saved_games_dir is None or not saved_games_dir.is_dir():
+        return False
+    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
+    if not sg_mon_dir.is_dir():
+        return False
+    try:
+        for child in sg_mon_dir.iterdir():
+            if not (child.is_file() and child.suffix.lower() == ".lua"):
+                continue
+            text = child.read_text(encoding="utf-8", errors="replace")
+            if DISPLAY_VDD_TAG in text and DISPLAY_START_MARKER in text:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+_CENTER_WH_RE = re.compile(
+    r"Viewports\.Center\s*=\s*\{[^}]*?\bwidth\s*=\s*(\d+)[^}]*?\bheight\s*=\s*(\d+)",
+    re.DOTALL,
+)
+_PILOT_VP_RE = re.compile(
+    r"C130J_PILOT_CNI\s*=\s*\{\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)\s*,\s*width\s*=\s*(\d+)\s*,\s*height\s*=\s*(\d+)\s*\}"
+)
+
+
+def ensure_vdd_export_screen_guard(saved_games_dir: Path | None) -> list[Path]:
+    """Upgrade legacy unguarded VDD MonitorSetup blocks with a runtime screen-size guard.
+
+    Older builds emitted unconditional off-screen viewports that prevent DCS from
+    launching after the Virtual Display is turned off and ``options.lua`` returns
+    to primary resolution. This rewrites only our delimited block in place.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS`` (or ``None``).
+
+    Returns:
+        List of MonitorSetup ``.lua`` file paths that were upgraded.
+    """
+    upgraded: list[Path] = []
+    if saved_games_dir is None or not saved_games_dir.is_dir():
+        return upgraded
+    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
+    if not sg_mon_dir.is_dir():
+        return upgraded
+
+    for child in list(sg_mon_dir.iterdir()):
+        if not (child.is_file() and child.suffix.lower() == ".lua"):
+            continue
+        try:
+            text = child.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        match = _DISPLAY_BLOCK_RE.search(text)
+        if match is None:
+            continue
+        block = match.group(0)
+        if DISPLAY_VDD_TAG not in block or "screen.width >=" in block:
+            continue
+
+        c_match = _CENTER_WH_RE.search(block)
+        p_match = _PILOT_VP_RE.search(block)
+        if c_match is None or p_match is None:
+            continue
+
+        pw = int(c_match.group(1))
+        ph = int(c_match.group(2))
+        vx = int(p_match.group(1))
+        vy = int(p_match.group(2))
+        vp_w = int(p_match.group(3))
+        vp_h = int(p_match.group(4))
+        is_shadow = DISPLAY_SHADOW_TAG in block
+        eol = "\r\n" if "\r\n" in text else "\n"
+
+        synthetic = VddPlacement(
+            x=vx,
+            y=vy,
+            width=vp_w * 2,
+            height=vp_h,
+            primary_width=pw,
+            primary_height=ph,
+            edge="below" if vy >= ph else "right",
+        )
+        new_block = _render_display_export_block(
+            is_shadow=is_shadow,
+            eol=eol,
+            width=vp_w,
+            height=vp_h,
+            vdd_placement=synthetic,
+        )
+        cleaned = _DISPLAY_BLOCK_RE.sub("", text)
+        if cleaned and not cleaned.endswith("\n"):
+            cleaned += eol
+        if cleaned.strip():
+            cleaned += eol
+        child.write_text(cleaned + new_block, encoding="utf-8")
+        upgraded.append(child)
+
+    return upgraded
 
 
 def is_display_export_installed(saved_games_dir: Path | None) -> bool:
@@ -814,8 +1125,9 @@ def install_display_export(
     dcs_install_dir: Path | None = None,
     width: int = 120,
     height: int = 80,
+    vdd_placement: VddPlacement | None = None,
 ) -> Path:
-    """Inject C-130J-only lower-right viewports into the active MonitorSetup file.
+    """Inject C-130J-only viewports (corner overlay or off-screen VDD) into MonitorSetup.
 
     Args:
         saved_games_dir: Path to ``Saved Games/DCS``.
@@ -823,11 +1135,11 @@ def install_display_export(
             built-in presets like ``1Camera.lua`` cleanly into ``Saved Games``).
         width: Width in pixels for each exported CNI-MU viewport.
         height: Height in pixels for each exported CNI-MU viewport.
+        vdd_placement: Optional active Virtual Display placement for off-screen mode.
 
     Returns:
         Path to the updated (or shadow-copied) MonitorSetup Lua file.
     """
-    # Clear any earlier injected block or legacy standalone file first.
     uninstall_display_export(saved_games_dir)
 
     target, builtin_src = resolve_active_monitor_setup_file(saved_games_dir, dcs_install_dir)
@@ -854,7 +1166,13 @@ def install_display_export(
     if cleaned.strip():
         cleaned += eol
 
-    block = _render_display_export_block(is_shadow=is_shadow, eol=eol, width=width, height=height)
+    block = _render_display_export_block(
+        is_shadow=is_shadow,
+        eol=eol,
+        width=width,
+        height=height,
+        vdd_placement=vdd_placement,
+    )
     target.write_text(cleaned + block, encoding="utf-8")
     return target
 
@@ -922,6 +1240,7 @@ def inspect_dcs_status(
 
     export_files, export_hook = is_export_installed(saved_games_dir if sg_valid else None)
     display_on = is_display_export_installed(saved_games_dir if sg_valid else None)
+    vdd_mode = is_vdd_display_export_installed(saved_games_dir if sg_valid else None)
     patch_on = is_definitions_patched(defs_path) if defs_path is not None else False
 
     if display_on and patch_on:
@@ -945,6 +1264,7 @@ def inspect_dcs_status(
         display_export_installed=display_on,
         game_patch_installed=patch_on,
         active_mode=active_mode,
+        vdd_display_mode=vdd_mode,
     )
 
 
@@ -954,6 +1274,7 @@ def apply_export_mode(
     dcs_install_dir: Path | None,
     settings: RuntimeSettings,
     module_id: str = DEFAULT_MODULE_ID,
+    use_vdd: bool = False,
 ) -> list[str]:
     """Switch DCS cleanly to ``none``, ``display_export``, or ``game_patch``.
 
@@ -967,13 +1288,15 @@ def apply_export_mode(
             or if unpatching an existing patch).
         settings: Active runtime UDP settings for ``dcs_glasspad_config.lua``.
         module_id: Target aircraft module ID from ``SUPPORTED_MODULES``.
+        use_vdd: When True in ``display_export`` mode, installs/enables the
+            Virtual Display Driver and exports full-size CNI viewports off-screen.
 
     Returns:
         Human-readable list of performed actions.
 
     Raises:
         ValueError: If ``mode`` or ``module_id`` is invalid or required directories are missing.
-        PermissionError: If patching/unpatching fails due to permissions or UAC cancel.
+        PermissionError: If patching/unpatching/VDD install fails due to permissions or UAC cancel.
     """
     _validate_module_id(module_id)
     if mode not in ("none", "display_export", "game_patch"):
@@ -993,23 +1316,67 @@ def apply_export_mode(
     if mode == "none":
         for p in uninstall_display_export(saved_games_dir):
             actions.append(f"Removed Display Export -> {p}")
+        if restore_vdd_graphics_options(saved_games_dir):
+            actions.append("Restored DCS options.lua resolution.")
+        if is_dcs_running():
+            actions.append("Skipped disabling Virtual Display because DCS is still running.")
+        elif disable_vdd_monitor():
+            actions.append("Disabled Virtual Display monitor.")
         if defs_path is not None and unpatch_definitions_file(defs_path):
             actions.append(f"Removed Game Patch -> {defs_path}")
 
     elif mode == "display_export":
         if defs_path is not None and unpatch_definitions_file(defs_path):
             actions.append(f"Removed Game Patch -> {defs_path}")
-        mon_path = install_display_export(
-            saved_games_dir,
-            dcs_install_dir,
-            width=settings.display_export_width,
-            height=settings.display_export_height,
-        )
-        actions.append(f"Installed Display Export -> {mon_path}")
+        if use_vdd:
+            actions.extend(install_vdd_driver(strip_height=settings.vdd_strip_height))
+            placement = enable_vdd_monitor(strip_height=settings.vdd_strip_height)
+            actions.append(
+                f"Enabled Virtual Display ({placement.width}x{placement.height} {placement.edge} primary "
+                f"at {placement.x},{placement.y})"
+            )
+            total_w = max(placement.primary_width, placement.x + placement.width)
+            total_h = max(placement.primary_height, placement.y + placement.height)
+            apply_vdd_graphics_options(
+                saved_games_dir,
+                total_w,
+                total_h,
+                fallback_w=placement.primary_width,
+                fallback_h=placement.primary_height,
+            )
+            actions.append(f"Updated DCS options.lua -> {total_w}x{total_h} borderless")
+            mon_path = install_display_export(
+                saved_games_dir,
+                dcs_install_dir,
+                width=DEFAULT_VDD_VIEWPORT_WIDTH,
+                height=DEFAULT_VDD_VIEWPORT_HEIGHT,
+                vdd_placement=placement,
+            )
+            actions.append(f"Installed Virtual Display Export -> {mon_path}")
+        else:
+            if restore_vdd_graphics_options(saved_games_dir):
+                actions.append("Restored DCS options.lua resolution.")
+            if is_dcs_running():
+                actions.append("Skipped disabling Virtual Display because DCS is still running.")
+            elif disable_vdd_monitor():
+                actions.append("Disabled Virtual Display monitor.")
+            mon_path = install_display_export(
+                saved_games_dir,
+                dcs_install_dir,
+                width=settings.display_export_width,
+                height=settings.display_export_height,
+            )
+            actions.append(f"Installed Display Export -> {mon_path}")
 
     elif mode == "game_patch":
         for p in uninstall_display_export(saved_games_dir):
             actions.append(f"Removed Display Export -> {p}")
+        if restore_vdd_graphics_options(saved_games_dir):
+            actions.append("Restored DCS options.lua resolution.")
+        if is_dcs_running():
+            actions.append("Skipped disabling Virtual Display because DCS is still running.")
+        elif disable_vdd_monitor():
+            actions.append("Disabled Virtual Display monitor.")
         assert defs_path is not None
         if patch_definitions_file(defs_path):
             actions.append(f"Applied Game Patch -> {defs_path}")
@@ -1022,12 +1389,15 @@ def apply_export_mode(
 def uninstall_all(
     saved_games_dir: Path | None,
     dcs_install_dir: Path | None,
+    *,
+    remove_vdd_driver: bool = False,
 ) -> list[str]:
     """Remove Display Export, Game Patch, export scripts, and ``Export.lua`` hook.
 
     Args:
         saved_games_dir: ``Saved Games/DCS`` directory (if selected).
         dcs_install_dir: DCS World install directory (if selected).
+        remove_vdd_driver: When True, also removes ``Root\\MttVDD`` and ``C:\\VirtualDisplayDriver``.
 
     Returns:
         Human-readable list of performed actions.
@@ -1036,7 +1406,19 @@ def uninstall_all(
     if saved_games_dir is not None and saved_games_dir.is_dir():
         for p in uninstall_display_export(saved_games_dir):
             actions.append(f"Removed Display Export -> {p}")
+        if restore_vdd_graphics_options(saved_games_dir):
+            actions.append("Restored DCS options.lua resolution.")
         actions.extend(uninstall_export_scripts(saved_games_dir))
+
+    if is_dcs_running():
+        actions.append("Skipped disabling Virtual Display because DCS is still running.")
+        if remove_vdd_driver:
+            actions.append("Skipped removing Virtual Display Driver because DCS is still running.")
+    else:
+        if disable_vdd_monitor():
+            actions.append("Disabled Virtual Display monitor.")
+        if remove_vdd_driver:
+            actions.extend(uninstall_vdd_driver())
 
     defs_path = get_definitions_path(dcs_install_dir)
     if defs_path is not None and unpatch_definitions_file(defs_path):

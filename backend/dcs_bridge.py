@@ -11,10 +11,17 @@ from pathlib import Path
 from typing import Any, Callable
 
 from backend.config import (
+    AP_BUTTON_COMMANDS,
+    AP_WHEEL_SPECS,
     CNI_COMMANDS,
+    DEV_AP_INTERFACE,
+    DEV_COPILOT_REF,
+    DEV_PILOT_REF,
+    REF_SELECT_VALUES,
     SEAT_DEVICE_IDS,
     VALID_SEATS,
     RuntimeSettings,
+    decode_ref_select_mode,
     load_runtime_settings,
 )
 from backend.display_probe import DisplayProbeManager, ProbeGroupOutcome
@@ -39,6 +46,73 @@ class _DcsDatagramProtocol(asyncio.DatagramProtocol):
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
         """Forward raw UDP bytes received from DCS."""
         self._on_packet(data)
+
+
+_AP_MODE_LIGHT_KEYS: tuple[str, ...] = (
+    "warn", "caut", "alt", "vs", "sel", "ias", "hdg", "nav", "caps", "appr", "at",
+)
+_AP_ANNUN_KEYS: tuple[str, ...] = (
+    "ap_on", "ap_dsng", "ptch_off", "lat_off", "nav_arm", "nav_capt",
+    "gs_arm", "gs_capt", "go_arnd", "back_loc", "cat2_arm", "cat2",
+)
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    """Convert an arbitrary JSON field to a finite float, falling back on error."""
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    return out if out == out else default
+
+
+def _safe_str(value: Any) -> str | None:
+    """Convert a JSON readout value to a stripped string, or ``None`` when blank."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text if text else None
+
+
+def _normalize_ap_state(raw_ap: Any) -> dict[str, Any]:
+    """Normalize incoming DCS AP/REF/AFCS telemetry into a predictable UI schema.
+
+    Args:
+        raw_ap: Optional ``ap`` dict emitted by ``dcs_glasspad_export.lua``.
+
+    Returns:
+        Dictionary guaranteed to contain all AP/REF/AFCS keys expected by the frontend.
+    """
+    src = raw_ap if isinstance(raw_ap, dict) else {}
+    mode_raw = src.get("mode_lights") if isinstance(src.get("mode_lights"), dict) else {}
+    annun_raw = src.get("annun") if isinstance(src.get("annun"), dict) else {}
+    afcs_raw = src.get("afcs") if isinstance(src.get("afcs"), dict) else {}
+
+    ref_select = _safe_float(src.get("ref_select"), 0.0)
+    return {
+        "ref_select": round(ref_select, 3),
+        "ref_mode": decode_ref_select_mode(src.get("ref_select")),
+        "ref_value": _safe_str(src.get("ref_value")),
+        "alt_sel": _safe_str(src.get("alt_sel")),
+        "baro": _safe_str(src.get("baro")),
+        "baro_unit": _safe_str(src.get("baro_unit")),
+        "hdg_sel": _safe_str(src.get("hdg_sel")),
+        "crs_sel": _safe_str(src.get("crs_sel")),
+        "cdi_src": _safe_str(src.get("cdi_src")),
+        "ias_ref": _safe_str(src.get("ias_ref")),
+        "mins": _safe_str(src.get("mins")),
+        "rad_alt_min": _safe_str(src.get("rad_alt_min")),
+        "mode_lights": {k: round(_safe_float(mode_raw.get(k), 0.0), 3) for k in _AP_MODE_LIGHT_KEYS},
+        "annun": {k: round(_safe_float(annun_raw.get(k), 0.0), 3) for k in _AP_ANNUN_KEYS},
+        "afcs": {
+            "eng_p": _safe_float(afcs_raw.get("eng_p"), 0.0) > 0.5,
+            "eng_cp": _safe_float(afcs_raw.get("eng_cp"), 0.0) > 0.5,
+            "turn": round(_safe_float(afcs_raw.get("turn"), 0.0), 4),
+            "pitch": round(_safe_float(afcs_raw.get("pitch"), 0.0), 4),
+            "pitch_off": round(_safe_float(afcs_raw.get("pitch_off"), 0.0), 3),
+            "lat_off": round(_safe_float(afcs_raw.get("lat_off"), 0.0), 3),
+        },
+    }
 
 
 class DcsUdpBridge:
@@ -176,9 +250,36 @@ class DcsUdpBridge:
             "page_id": None,
             "page_title": "WAITING FOR DCS",
             "lights": {"exec": 0.0, "dspy": 0.0, "msg": 0.0, "fail": 0.0, "ofst": 0.0},
+            "ap": _normalize_ap_state(None),
             "elements": [],
             "toggle_groups": [],
         }
+
+    def _send_dcs_cmd(self, device_id: int, cmd_id: int, value: float, count: int = 1) -> bool:
+        """Dispatch a raw ``performClickableAction`` command packet to DCS over UDP.
+
+        Emits ``"<dev>,<cmd>,<val>"`` for single calls or ``"<dev>,<cmd>,<val>,<count>"``
+        for multi-tick bursts consumed within the same DCS frame.
+
+        Args:
+            device_id: Numeric DCS cockpit device ID.
+            cmd_id: Numeric command ID (typically ``3001+``).
+            value: Command argument value sent to ``performClickableAction``.
+            count: Number of repetitions (clamped to ``1..15``).
+
+        Returns:
+            True if the UDP packet was sent, False if the socket is closed.
+        """
+        if not self._send_transport:
+            return False
+        clamped_count = max(1, min(15, int(count)))
+        val_str = f"{float(value):.6g}"
+        if clamped_count > 1:
+            packet = f"{device_id},{cmd_id},{val_str},{clamped_count}".encode("ascii")
+        else:
+            packet = f"{device_id},{cmd_id},{val_str}".encode("ascii")
+        self._send_transport.sendto(packet)
+        return True
 
     def send_key(self, seat: str, key: str, action: str) -> bool:
         """Send a button press or release command to DCS.
@@ -191,14 +292,100 @@ class DcsUdpBridge:
         Returns:
             True if the UDP packet was dispatched, False for unknown seat/key.
         """
-        if seat not in SEAT_DEVICE_IDS or key not in CNI_COMMANDS or not self._send_transport:
+        if seat not in SEAT_DEVICE_IDS or key not in CNI_COMMANDS:
             return False
         cmd = CNI_COMMANDS[key]
         device_id = SEAT_DEVICE_IDS[seat]
         value = cmd.press_value if action == "press" else cmd.release_value
-        packet = f"{device_id},{cmd.cmd_id},{value}".encode("ascii")
-        self._send_transport.sendto(packet)
-        return True
+        return self._send_dcs_cmd(device_id, cmd.cmd_id, value)
+
+    def send_ap_button(self, seat: str, control: str, action: str) -> bool:
+        """Send an Autopilot / REF / AFCS button press or release command to DCS.
+
+        Args:
+            seat: Active seat (``"pilot"`` or ``"copilot"``).
+            control: Button key in ``AP_BUTTON_COMMANDS``.
+            action: ``"press"`` or ``"release"``.
+
+        Returns:
+            True if a packet was dispatched, False on invalid input.
+        """
+        if seat not in VALID_SEATS or not self._send_transport:
+            return False
+
+        spec = AP_BUTTON_COMMANDS.get(control)
+        if spec is None:
+            return False
+        is_copilot = seat == "copilot"
+        device_id = spec.copilot_dev if is_copilot else spec.pilot_dev
+        cmd_id = spec.copilot_cmd if is_copilot else spec.pilot_cmd
+        value = spec.press_value if action == "press" else spec.release_value
+        return self._send_dcs_cmd(device_id, cmd_id, value)
+
+    def send_ap_switch(self, seat: str, control: str, value: Any) -> bool:
+        """Send a discrete switch or selector state to the AP/REF/AFCS panels.
+
+        Args:
+            seat: Active seat (``"pilot"`` or ``"copilot"``).
+            control: One of ``"ref_select"``, ``"afcs_eng_p"``, or ``"afcs_eng_cp"``.
+            value: Mode name string for ``ref_select``, or boolean for AFCS engage switches.
+
+        Returns:
+            True if the UDP packet was dispatched, False for unknown controls/values.
+        """
+        if seat not in VALID_SEATS or not self._send_transport:
+            return False
+
+        if control == "ref_select":
+            target = REF_SELECT_VALUES.get(str(value).upper())
+            if target is None:
+                return False
+            device_id = DEV_COPILOT_REF if seat == "copilot" else DEV_PILOT_REF
+            return self._send_dcs_cmd(device_id, 3001, target)
+
+        if control == "afcs_eng_p":
+            return self._send_dcs_cmd(DEV_AP_INTERFACE, 3011, 1.0 if bool(value) else -1.0)
+        if control == "afcs_eng_cp":
+            return self._send_dcs_cmd(DEV_AP_INTERFACE, 3012, 1.0 if bool(value) else -1.0)
+        return False
+
+    def send_ap_wheel(self, seat: str, wheel: str, delta: float = 0.0, count: int = 0) -> bool:
+        """Send an encoder / thumbwheel step, burst, float delta, or absolute value to DCS.
+
+        Args:
+            seat: Active seat (``"pilot"`` or ``"copilot"``).
+            wheel: Wheel key from ``AP_WHEEL_SPECS`` (e.g. ``"alt_sel"``, ``"hdg"``).
+            delta: Continuous float delta (``relative_float``) or target value (``bounded_abs``).
+            count: Signed integer tick count for ``discrete_burst`` encoders (e.g. ``+3``, ``-2``).
+
+        Returns:
+            True if the UDP packet was dispatched, False for unknown wheel or zero movement.
+        """
+        if seat not in VALID_SEATS or not self._send_transport:
+            return False
+        spec = AP_WHEEL_SPECS.get(wheel)
+        if spec is None:
+            return False
+        device_id = spec.copilot_dev if seat == "copilot" else spec.pilot_dev
+
+        if spec.mode == "discrete_burst":
+            if count == 0:
+                return False
+            sign = 1.0 if count > 0 else -1.0
+            burst = min(15, abs(int(count)))
+            return self._send_dcs_cmd(device_id, spec.cmd_id, sign * spec.step, count=burst)
+
+        if spec.mode == "relative_float":
+            if abs(delta) < 1e-6:
+                return False
+            clamped = max(-spec.max_abs, min(spec.max_abs, float(delta)))
+            return self._send_dcs_cmd(device_id, spec.cmd_id, clamped)
+
+        if spec.mode == "bounded_abs":
+            clamped = max(spec.min_val, min(spec.max_val, float(delta)))
+            return self._send_dcs_cmd(device_id, spec.cmd_id, clamped)
+
+        return False
 
     def rebuild_seat(self, seat: str) -> dict[str, Any]:
         """Re-run schema matching and highlight resolution using the latest raw frame.
@@ -330,6 +517,7 @@ class DcsUdpBridge:
             k: round(float(lights_raw.get(k, 0.0) or 0.0), 3)
             for k in ("exec", "dspy", "msg", "fail", "ofst")
         }
+        ap_state = _normalize_ap_state(payload.get("ap"))
 
         page_id = match.page.page_name if match.page else None
         title_el = next((el["text"] for el in elements if el["guid"] == "cni_title"), page_id or "")
@@ -343,6 +531,7 @@ class DcsUdpBridge:
             "page_id": page_id,
             "page_title": title_el,
             "lights": lights,
+            "ap": ap_state,
             "elements": elements,
             "toggle_groups": toggle_groups,
         }

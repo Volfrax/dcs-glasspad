@@ -21,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         Process exit code (0 on success, non-zero on error).
     """
+    from backend.config import DEFAULT_VDD_STRIP_HEIGHT
+
     parser = argparse.ArgumentParser(description="DCS GlassPad")
     parser.add_argument(
         "--nogui",
@@ -45,6 +47,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Internal helper: unpatch the given definitions.lua file and exit.",
     )
+    parser.add_argument(
+        "--elevated-vdd-install",
+        type=Path,
+        default=None,
+        help="Internal helper: install the Virtual Display Driver from the given folder and exit.",
+    )
+    parser.add_argument(
+        "--vdd-height",
+        type=int,
+        default=DEFAULT_VDD_STRIP_HEIGHT,
+        help="Internal helper: desired height for the wide virtual export strip.",
+    )
+    parser.add_argument(
+        "--elevated-vdd-uninstall",
+        action="store_true",
+        help="Internal helper: remove the Virtual Display Driver and exit.",
+    )
     args = parser.parse_args(argv)
 
     if args.elevated_patch is not None:
@@ -57,6 +76,21 @@ def main(argv: list[str] | None = None) -> int:
         from backend.dcs_manager import remove_patch_direct
 
         remove_patch_direct(args.elevated_unpatch)
+        return 0
+
+    if args.elevated_vdd_install is not None:
+        from backend.config import enable_high_dpi
+        from backend.vdd_manager import install_vdd_direct
+
+        # Ensure DPI-scaled PCs (125%/150%) report real physical monitor pixels inside the UAC child.
+        enable_high_dpi()
+        install_vdd_direct(source_dir=args.elevated_vdd_install, strip_height=args.vdd_height)
+        return 0
+
+    if args.elevated_vdd_uninstall:
+        from backend.vdd_manager import uninstall_vdd_direct
+
+        uninstall_vdd_direct()
         return 0
 
     if args.nogui:

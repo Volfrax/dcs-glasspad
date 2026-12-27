@@ -25,8 +25,12 @@ import uvicorn
 
 from backend.app import _detect_lan_ips, create_app
 from backend.config import (
+    APP_ICON_ICO,
+    APP_ICON_PNG,
     DEFAULT_CONFIG_PATH,
     DEFAULT_MODULE_ID,
+    DEFAULT_VDD_VIEWPORT_HEIGHT,
+    DEFAULT_VDD_VIEWPORT_WIDTH,
     SUPPORTED_MODULES,
     RuntimeSettings,
     UiPreferences,
@@ -38,10 +42,24 @@ from backend.config import (
 from backend.dcs_manager import (
     DcsInstallStatus,
     apply_export_mode,
+    apply_vdd_graphics_options,
     detect_dcs_install_dirs,
     detect_saved_games_dirs,
+    ensure_vdd_export_screen_guard,
     inspect_dcs_status,
+    install_display_export,
+    is_vdd_display_export_installed,
+    restore_vdd_graphics_options,
     uninstall_all,
+    uninstall_display_export,
+)
+from backend.vdd_manager import (
+    VddStatus,
+    disable_vdd_monitor,
+    enable_vdd_monitor,
+    inspect_vdd_status,
+    is_dcs_running,
+    uninstall_vdd_driver,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,12 +104,12 @@ STRINGS: dict[str, dict[str, str]] = {
             "Some toggle highlights cannot be read reliably and will show a '?' marker; tap the text in your browser to fix it."
         ),
         "info_display": (
-            "Reads toggle highlights from small C-130J-only displays added to your screen — Integrity Check safe and does not affect other aircraft.\n"
-            "Shows a small CNI strip in the lower-right corner of your main monitor while flying the C-130J."
+            "Reads toggle highlights from small viewport exports added to your screen, IC safe.\n"
+            "A small display will show in the lower-right corner while flying the C-130J, unless using virtual display."
         ),
         "info_patch": (
-            "Modifies one C-130J cockpit file so every toggle highlight and font size is 100% exact without adding anything to your screen.\n"
-            "DCS updates or repairs will reset the patch (just click Apply again), and strict multiplayer servers may flag Integrity Check."
+            "Modifies one C-130J cockpit file so exact output state is achieved without adding anything to your screen.\n"
+            "DCS updates will reset the patch (just click Apply again). May not pass Integrity Check in multiplayer."
         ),
         "btn_apply": "Apply Mode",
         "btn_refresh": "Refresh Status",
@@ -112,6 +130,27 @@ STRINGS: dict[str, dict[str, str]] = {
         "browse_dcs": "Select DCS World installation folder",
         "port_note": "Port {port} · {config}",
         "config_builtin": "built-in defaults",
+        "chk_use_vdd": "Use Virtual Display",
+        "chk_vdd_auto_off": "Auto turn off Virtual Display on exit",
+        "chk_live_feed": "Stream live viewport feed",
+        "vdd_status_missing": "Virtual Display: Not installed (Apply installs it once via UAC)",
+        "vdd_status_off": "Virtual Display: OFF",
+        "vdd_status_on": "Virtual Display: Active ({w}×{h} at {x},{y})",
+        "btn_vdd_on": "Turn ON",
+        "btn_vdd_off": "Turn OFF",
+        "btn_vdd_remove": "Remove Driver",
+        "msg_vdd_on": "Virtual Display enabled. Restart DCS if it was already running.",
+        "msg_vdd_off": "Virtual Display disabled and DCS options.lua restored.",
+        "msg_vdd_removed": "Virtual Display Driver removed and DCS options.lua restored.",
+        "confirm_vdd_remove_btn": (
+            "Remove all Virtual Display Driver monitors added by DCS GlassPad and restore DCS options.lua?\n\n"
+            "Your GlassPad DCS export scripts will stay installed."
+        ),
+        "confirm_remove_vdd": "Also uninstall the Virtual Display Driver (C:\\VirtualDisplayDriver)?",
+        "warn_dcs_running_vdd": (
+            "DCS World is currently running.\n\n"
+            "Please close DCS first before turning off or removing the Virtual Display."
+        ),
     },
     "zh": {
         "app_title": "DCS GlassPad",
@@ -152,7 +191,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "info_display": (
             "通过主屏幕右下角的小窗口读取高亮状态，保持绿盾且不影响其他机型。\n"
-            "驾驶 C-130J 时，主屏幕右下角会出现一条小型 CNI 画面。"
+            "若不使用虚拟显示器，驾驶 C-130J 时，主屏幕右下角会出现一条小型 CNI 画面。"
         ),
         "info_patch": (
             "修改一个 C-130J 座舱文件，无需在屏幕上显示小窗口即可 100% 精确同步所有高亮与字号。\n"
@@ -177,6 +216,27 @@ STRINGS: dict[str, dict[str, str]] = {
         "browse_dcs": "选择 DCS World 安装目录",
         "port_note": "端口 {port} · {config}",
         "config_builtin": "内置默认配置",
+        "chk_use_vdd": "使用虚拟显示器",
+        "chk_vdd_auto_off": "退出时自动关闭虚拟显示器",
+        "chk_live_feed": "推送实时导出画面",
+        "vdd_status_missing": "虚拟显示器：未安装（点击“应用模式”时会通过 UAC 自动安装一次）",
+        "vdd_status_off": "虚拟显示器：已关闭",
+        "vdd_status_on": "虚拟显示器：已开启（{w}×{h}，位置 {x},{y}）",
+        "btn_vdd_on": "开启",
+        "btn_vdd_off": "关闭",
+        "btn_vdd_remove": "卸载虚拟屏",
+        "msg_vdd_on": "虚拟显示器已开启。如 DCS 已在运行请重启游戏。",
+        "msg_vdd_off": "虚拟显示器已关闭，已恢复 DCS options.lua 分辨率。",
+        "msg_vdd_removed": "已彻底移除虚拟显示器驱动，并恢复 DCS options.lua 分辨率。",
+        "confirm_vdd_remove_btn": (
+            "确定要彻底移除由 DCS GlassPad 添加的所有虚拟显示器并恢复 DCS options.lua 吗？\n\n"
+            "基础导出脚本会保持安装。"
+        ),
+        "confirm_remove_vdd": "是否同时卸载虚拟显示器驱动（C:\\VirtualDisplayDriver）？",
+        "warn_dcs_running_vdd": (
+            "检测到 DCS World 正在运行。\n\n"
+            "请先退出 DCS，再关闭或卸载虚拟显示器。"
+        ),
     },
 }
 
@@ -184,21 +244,53 @@ STRINGS: dict[str, dict[str, str]] = {
 class ServerController:
     """Runs FastAPI/Uvicorn inside a daemon thread with clean start/stop control."""
 
-    def __init__(self, settings: RuntimeSettings, active_module: str = DEFAULT_MODULE_ID) -> None:
+    def __init__(
+        self,
+        settings: RuntimeSettings,
+        active_module: str = DEFAULT_MODULE_ID,
+        *,
+        live_feed: bool = False,
+        saved_games_dir: Path | None = None,
+    ) -> None:
         """Initialize the controller without starting the server yet.
 
         Args:
             settings: Network host, port, and DCS UDP settings.
             active_module: Initial module ID determining which web page ``/`` serves.
+            live_feed: Initial live viewport feed toggle state.
+            saved_games_dir: Optional DCS Saved Games folder for display probing and streaming.
         """
         self.settings = settings
         self._active_module = active_module if active_module in SUPPORTED_MODULES else DEFAULT_MODULE_ID
+        self._live_feed = bool(live_feed)
+        self._saved_games_dir = saved_games_dir
         self._thread: threading.Thread | None = None
         self._server: uvicorn.Server | None = None
         self._fastapi_app: Any = None
         self._lock = threading.Lock()
         self._started_event = threading.Event()
         self._error: str | None = None
+
+    def set_live_feed(self, enabled: bool) -> None:
+        """Enable or disable live viewport streaming on the running backend."""
+        new_val = bool(enabled)
+        self._live_feed = new_val
+        app = self._fastapi_app
+        if app is not None and hasattr(app.state, "set_live_feed"):
+            app.state.set_live_feed(new_val)
+
+    def refresh_saved_games(self, saved_games_dir: Path) -> None:
+        """Update the Saved Games path used by both Display Probe and Live Feed."""
+        self._saved_games_dir = saved_games_dir
+        app = self._fastapi_app
+        if app is None:
+            return
+        bridge = getattr(app.state, "bridge", None)
+        if bridge is not None:
+            bridge.refresh_display_probe(saved_games_dir)
+        streamer = getattr(app.state, "streamer", None)
+        if streamer is not None:
+            streamer.refresh_config(saved_games_dir)
 
     @property
     def active_module(self) -> str:
@@ -254,6 +346,15 @@ class ServerController:
         try:
             self._fastapi_app = create_app(self.settings)
             self._fastapi_app.state.active_module = self._active_module
+            if hasattr(self._fastapi_app.state, "set_live_feed"):
+                self._fastapi_app.state.set_live_feed(self._live_feed)
+            if self._saved_games_dir is not None:
+                bridge = getattr(self._fastapi_app.state, "bridge", None)
+                if bridge is not None:
+                    bridge.refresh_display_probe(self._saved_games_dir)
+                streamer = getattr(self._fastapi_app.state, "streamer", None)
+                if streamer is not None:
+                    streamer.refresh_config(self._saved_games_dir)
             # log_config=None avoids Uvicorn touching sys.stdout/sys.stderr when
             # packaged as a PyInstaller --windowed executable (where both are None).
             cfg = uvicorn.Config(
@@ -330,7 +431,11 @@ class GlassPadLauncherApp:
         self.scale = max(1.0, dpi / 96.0)
         self.root.tk.call("tk", "scaling", dpi / 72.0)
 
-        self.server = ServerController(self.settings, active_module=self._selected_module_id)
+        self.server = ServerController(
+            self.settings,
+            active_module=self._selected_module_id,
+            live_feed=self.prefs.use_virtual_display and self.prefs.live_feed,
+        )
 
         self._dcs_candidates: list[Path] = []
         self._sg_candidates: list[Path] = []
@@ -339,7 +444,9 @@ class GlassPadLauncherApp:
         self._busy = False
         self._closed = False
         self._copied_after_id: str | None = None
+        self._icon_photo: tk.PhotoImage | None = None
 
+        self._apply_window_icon()
         self._configure_styles()
         self._init_variables()
         self._build_ui()
@@ -347,11 +454,39 @@ class GlassPadLauncherApp:
         self._apply_language()
         self.refresh_status(sync_radio=True)
 
+        # Upgrade any legacy unguarded VDD MonitorSetup block so DCS launches safely when VDD is off.
+        sg_raw = self.var_sg_dir.get().strip()
+        if sg_raw:
+            try:
+                sg_path = Path(sg_raw)
+                if sg_path.is_dir():
+                    for upgraded in ensure_vdd_export_screen_guard(sg_path):
+                        logger.info("Added screen-size guard to Virtual Display Export -> %s", upgraded)
+            except Exception as exc:
+                logger.warning("Could not upgrade Virtual Display Export guard: %s", exc)
+
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(400, self._poll_server_status)
 
         if auto_start:
             self.start_server()
+
+    def _apply_window_icon(self) -> None:
+        """Apply the GlassPad logo to the window corner, dialogs, and Windows taskbar."""
+        if sys.platform == "win32" and APP_ICON_ICO.is_file():
+            try:
+                # Set both root's own icon (ICON_SMALL/ICON_BIG) and default for child dialogs.
+                self.root.iconbitmap(str(APP_ICON_ICO))
+                self.root.iconbitmap(default=str(APP_ICON_ICO))
+                return
+            except tk.TclError as exc:
+                logger.debug("Could not load ICO window icon: %s", exc)
+        if APP_ICON_PNG.is_file():
+            try:
+                self._icon_photo = tk.PhotoImage(file=str(APP_ICON_PNG))
+                self.root.iconphoto(True, self._icon_photo)
+            except tk.TclError as exc:
+                logger.debug("Could not load PNG window icon: %s", exc)
 
     def _px(self, base: float) -> int:
         """Scale a logical 96-DPI pixel size to the active monitor DPI."""
@@ -399,6 +534,10 @@ class GlassPadLauncherApp:
         self.var_dcs_dir = tk.StringVar()
         self.var_module = tk.StringVar(value=SUPPORTED_MODULES[self._selected_module_id].display_name)
         self.var_selected_mode = tk.StringVar(value="none")
+        self.var_use_vdd = tk.BooleanVar(value=self.prefs.use_virtual_display)
+        self.var_vdd_auto_off = tk.BooleanVar(value=self.prefs.vdd_auto_toggle)
+        self.var_live_feed = tk.BooleanVar(value=self.prefs.live_feed)
+        self._vdd_status: VddStatus | None = None
         self.var_lan_url = tk.StringVar(value=self._primary_lan_url())
 
     def _primary_lan_url(self) -> str:
@@ -416,8 +555,8 @@ class GlassPadLauncherApp:
         pad = self._px(10)
         gap = self._px(6)
 
-        self.root.minsize(self._px(650), self._px(545))
-        self.root.geometry(f"{self._px(650)}x{self._px(555)}")
+        self.root.minsize(self._px(650), self._px(620))
+        self.root.geometry(f"{self._px(650)}x{self._px(630)}")
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
 
@@ -566,8 +705,38 @@ class GlassPadLauncherApp:
         self._wrap_labels.append(self.lbl_mode_info)
         self.info_frame.bind("<Configure>", self._on_info_resize)
 
+        # Optional off-screen Virtual Display controls (shown for Display Export).
+        self.frm_vdd = ttk.Frame(self.frm_setup)
+        self.frm_vdd.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(0, self._px(8)))
+        self.frm_vdd.columnconfigure(0, weight=1)
+
+        vdd_checks = ttk.Frame(self.frm_vdd)
+        vdd_checks.grid(row=0, column=0, columnspan=2, sticky="ew")
+        self.chk_use_vdd = ttk.Checkbutton(
+            vdd_checks, variable=self.var_use_vdd, command=self._on_vdd_pref_changed
+        )
+        self.chk_use_vdd.grid(row=0, column=0, sticky="w", padx=(0, self._px(14)))
+        self.chk_vdd_auto_off = ttk.Checkbutton(
+            vdd_checks, variable=self.var_vdd_auto_off, command=self._on_vdd_pref_changed
+        )
+        self.chk_vdd_auto_off.grid(row=0, column=1, sticky="w", padx=(0, self._px(14)))
+
+        self.chk_live_feed = ttk.Checkbutton(
+            vdd_checks, variable=self.var_live_feed, command=self._on_vdd_pref_changed
+        )
+        self.chk_live_feed.grid(row=0, column=2, sticky="w")
+
+        self.lbl_vdd_status = ttk.Label(self.frm_vdd, style="Sub.TLabel")
+        self.lbl_vdd_status.grid(row=1, column=0, sticky="w", pady=(self._px(3), 0))
+        vdd_btns = ttk.Frame(self.frm_vdd)
+        vdd_btns.grid(row=1, column=1, sticky="e", padx=(self._px(6), 0), pady=(self._px(3), 0))
+        self.btn_vdd_toggle = ttk.Button(vdd_btns, command=self._on_toggle_vdd)
+        self.btn_vdd_toggle.grid(row=0, column=0, sticky="e")
+        self.btn_vdd_remove = ttk.Button(vdd_btns, command=self._on_remove_vdd)
+        self.btn_vdd_remove.grid(row=0, column=1, sticky="e", padx=(self._px(6), 0))
+
         btn_row = ttk.Frame(self.frm_setup)
-        btn_row.grid(row=8, column=0, columnspan=3, sticky="ew")
+        btn_row.grid(row=9, column=0, columnspan=3, sticky="ew")
         btn_row.columnconfigure(2, weight=1)
 
         self.btn_apply = ttk.Button(btn_row, style="Accent.TButton", command=self._on_apply_mode)
@@ -605,13 +774,20 @@ class GlassPadLauncherApp:
         elif dcs_values:
             self.var_dcs_dir.set(dcs_values[0])
 
+        sg_raw = self.var_sg_dir.get().strip()
+        if sg_raw:
+            self.server.refresh_saved_games(Path(sg_raw))
+
     def _persist_prefs(self) -> None:
-        """Save current language, selected module, and directories into ``config.ini``."""
+        """Save current language, selected module, directories, and VDD options into ``config.ini``."""
         self.prefs = UiPreferences(
             language=self.lang,
             dcs_install_dir=self.var_dcs_dir.get().strip(),
             dcs_saved_games_dir=self.var_sg_dir.get().strip(),
             selected_module=self._selected_module_id,
+            use_virtual_display=bool(self.var_use_vdd.get()),
+            vdd_auto_toggle=bool(self.var_vdd_auto_off.get()),
+            live_feed=bool(self.var_live_feed.get()),
         )
         try:
             save_ui_preferences(self.prefs, self.config_path)
@@ -655,6 +831,9 @@ class GlassPadLauncherApp:
         self.rb_none.configure(text=self._t("opt_none"))
         self.rb_display.configure(text=self._t("opt_display"))
         self.rb_patch.configure(text=self._t("opt_patch"))
+        self.chk_use_vdd.configure(text=self._t("chk_use_vdd"))
+        self.chk_vdd_auto_off.configure(text=self._t("chk_vdd_auto_off"))
+        self.chk_live_feed.configure(text=self._t("chk_live_feed"))
         self.btn_apply.configure(text=self._t("btn_apply"))
         self.btn_refresh.configure(text=self._t("btn_refresh"))
         self.btn_uninstall.configure(text=self._t("btn_uninstall"))
@@ -678,6 +857,162 @@ class GlassPadLauncherApp:
             bg, fg = "#eef8f1", "#1d442a"
             self.info_frame.configure(bg=bg)
             self.lbl_mode_info.configure(text=self._t("info_patch"), bg=bg, fg=fg)
+        self._update_vdd_widgets()
+
+    def _on_vdd_pref_changed(self) -> None:
+        """Persist Virtual Display checkbox preferences and update widget states."""
+        self._persist_prefs()
+        self._update_vdd_widgets()
+
+    def _effective_live_feed(self) -> bool:
+        """True only when Display Export, Virtual Display, and Live Feed are all active."""
+        return (
+            self.var_selected_mode.get() == "display_export"
+            and bool(self.var_use_vdd.get())
+            and bool(self.var_live_feed.get())
+        )
+
+    def _update_vdd_widgets(self) -> None:
+        """Refresh Virtual Display panel visibility, status text, and toggle caption."""
+        show_vdd = (
+            self.var_selected_mode.get() == "display_export"
+            or (self._vdd_status is not None and self._vdd_status.driver_installed)
+        )
+        live_feed_allowed = (
+            self.var_selected_mode.get() == "display_export"
+            and bool(self.var_use_vdd.get())
+            and not self._busy
+        )
+        self.chk_live_feed.configure(state="normal" if live_feed_allowed else "disabled")
+        self.server.set_live_feed(self._effective_live_feed())
+
+        if show_vdd:
+            self.frm_vdd.grid()
+        else:
+            self.frm_vdd.grid_remove()
+            return
+
+        if self._vdd_status is None:
+            self.lbl_vdd_status.configure(text=self._t("vdd_status_missing"), foreground="#555e6b")
+            self.btn_vdd_toggle.configure(text=self._t("btn_vdd_on"), state="disabled")
+            self.btn_vdd_remove.configure(text=self._t("btn_vdd_remove"), state="disabled")
+            return
+
+        self.btn_vdd_remove.configure(
+            text=self._t("btn_vdd_remove"),
+            state="disabled" if (self._busy or not self._vdd_status.driver_installed) else "normal",
+        )
+        if not self._vdd_status.driver_installed:
+            self.lbl_vdd_status.configure(text=self._t("vdd_status_missing"), foreground="#555e6b")
+            self.btn_vdd_toggle.configure(text=self._t("btn_vdd_on"), state="disabled")
+        elif self._vdd_status.monitor_active and self._vdd_status.rect is not None:
+            x, y, w, h = self._vdd_status.rect
+            self.lbl_vdd_status.configure(
+                text=self._t("vdd_status_on", w=w, h=h, x=x, y=y),
+                foreground="#1a7f37",
+            )
+            self.btn_vdd_toggle.configure(
+                text=self._t("btn_vdd_off"), state="disabled" if self._busy else "normal"
+            )
+        else:
+            self.lbl_vdd_status.configure(text=self._t("vdd_status_off"), foreground="#9a6700")
+            self.btn_vdd_toggle.configure(
+                text=self._t("btn_vdd_on"), state="disabled" if self._busy else "normal"
+            )
+
+    def _on_toggle_vdd(self) -> None:
+        """Spin the Virtual Display monitor ON or OFF without UAC prompts."""
+        if self._busy or self._vdd_status is None or not self._vdd_status.driver_installed:
+            return
+        sg_raw = self.var_sg_dir.get().strip()
+        dcs_raw = self.var_dcs_dir.get().strip()
+        sg_path = Path(sg_raw) if sg_raw else None
+        dcs_path = Path(dcs_raw) if dcs_raw else None
+
+        if self._vdd_status.monitor_active:
+            if is_dcs_running():
+                messagebox.showwarning(
+                    self._t("dlg_err_title"), self._t("warn_dcs_running_vdd"), parent=self.root
+                )
+                return
+
+            def _turn_off() -> list[str]:
+                lines: list[str] = []
+                if disable_vdd_monitor():
+                    lines.append("Disabled Virtual Display monitor.")
+                if sg_path is not None and sg_path.is_dir():
+                    if restore_vdd_graphics_options(sg_path):
+                        lines.append("Restored DCS options.lua resolution.")
+                    for upgraded in ensure_vdd_export_screen_guard(sg_path):
+                        lines.append(f"Added screen-size guard -> {upgraded}")
+                return lines
+
+            self._run_background_action(_turn_off, self._t("msg_vdd_off"))
+        else:
+            def _turn_on() -> list[str]:
+                placement = enable_vdd_monitor(strip_height=self.settings.vdd_strip_height)
+                lines = [f"Enabled Virtual Display ({placement.width}x{placement.height} at {placement.x},{placement.y})"]
+                if sg_path is not None and sg_path.is_dir():
+                    total_w = max(placement.primary_width, placement.x + placement.width)
+                    total_h = max(placement.primary_height, placement.y + placement.height)
+                    apply_vdd_graphics_options(
+                        sg_path,
+                        total_w,
+                        total_h,
+                        fallback_w=placement.primary_width,
+                        fallback_h=placement.primary_height,
+                    )
+                    lines.append(f"Updated DCS options.lua -> {total_w}x{total_h} borderless")
+                    if is_vdd_display_export_installed(sg_path):
+                        mon_path = install_display_export(
+                            sg_path,
+                            dcs_path,
+                            width=DEFAULT_VDD_VIEWPORT_WIDTH,
+                            height=DEFAULT_VDD_VIEWPORT_HEIGHT,
+                            vdd_placement=placement,
+                        )
+                        lines.append(f"Synced Virtual Display Export -> {mon_path}")
+                return lines
+
+            self._run_background_action(
+                _turn_on,
+                self._t("msg_vdd_on"),
+            )
+
+    def _on_remove_vdd(self) -> None:
+        """Confirm and cleanly remove all GlassPad virtual monitors and driver files."""
+        if self._busy or self._vdd_status is None or not self._vdd_status.driver_installed:
+            return
+        if is_dcs_running():
+            messagebox.showwarning(
+                self._t("dlg_err_title"), self._t("warn_dcs_running_vdd"), parent=self.root
+            )
+            return
+        if not messagebox.askyesno(
+            self._t("dlg_ok_title"), self._t("confirm_vdd_remove_btn"), parent=self.root
+        ):
+            return
+        sg_raw = self.var_sg_dir.get().strip()
+        sg_path = Path(sg_raw) if sg_raw else None
+
+        self.var_use_vdd.set(False)
+        self.server.set_live_feed(False)
+        self._persist_prefs()
+
+        def _remove() -> list[str]:
+            lines: list[str] = []
+            if disable_vdd_monitor():
+                lines.append("Disabled Virtual Display monitor.")
+            lines.extend(uninstall_vdd_driver())
+            if sg_path is not None and sg_path.is_dir():
+                if restore_vdd_graphics_options(sg_path):
+                    lines.append("Restored DCS options.lua resolution.")
+                if is_vdd_display_export_installed(sg_path):
+                    for p in uninstall_display_export(sg_path):
+                        lines.append(f"Removed Virtual Display Export -> {p}")
+            return lines
+
+        self._run_background_action(_remove, self._t("msg_vdd_removed"))
 
     def _update_detected_label(self) -> None:
         """Render the color-coded detected mode badge based on ``self._current_status``."""
@@ -713,13 +1048,20 @@ class GlassPadLauncherApp:
         dcs_path = Path(dcs_raw) if dcs_raw else None
 
         status = inspect_dcs_status(sg_path, dcs_path, module_id=self._selected_module_id)
+        try:
+            self._vdd_status = inspect_vdd_status()
+        except Exception:
+            self._vdd_status = None
 
         self._current_status = status
         self._update_detected_label()
+        self._update_vdd_widgets()
 
         if sync_radio:
             if status.active_mode in ("none", "display_export", "game_patch"):
                 self.var_selected_mode.set(status.active_mode)
+                if status.active_mode == "display_export" and status.vdd_display_mode:
+                    self.var_use_vdd.set(True)
             else:
                 self.var_selected_mode.set("none")
             self._update_mode_info()
@@ -742,8 +1084,8 @@ class GlassPadLauncherApp:
         self._persist_prefs()
         self.refresh_status(sync_radio=False)
         sg_raw = self.var_sg_dir.get().strip()
-        if self.server.bridge is not None and sg_raw:
-            self.server.bridge.refresh_display_probe(Path(sg_raw))
+        if sg_raw:
+            self.server.refresh_saved_games(Path(sg_raw))
 
     def _on_browse_sg(self) -> None:
         """Open a folder picker for the DCS Saved Games directory."""
@@ -771,6 +1113,8 @@ class GlassPadLauncherApp:
         state = "disabled" if busy else "normal"
         for btn in (self.btn_apply, self.btn_refresh, self.btn_uninstall, self.btn_browse_sg, self.btn_browse_dcs):
             btn.configure(state=state)
+        if hasattr(self, "btn_vdd_toggle"):
+            self._update_vdd_widgets()
 
     def _run_background_action(self, work_fn, on_done_msg: str) -> None:
         """Execute a filesystem/UAC action off the UI thread so the window stays responsive."""
@@ -779,9 +1123,15 @@ class GlassPadLauncherApp:
         def _worker() -> None:
             try:
                 lines = work_fn()
-                self.root.after(0, lambda: self._finish_background_action(lines, on_done_msg, None))
+                self.root.after(
+                    0, lambda res=lines: self._finish_background_action(res, on_done_msg, None)
+                )
             except Exception as exc:
-                self.root.after(0, lambda: self._finish_background_action([], "", str(exc)))
+                logger.exception("Background launcher action failed")
+                err_msg = str(exc)
+                self.root.after(
+                    0, lambda msg=err_msg: self._finish_background_action([], "", msg)
+                )
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -794,8 +1144,8 @@ class GlassPadLauncherApp:
             logger.info("%s", ln)
         self.refresh_status(sync_radio=False)
         sg_raw = self.var_sg_dir.get().strip()
-        if self.server.bridge is not None and sg_raw:
-            self.server.bridge.refresh_display_probe(Path(sg_raw))
+        if sg_raw:
+            self.server.refresh_saved_games(Path(sg_raw))
         if error:
             logger.error("%s", error)
             messagebox.showerror(self._t("dlg_err_title"), error, parent=self.root)
@@ -823,10 +1173,16 @@ class GlassPadLauncherApp:
                 return
 
         self._persist_prefs()
+        use_vdd = mode == "display_export" and bool(self.var_use_vdd.get())
         done_msg = self._t("msg_applied", mode=self._t(f"state_{mode}"))
         self._run_background_action(
             lambda: apply_export_mode(
-                mode, sg_path, dcs_path, self.settings, module_id=self._selected_module_id
+                mode,
+                sg_path,
+                dcs_path,
+                self.settings,
+                module_id=self._selected_module_id,
+                use_vdd=use_vdd,
             ),
             done_msg,
         )
@@ -837,12 +1193,17 @@ class GlassPadLauncherApp:
             return
         if not messagebox.askyesno(self._t("dlg_ok_title"), self._t("confirm_uninstall"), parent=self.root):
             return
+        remove_vdd = False
+        if self._vdd_status is not None and self._vdd_status.driver_installed:
+            remove_vdd = messagebox.askyesno(
+                self._t("dlg_ok_title"), self._t("confirm_remove_vdd"), parent=self.root
+            )
         sg_raw = self.var_sg_dir.get().strip()
         dcs_raw = self.var_dcs_dir.get().strip()
         sg_path = Path(sg_raw) if sg_raw else None
         dcs_path = Path(dcs_raw) if dcs_raw else None
         self._run_background_action(
-            lambda: uninstall_all(sg_path, dcs_path),
+            lambda: uninstall_all(sg_path, dcs_path, remove_vdd_driver=remove_vdd),
             self._t("msg_uninstalled"),
         )
 
@@ -916,10 +1277,37 @@ class GlassPadLauncherApp:
         self.root.after(500, self._poll_server_status)
 
     def _on_close(self) -> None:
-        """Stop the server cleanly and close the window."""
+        """Stop the server, optionally turn off the Virtual Display, and close the window."""
         self._closed = True
+        try:
+            if bool(self.var_vdd_auto_off.get()):
+                if is_dcs_running():
+                    logger.info("Keeping Virtual Display active on exit because DCS is still running.")
+                else:
+                    st = inspect_vdd_status()
+                    if st.monitor_active:
+                        disable_vdd_monitor()
+                        sg_raw = self.var_sg_dir.get().strip()
+                        if sg_raw:
+                            sg_path = Path(sg_raw)
+                            restore_vdd_graphics_options(sg_path)
+                            ensure_vdd_export_screen_guard(sg_path)
+        except Exception as exc:
+            logger.warning("Cleanup of Virtual Display on exit failed: %s", exc)
         self.server.stop(timeout=3.0)
         self.root.destroy()
+
+
+def _set_windows_app_id(app_id: str = "DCSGlassPad.Launcher.1") -> None:
+    """Assign a dedicated Windows AppUserModelID so the taskbar uses our custom icon."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+    except Exception:
+        pass
 
 
 def launch_gui(config_path: Path | None = None, *, auto_start: bool = True) -> None:
@@ -930,6 +1318,7 @@ def launch_gui(config_path: Path | None = None, *, auto_start: bool = True) -> N
         auto_start: When True, automatically starts the FastAPI server on open.
     """
     enable_high_dpi()
+    _set_windows_app_id()
     root = tk.Tk()
     GlassPadLauncherApp(root, config_path=config_path, auto_start=auto_start)
     root.mainloop()

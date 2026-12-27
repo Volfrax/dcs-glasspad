@@ -1,0 +1,1 @@
+Download and extract `VirtualDisplayDriver-x64.Driver.Only.zip` to `drivers/vdd/` folder. The driver is required for the virtual display to work. 

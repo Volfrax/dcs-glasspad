@@ -379,6 +379,59 @@ def _parse_rect_fields(table_body: str, env: dict[str, float]) -> ViewportRect |
     )
 
 
+_SCREEN_GUARD_IF_RE = re.compile(
+    r"\bif\b[^\n]*?\bscreen\.width\s*>=\s*(\d+)\s+and\s+screen\.height\s*>=\s*(\d+)\s+then\b"
+)
+_LUA_BLOCK_TOKEN_RE = re.compile(r"\b(?:if|do|function|end)\b")
+
+
+def _prune_inactive_screen_guards(lua_text: str, screen_w: int, screen_h: int) -> str:
+    """Remove ``if screen.width >= W and screen.height >= H then ... end`` blocks when too small.
+
+    Mirrors DCS's runtime evaluation so MonitorSetup files containing guarded
+    Virtual Display overrides parse as inactive (empty) when VDD is switched off.
+
+    Args:
+        lua_text: Comment-stripped MonitorSetup Lua source.
+        screen_w: Active DCS client width in physical pixels.
+        screen_h: Active DCS client height in physical pixels.
+
+    Returns:
+        Lua source with any unsatisfied screen-size guard blocks removed.
+    """
+    pieces: list[str] = []
+    pos = 0
+    while pos < len(lua_text):
+        match = _SCREEN_GUARD_IF_RE.search(lua_text, pos)
+        if match is None:
+            pieces.append(lua_text[pos:])
+            break
+        req_w = int(match.group(1))
+        req_h = int(match.group(2))
+        if screen_w >= req_w and screen_h >= req_h:
+            pieces.append(lua_text[pos : match.end()])
+            pos = match.end()
+            continue
+
+        # Walk nested Lua block openers/closers to find the matching `end`.
+        depth = 1
+        end_pos = len(lua_text)
+        for tok in _LUA_BLOCK_TOKEN_RE.finditer(lua_text, match.end()):
+            word = tok.group(0)
+            if word == "end":
+                depth -= 1
+                if depth == 0:
+                    end_pos = tok.end()
+                    break
+            else:
+                depth += 1
+
+        pieces.append(lua_text[pos : match.start()])
+        pos = end_pos
+
+    return "".join(pieces)
+
+
 def parse_monitor_setup_viewports(
     lua_text: str,
     screen_w: int,
@@ -403,6 +456,7 @@ def parse_monitor_setup_viewports(
         return {}
 
     cleaned = _strip_lua_comments(lua_text)
+    cleaned = _prune_inactive_screen_guards(cleaned, screen_w, screen_h)
     env: dict[str, float] = {
         "screen.width": float(screen_w),
         "screen.height": float(screen_h),
@@ -643,14 +697,14 @@ class Win32DcsCapturer:
                 return True
         return False
 
-    def capture_rect(self, screen_rect: ViewportRect) -> CapturedStrip | None:
-        """Grab ``screen_rect`` pixels from the screen DC into a ``CapturedStrip``.
+    def capture_rect_bgra(self, screen_rect: ViewportRect) -> bytes | None:
+        """Grab ``screen_rect`` pixels from the screen DC as raw top-down 32-bit BGRA.
 
         Args:
             screen_rect: Rectangle in physical virtual-desktop pixel coordinates.
 
         Returns:
-            Captured strip or ``None`` if Win32 capture fails.
+            Raw BGRA byte buffer of length ``width * height * 4``, or ``None`` if capture fails.
         """
         if not self._available or screen_rect.width <= 0 or screen_rect.height <= 0:
             return None
@@ -714,8 +768,7 @@ class Win32DcsCapturer:
             if not ok:
                 return None
             self._gdi32.GdiFlush()
-            raw = ctypes.string_at(bits_ptr.value, w * h * 4)
-            return CapturedStrip.from_bgra(w, h, raw)
+            return ctypes.string_at(bits_ptr.value, w * h * 4)
         finally:
             if mem_dc and old_obj:
                 self._gdi32.SelectObject(mem_dc, old_obj)
@@ -724,6 +777,20 @@ class Win32DcsCapturer:
             if mem_dc:
                 self._gdi32.DeleteDC(mem_dc)
             self._user32.ReleaseDC(None, screen_dc)
+
+    def capture_rect(self, screen_rect: ViewportRect) -> CapturedStrip | None:
+        """Grab ``screen_rect`` pixels from the screen DC into a ``CapturedStrip``.
+
+        Args:
+            screen_rect: Rectangle in physical virtual-desktop pixel coordinates.
+
+        Returns:
+            Captured strip or ``None`` if Win32 capture fails.
+        """
+        raw = self.capture_rect_bgra(screen_rect)
+        if raw is None:
+            return None
+        return CapturedStrip.from_bgra(screen_rect.width, screen_rect.height, raw)
 
 
 # ---------------------------------------------------------------------------
@@ -1200,6 +1267,20 @@ class ViewportPixelAnalyzer:
                     if fill_r >= 1.8 and mean_r >= 1.8 and min(fill_r, mean_r) > best_ratio:
                         best_ratio = min(fill_r, mean_r)
                         best_split = i
+                # Relaxed single-winner fallback for 2+, 3+, or 4+ option mutually exclusive
+                # groups when dense plain letters (e.g. MOM at 120x80) blur slightly upward.
+                if best_split < 0:
+                    sec_m = ranked[1][1]
+                    fill_r = best_m.fill_ratio / max(0.01, sec_m.fill_ratio)
+                    mean_r = best_m.mean_g / max(0.1, sec_m.mean_g)
+                    if (
+                        best_m.fill_ratio >= 0.45
+                        and sec_m.fill_ratio < 0.45
+                        and (best_m.fill_ratio - sec_m.fill_ratio) >= 0.15
+                        and fill_r >= 1.45
+                        and mean_r >= 1.45
+                    ):
+                        best_split = 0
                 if best_split >= 0:
                     inv_set = {ranked[i][0] for i in range(best_split + 1)}
                     active_idxs = set()

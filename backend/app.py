@@ -9,11 +9,11 @@ import socket
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import (
@@ -29,6 +29,7 @@ from backend.config import (
 from backend.dcs_bridge import DcsUdpBridge
 from backend.highlight_tracker import HighlightTracker
 from backend.schema import PageSchemaStore
+from backend.viewport_stream import ViewportStreamer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -63,6 +64,17 @@ class ClientRegistry:
             except Exception:
                 self.remove(ws)
 
+    async def broadcast_all(self, state_provider: Callable[[str], dict[str, Any]]) -> None:
+        """Push each client's current seat state (e.g. when live-feed mode toggles)."""
+        cache: dict[str, dict[str, Any]] = {}
+        for ws, seat in list(self._clients.items()):
+            if seat not in cache:
+                cache[seat] = state_provider(seat)
+            try:
+                await ws.send_json(cache[seat])
+            except Exception:
+                self.remove(ws)
+
 
 def _resolve_module_spec(module_id: str) -> ModuleSpec:
     """Resolve a module ID to its ``ModuleSpec``, falling back to ``DEFAULT_MODULE_ID``.
@@ -89,29 +101,69 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
     schema = PageSchemaStore(SCHEMA_PATH)
     tracker = HighlightTracker()
     bridge = DcsUdpBridge(schema, tracker, settings=active_settings)
+    streamer = ViewportStreamer(active_settings)
     registry = ClientRegistry()
+
+    def _augment_state(state: dict[str, Any]) -> dict[str, Any]:
+        """Attach backend-controlled ``live_feed`` flag to outgoing WebSocket state."""
+        return {**state, "live_feed": bool(app.state.live_feed)}
+
+    def _set_live_feed(enabled: bool) -> None:
+        """Toggle live viewport feed state and notify connected WebSocket clients."""
+        new_val = bool(enabled)
+        changed = bool(app.state.live_feed) != new_val
+        app.state.live_feed = new_val
+        streamer.set_enabled(new_val)
+        if not changed:
+            return
+        loop: asyncio.AbstractEventLoop | None = getattr(app.state, "loop", None)
+        if loop is None or loop.is_closed():
+            return
+
+        def _schedule() -> None:
+            loop.create_task(registry.broadcast_all(lambda seat: _augment_state(bridge.get_seat_state(seat))))
+
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            _schedule()
+        else:
+            try:
+                loop.call_soon_threadsafe(_schedule)
+            except RuntimeError:
+                pass
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        await bridge.start()
         loop = asyncio.get_running_loop()
+        app.state.loop = loop
+        await bridge.start()
+        streamer.start()
 
         def _on_seat_update(seat: str, state: dict[str, Any]) -> None:
-            loop.create_task(registry.broadcast_seat(seat, state))
+            loop.create_task(registry.broadcast_seat(seat, _augment_state(state)))
 
         bridge.subscribe(_on_seat_update)
         try:
             yield
         finally:
             bridge.unsubscribe(_on_seat_update)
+            await streamer.stop()
             await bridge.stop()
+            app.state.loop = None
 
     app = FastAPI(title="DCS GlassPad", lifespan=lifespan)
-    # Expose components on app.state for inspection and offline testing.
+    # Expose components on app.state for inspection, GUI live control, and offline testing.
     app.state.schema = schema
     app.state.tracker = tracker
     app.state.bridge = bridge
+    app.state.streamer = streamer
     app.state.registry = registry
+    app.state.loop = None
+    app.state.live_feed = bool(active_settings.display_export_live_feed)
+    app.state.set_live_feed = _set_live_feed
     app.state.active_module = (
         active_settings.default_module
         if active_settings.default_module in SUPPORTED_MODULES
@@ -128,8 +180,22 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
             "aircraft": bridge.aircraft,
             "export_mode": bridge.export_mode,
             "display_probe": bridge.display_probe_status,
+            "live_feed": bool(app.state.live_feed),
+            "live_feed_status": streamer.status,
             "schema_pages": len(schema.pages),
         }
+
+    @app.get("/api/viewport/{seat}.png")
+    async def viewport_snapshot(seat: str) -> Response:
+        """Return a single brightness-lifted PNG snapshot of an exported CNI viewport."""
+        if seat not in VALID_SEATS:
+            return JSONResponse({"error": "unknown seat"}, status_code=404)
+        if not app.state.live_feed:
+            return JSONResponse({"error": "live feed disabled"}, status_code=404)
+        png = await asyncio.to_thread(streamer.capture_snapshot_png, seat)
+        if png is None:
+            return JSONResponse({"error": "viewport unavailable"}, status_code=503)
+        return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/module")
     async def module_info() -> dict[str, Any]:
@@ -150,7 +216,7 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
         await ws.accept()
         active_seat = "pilot"
         registry.add(ws, active_seat)
-        await ws.send_json(bridge.get_seat_state(active_seat))
+        await ws.send_json(_augment_state(bridge.get_seat_state(active_seat)))
 
         try:
             while True:
@@ -164,7 +230,7 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
                     if seat in VALID_SEATS:
                         active_seat = seat
                         registry.set_seat(ws, seat)
-                        await ws.send_json(bridge.get_seat_state(seat))
+                        await ws.send_json(_augment_state(bridge.get_seat_state(seat)))
 
                 elif msg_type == "key":
                     seat = msg.get("seat", active_seat)
@@ -176,6 +242,38 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
                         bridge.send_key(seat, key, "press")
                         await asyncio.sleep(0.06)
                         bridge.send_key(seat, key, "release")
+
+                elif msg_type == "ap_button":
+                    seat = msg.get("seat", active_seat)
+                    control = str(msg.get("control", ""))
+                    action = str(msg.get("action", "tap"))
+                    if action in ("press", "release"):
+                        bridge.send_ap_button(seat, control, action)
+                    elif action == "tap":
+                        bridge.send_ap_button(seat, control, "press")
+                        if control != "afcs_pitch_ctr":
+                            await asyncio.sleep(0.06)
+                            bridge.send_ap_button(seat, control, "release")
+
+                elif msg_type == "ap_switch":
+                    seat = msg.get("seat", active_seat)
+                    control = str(msg.get("control", ""))
+                    bridge.send_ap_switch(seat, control, msg.get("value"))
+
+                elif msg_type == "ap_wheel":
+                    seat = msg.get("seat", active_seat)
+                    wheel = str(msg.get("wheel", ""))
+                    raw_delta = msg.get("delta", 0.0)
+                    raw_count = msg.get("count", 0)
+                    try:
+                        delta = float(raw_delta or 0.0)
+                    except (TypeError, ValueError):
+                        delta = 0.0
+                    try:
+                        count = int(raw_count or 0)
+                    except (TypeError, ValueError):
+                        count = 0
+                    bridge.send_ap_wheel(seat, wheel, delta=delta, count=count)
 
                 elif msg_type == "calibrate_toggle":
                     seat = msg.get("seat", active_seat)
@@ -200,7 +298,7 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
                             options=options,
                         )
                         updated = bridge.rebuild_seat(seat)
-                        await registry.broadcast_seat(seat, updated)
+                        await registry.broadcast_seat(seat, _augment_state(updated))
 
                 elif msg_type == "reset_calibration":
                     seat = msg.get("seat", active_seat)
@@ -215,7 +313,7 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
                             group_guids=group_guids if isinstance(group_guids, list) else None,
                         )
                         updated = bridge.rebuild_seat(seat)
-                        await registry.broadcast_seat(seat, updated)
+                        await registry.broadcast_seat(seat, _augment_state(updated))
 
         except WebSocketDisconnect:
             registry.remove(ws)
@@ -223,9 +321,47 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
             logger.exception("WebSocket handler error")
             registry.remove(ws)
 
+    @app.websocket("/ws/stream")
+    async def viewport_stream_endpoint(ws: WebSocket) -> None:
+        """Stream live brightness-lifted PNG frames of the active seat's exported viewport."""
+        await ws.accept()
+        await streamer.add_client(ws, "pilot")
+        try:
+            while True:
+                msg = await ws.receive_json()
+                if not isinstance(msg, dict):
+                    continue
+                if msg.get("type") == "select_seat":
+                    seat = msg.get("seat")
+                    if seat in VALID_SEATS:
+                        await streamer.set_client_seat(ws, seat)
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            logger.debug("Viewport stream WebSocket closed", exc_info=True)
+        finally:
+            streamer.remove_client(ws)
+
     # Serve the tablet/browser frontend directly from the same origin.
     if FRONTEND_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+    @app.get("/favicon.ico")
+    async def favicon() -> Response:
+        """Serve the multi-resolution website favicon from the root URL."""
+        ico_path = FRONTEND_DIR / "favicon.ico"
+        if ico_path.is_file():
+            return FileResponse(ico_path, media_type="image/x-icon")
+        return JSONResponse({"error": "favicon not found"}, status_code=404)
+
+    @app.get("/apple-touch-icon.png")
+    @app.get("/apple-touch-icon-precomposed.png")
+    async def apple_touch_icon() -> Response:
+        """Serve the 180x180 iPad/iOS home screen icon from root URLs."""
+        icon_path = FRONTEND_DIR / "icons" / "apple-touch-icon.png"
+        if icon_path.is_file():
+            return FileResponse(icon_path, media_type="image/png")
+        return JSONResponse({"error": "icon not found"}, status_code=404)
 
     @app.get("/")
     async def index() -> FileResponse:

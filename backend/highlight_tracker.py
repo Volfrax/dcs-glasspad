@@ -515,6 +515,18 @@ def _resolve_from_page_context(
             if item.raw.text.strip().upper().startswith("FOM") and "GPS" in label_to_idx:
                 return label_to_idx["GPS"], "screen_context"
 
+    # Rule D: WT_BAL_IDX ARM / MOM — top-right column header prints "WT/ARM" or "WT/MOM".
+    if page.page_name == "WT_BAL_IDX" and "ARM" in label_to_idx and "MOM" in label_to_idx:
+        for item in aligned:
+            sch = item.schema_el
+            if sch is None or "wt_arm_or_mom" not in sch.controllers:
+                continue
+            txt = item.raw.text.strip().upper()
+            if "WT/ARM" in txt:
+                return label_to_idx["ARM"], "screen_context"
+            if "WT/MOM" in txt:
+                return label_to_idx["MOM"], "screen_context"
+
     return None, None
 
 

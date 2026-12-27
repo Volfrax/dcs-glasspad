@@ -59,13 +59,49 @@ def _resolve_data_file(filename: str, app_dir: Path, bundle_dir: Path) -> Path:
     return bundle_dir / "data" / filename
 
 
+def _resolve_vdd_driver_dir(app_dir: Path, bundle_dir: Path) -> Path:
+    """Locate the bundled Virtual Display Driver folder (prefers ``dist/<name>/drivers/vdd``).
+
+    Args:
+        app_dir: Directory containing the exe (or project root in dev mode).
+        bundle_dir: Directory containing PyInstaller-bundled assets.
+
+    Returns:
+        Path to the directory containing ``MttVDD.inf`` and related driver files.
+    """
+    external = app_dir / "drivers" / "vdd"
+    if (external / "MttVDD.inf").is_file():
+        return external
+    return bundle_dir / "drivers" / "vdd"
+
+
+def _resolve_asset_file(filename: str, app_dir: Path, bundle_dir: Path) -> Path:
+    """Locate an application asset file such as ``logo.ico`` in app or bundle dir.
+
+    Args:
+        filename: File name inside ``assets/`` (e.g. ``"logo.ico"``).
+        app_dir: Directory containing the exe (or project root in dev mode).
+        bundle_dir: Directory containing PyInstaller-bundled assets.
+
+    Returns:
+        Path to the resolved asset file.
+    """
+    external = app_dir / "assets" / filename
+    if external.is_file():
+        return external
+    return bundle_dir / "assets" / filename
+
+
 BUNDLE_DIR = get_bundle_dir()
 APP_DIR = get_app_dir()
 PROJECT_ROOT = APP_DIR
 LUA_DIR = BUNDLE_DIR / "lua"
+VDD_DRIVER_DIR = _resolve_vdd_driver_dir(APP_DIR, BUNDLE_DIR)
 SCHEMA_PATH = _resolve_data_file("cni_pages.json", APP_DIR, BUNDLE_DIR)
 VANILLA_DEFAULTS_PATH = _resolve_data_file("vanilla_defaults.json", APP_DIR, BUNDLE_DIR)
 FRONTEND_DIR = BUNDLE_DIR / "frontend"
+APP_ICON_ICO = _resolve_asset_file("logo_transparent.ico", APP_DIR, BUNDLE_DIR)
+APP_ICON_PNG = FRONTEND_DIR / "icons" / "favicon-64.png"
 DEFAULT_CONFIG_PATH = APP_DIR / "config.ini"
 
 # Built-in fallback defaults used when config.ini is absent or omits a key.
@@ -80,6 +116,10 @@ DEFAULT_DISPLAY_EXPORT_WIDTH = 120
 DEFAULT_DISPLAY_EXPORT_HEIGHT = 80
 DEFAULT_DISPLAY_EXPORT_POLL_MS = 500
 DEFAULT_DISPLAY_EXPORT_SETTLE_MS = 80
+DEFAULT_VDD_STRIP_HEIGHT = 512
+DEFAULT_VDD_VIEWPORT_WIDTH = 720
+DEFAULT_VDD_VIEWPORT_HEIGHT = 512
+DEFAULT_LIVE_FEED_FPS = 15
 
 
 @dataclass(frozen=True)
@@ -160,22 +200,29 @@ class RuntimeSettings:
     display_export_height: int = DEFAULT_DISPLAY_EXPORT_HEIGHT
     display_export_poll_ms: int = DEFAULT_DISPLAY_EXPORT_POLL_MS
     display_export_settle_ms: int = DEFAULT_DISPLAY_EXPORT_SETTLE_MS
+    display_export_use_vdd: bool = False
+    vdd_strip_height: int = DEFAULT_VDD_STRIP_HEIGHT
+    display_export_live_feed: bool = False
+    display_export_live_feed_fps: int = DEFAULT_LIVE_FEED_FPS
     default_module: str = DEFAULT_MODULE_ID
     config_path: Path | None = None
 
 
 @dataclass(frozen=True)
 class UiPreferences:
-    """User preferences persisted in ``config.ini`` under ``[ui]`` and ``[paths]``."""
+    """User preferences persisted in ``config.ini`` under ``[ui]``, ``[paths]``, and ``[display_export]``."""
 
     language: str = "en"
     dcs_install_dir: str = ""
     dcs_saved_games_dir: str = ""
     selected_module: str = DEFAULT_MODULE_ID
+    use_virtual_display: bool = False
+    vdd_auto_toggle: bool = True
+    live_feed: bool = False
 
 
 def load_ui_preferences(config_path: Path | None = None) -> UiPreferences:
-    """Load launcher language, active module, and DCS directories from ``config.ini``.
+    """Load launcher language, active module, DCS directories, and Virtual Display options.
 
     Args:
         config_path: Optional explicit path to ``config.ini``; defaults to
@@ -203,16 +250,31 @@ def load_ui_preferences(config_path: Path | None = None) -> UiPreferences:
         module_id = DEFAULT_MODULE_ID
     install_dir = parser.get("paths", "dcs_install_dir", fallback="").strip()
     saved_games_dir = parser.get("paths", "dcs_saved_games_dir", fallback="").strip()
+    try:
+        use_vdd = parser.getboolean("display_export", "use_virtual_display", fallback=False)
+    except ValueError:
+        use_vdd = False
+    try:
+        vdd_auto_toggle = parser.getboolean("display_export", "vdd_auto_toggle", fallback=True)
+    except ValueError:
+        vdd_auto_toggle = True
+    try:
+        live_feed = parser.getboolean("display_export", "live_feed", fallback=False)
+    except ValueError:
+        live_feed = False
     return UiPreferences(
         language=lang,
         dcs_install_dir=install_dir,
         dcs_saved_games_dir=saved_games_dir,
         selected_module=module_id,
+        use_virtual_display=use_vdd,
+        vdd_auto_toggle=vdd_auto_toggle,
+        live_feed=live_feed,
     )
 
 
 def save_ui_preferences(prefs: UiPreferences, config_path: Path | None = None) -> Path:
-    """Save launcher language, active module, and DCS paths to ``config.ini``.
+    """Save launcher language, active module, DCS paths, and Virtual Display options to ``config.ini``.
 
     Args:
         prefs: Preferences to persist.
@@ -241,6 +303,12 @@ def save_ui_preferences(prefs: UiPreferences, config_path: Path | None = None) -
         parser.add_section("paths")
     parser.set("paths", "dcs_install_dir", prefs.dcs_install_dir.strip())
     parser.set("paths", "dcs_saved_games_dir", prefs.dcs_saved_games_dir.strip())
+
+    if not parser.has_section("display_export"):
+        parser.add_section("display_export")
+    parser.set("display_export", "use_virtual_display", "true" if prefs.use_virtual_display else "false")
+    parser.set("display_export", "vdd_auto_toggle", "true" if prefs.vdd_auto_toggle else "false")
+    parser.set("display_export", "live_feed", "true" if prefs.live_feed else "false")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", encoding="utf-8") as fh:
@@ -422,6 +490,9 @@ def load_runtime_settings(config_path: Path | None = None) -> RuntimeSettings:
     raw_module = parser.get("ui", "module", fallback=DEFAULT_MODULE_ID).strip().lower()
     default_module = raw_module if raw_module in SUPPORTED_MODULES else DEFAULT_MODULE_ID
 
+    use_vdd = bool(_parse_optional_bool(parser, "display_export", "use_virtual_display"))
+    live_feed = use_vdd and bool(_parse_optional_bool(parser, "display_export", "live_feed"))
+
     return RuntimeSettings(
         http_host=_parse_host(parser, "server", "host", DEFAULT_HTTP_HOST),
         http_port=_parse_port(parser, "server", "port", DEFAULT_HTTP_PORT),
@@ -443,6 +514,14 @@ def load_runtime_settings(config_path: Path | None = None) -> RuntimeSettings:
         ),
         display_export_settle_ms=_parse_bounded_int(
             parser, "display_export", "settle_ms", DEFAULT_DISPLAY_EXPORT_SETTLE_MS, min_value=0
+        ),
+        display_export_use_vdd=use_vdd,
+        vdd_strip_height=_parse_bounded_int(
+            parser, "display_export", "vdd_height", DEFAULT_VDD_STRIP_HEIGHT, min_value=240, max_value=1080
+        ),
+        display_export_live_feed=live_feed,
+        display_export_live_feed_fps=_parse_bounded_int(
+            parser, "display_export", "live_feed_fps", DEFAULT_LIVE_FEED_FPS, min_value=1, max_value=60
         ),
         default_module=default_module,
         config_path=target,
@@ -549,4 +628,119 @@ CNI_COMMANDS: dict[str, CniCommand] = {
     # Brightness rocker uses stop_value = 0.5 in clickable_defs.lua (cni_brt).
     "BRT_UP": CniCommand(3070, press_value=1.0, release_value=0.5),
     "BRT_DN": CniCommand(3071, press_value=0.0, release_value=0.5),
+}
+
+# Autopilot / REF-MODE / AFCS / Heading-Course device IDs from C-130J devices.lua.
+DEV_PILOT_CPT = 33       # PILOT_CPT_INTERFACE
+DEV_COPILOT_CPT = 34     # COPILOT_CPT_INTERFACE
+DEV_PILOT_REF = 37       # PILOT_REF_MODE_PANEL
+DEV_COPILOT_REF = 38     # COPILOT_REF_MODE_PANEL
+DEV_AP_INTERFACE = 52    # AP_INTERFACE
+
+# 6-position REF SELECT rotary values from Input/C-130J/joystick/default.lua.
+REF_SELECT_VALUES: dict[str, float] = {
+    "HP": -0.8,
+    "RAD_ALT": -0.4,
+    "IAS": 0.0,
+    "FPA": 0.4,
+    "MINS": 0.8,
+}
+
+
+def decode_ref_select_mode(val: float | int | None) -> str:
+    """Snap a raw REF SELECT draw argument (arg 110/111) to its mode label.
+
+    Args:
+        val: Numeric draw argument read from DCS.
+
+    Returns:
+        One of ``"HP"``, ``"RAD_ALT"``, ``"IAS"``, ``"FPA"``, ``"MINS"``, or ``"NONE"``.
+    """
+    if val is None:
+        return "NONE"
+    try:
+        fval = float(val)
+    except (TypeError, ValueError):
+        return "NONE"
+    best_mode = "NONE"
+    best_dist = 0.2
+    for mode, target in REF_SELECT_VALUES.items():
+        dist = abs(fval - target)
+        if dist <= best_dist:
+            best_dist = dist
+            best_mode = mode
+    return best_mode
+
+
+@dataclass(frozen=True)
+class ApCommandSpec:
+    """Maps one Autopilot/REF/AFCS push button across Pilot and Copilot seats."""
+
+    pilot_dev: int
+    copilot_dev: int
+    pilot_cmd: int
+    copilot_cmd: int
+    press_value: float = 1.0
+    release_value: float = 0.0
+
+
+# Momentary button mappings verified from C-130J command_defs.lua and clickabledata.lua.
+AP_BUTTON_COMMANDS: dict[str, ApCommandSpec] = {
+    # Glareshield AP MODE buttons (AP_INTERFACE device 52).
+    "alt": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3001, 3021),
+    "sel": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3002, 3022),
+    "hdg": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3003, 3023),
+    "nav": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3004, 3024),
+    "appr": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3005, 3025),
+    "vs": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3006, 3026),
+    "ias": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3007, 3027),
+    "caps": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3008, 3028),
+    "at": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3009, 3029),
+    # Unused/blank mode switch in row 2 (clickable in cockpit; has no lamp arg).
+    "blank": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3010, 3030),
+    # Master Warning / Caution pushlights (on-side REF_MODE_PANEL device 37/38).
+    "warn": ApCommandSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3009, 3009, press_value=1.0, release_value=-1.0),
+    "caut": ApCommandSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3010, 3010, press_value=1.0, release_value=-1.0),
+    # Encoder push / center / sync actions.
+    "ref_push": ApCommandSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3003, 3003),
+    "alt_sync": ApCommandSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3006, 3006),
+    "baro_std": ApCommandSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3008, 3008),
+    "hdg_sync": ApCommandSpec(DEV_PILOT_CPT, DEV_COPILOT_CPT, 3003, 3003),
+    "crs_sync": ApCommandSpec(DEV_PILOT_CPT, DEV_COPILOT_CPT, 3004, 3004),
+    "afcs_turn_ctr": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3037, 3037),
+    # AFCS axis disengage switches (shared pedestal panel).
+    "afcs_pitch_off": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3013, 3013),
+    "afcs_lat_off": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3014, 3014),
+    # Yoke Autopilot Disconnect (PILOT_AP.ap_off on shared AP_INTERFACE device 52).
+    "ap_disc": ApCommandSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3017, 3017),
+}
+
+
+@dataclass(frozen=True)
+class ApWheelSpec:
+    """Describes one rotary encoder / thumbwheel's DCS device, command, and input model."""
+
+    pilot_dev: int
+    copilot_dev: int
+    cmd_id: int
+    mode: str  # "discrete_burst" | "relative_float" | "bounded_abs"
+    step: float = 0.15
+    max_abs: float = 3.0
+    min_val: float = -1.0
+    max_val: float = 1.0
+
+
+# Input models verified empirically in live DCS C-130J-30 testing:
+# - REF/MODE encoders ignore magnitude and move 1 click per call (burst-friendly).
+# - HDG/CRS step cleanly at ±0.10 per 1 deg; sub-0.10 floats rotate the 3D knob
+#   without stepping integer degrees, so emit discrete ±0.10 tick bursts.
+# - AFCS TURN is bounded absolute [-1..+1] (arg 70); AFCS PITCH is relative float (arg 71).
+AP_WHEEL_SPECS: dict[str, ApWheelSpec] = {
+    "alt_sel": ApWheelSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3005, "discrete_burst", step=0.15),
+    "baro": ApWheelSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3007, "discrete_burst", step=0.15),
+    "ref_set": ApWheelSpec(DEV_PILOT_REF, DEV_COPILOT_REF, 3002, "discrete_burst", step=0.15),
+    "hdg": ApWheelSpec(DEV_PILOT_CPT, DEV_COPILOT_CPT, 3001, "discrete_burst", step=0.10),
+    "crs": ApWheelSpec(DEV_PILOT_CPT, DEV_COPILOT_CPT, 3002, "discrete_burst", step=0.10),
+    "afcs_turn": ApWheelSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3016, "bounded_abs", min_val=-1.0, max_val=1.0),
+    "afcs_pitch": ApWheelSpec(DEV_AP_INTERFACE, DEV_AP_INTERFACE, 3015, "relative_float", max_abs=1.0),
 }

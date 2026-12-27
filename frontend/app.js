@@ -7,6 +7,16 @@
 
 (() => {
   const screenEl = document.getElementById("cni-screen");
+  const liveCanvas = document.getElementById("live-feed-canvas");
+  const liveCtx = liveCanvas ? liveCanvas.getContext("2d") : null;
+  const lskRailEl = document.querySelector(".lsk-rail");
+  const lskLeftButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_L${n}"]`));
+  const lskRightButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_R${n}"]`));
+  const VECTOR_LSK_TOPS = ["19.2%", "32.0%", "45.0%", "58.0%", "71.1%", "84.8%"];
+  // Measured vertical centers of LSK1..LSK6 value rows inside the exported DCS CNI-MU bitmap.
+  const LIVE_LSK_FRACS = [0.190, 0.330, 0.471, 0.612, 0.752, 0.892];
+  const stackEl = document.getElementById("cockpit-stack");
+  const toggleApBtn = document.getElementById("toggle-ap-btn");
   const workspaceEl = document.getElementById("cni-workspace");
   const placeholderEl = document.getElementById("screen-placeholder");
   const connDot = document.getElementById("conn-dot");
@@ -15,6 +25,7 @@
   const seatButtons = Array.from(document.querySelectorAll(".seat-btn"));
   const swapButtons = Array.from(document.querySelectorAll(".swap-btn"));
   const SWAP_STORAGE_KEY = "cni_panels_swapped";
+  const AP_VISIBLE_STORAGE_KEY = "glasspad_ap_visible";
 
   const ledExec = document.getElementById("led-exec");
   const ledDspy = document.getElementById("led-dspy");
@@ -27,13 +38,262 @@
   let activeSeat = "pilot";
   let latestState = null;
 
+  // Live viewport stream state (binary PNG over /ws/stream).
+  let liveFeedEnabled = false;
+  let liveFeedAvailable = false;
+  let liveFeedHasFrame = false;
+  let streamWs = null;
+  let streamReconnectTimer = null;
+  let decodingFrame = false;
+  let pendingBlob = null;
+  let lastElementsKey = null;
+  let lastLskSyncKey = "";
+
   /**
-   * Build the WebSocket endpoint URL matching the page origin.
+   * Build the WebSocket endpoint URL for a path matching the page origin.
+   * @param {string} [path="/ws"] WebSocket route path.
    * @returns {string} WebSocket URL.
    */
-  function getWsUrl() {
+  function getWsUrl(path = "/ws") {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}/ws`;
+    return `${proto}//${window.location.host}${path}`;
+  }
+
+  /**
+   * Align left/right LSK buttons with either the vector layout or the exact
+   * vertical centers of LSK1..LSK6 inside the letterboxed live viewport image.
+   * @param {boolean} showLive True when the live viewport canvas is displayed.
+   */
+  function syncLskAlignment(showLive, force = false) {
+    if (!showLive || !liveCanvas || !screenEl || !lskRailEl || !liveCanvas.width || !liveCanvas.height) {
+      if (!force && lastLskSyncKey === "vec") return;
+      lastLskSyncKey = "vec";
+      for (let i = 0; i < 6; i++) {
+        if (lskLeftButtons[i]) {
+          lskLeftButtons[i].style.top = VECTOR_LSK_TOPS[i];
+          lskLeftButtons[i].style.height = "";
+        }
+        if (lskRightButtons[i]) {
+          lskRightButtons[i].style.top = VECTOR_LSK_TOPS[i];
+          lskRightButtons[i].style.height = "";
+        }
+      }
+      return;
+    }
+
+    const boxW = screenEl.clientWidth;
+    const boxH = screenEl.clientHeight;
+    if (boxW <= 0 || boxH <= 0) return;
+    const syncKey = `${boxW}x${boxH}:${liveCanvas.width}x${liveCanvas.height}`;
+    if (!force && lastLskSyncKey === syncKey) return;
+
+    const railRect = lskRailEl.getBoundingClientRect();
+    const screenRect = screenEl.getBoundingClientRect();
+    if (railRect.height <= 0) return;
+    lastLskSyncKey = syncKey;
+
+    const scale = Math.min(boxW / liveCanvas.width, boxH / liveCanvas.height);
+    const drawH = liveCanvas.height * scale;
+    const offsetY = (boxH - drawH) / 2;
+    const imgTopInRail = (screenRect.top + screenEl.clientTop - railRect.top) + offsetY;
+    const stepPct = ((0.1404 * drawH) / railRect.height) * 100;
+    const btnHeight = `${Math.min(9.6, stepPct * 0.78).toFixed(2)}%`;
+
+    for (let i = 0; i < 6; i++) {
+      const topPct = (((imgTopInRail + LIVE_LSK_FRACS[i] * drawH) / railRect.height) * 100).toFixed(2) + "%";
+      if (lskLeftButtons[i]) {
+        lskLeftButtons[i].style.top = topPct;
+        lskLeftButtons[i].style.height = btnHeight;
+      }
+      if (lskRightButtons[i]) {
+        lskRightButtons[i].style.top = topPct;
+        lskRightButtons[i].style.height = btnHeight;
+      }
+    }
+  }
+
+  /**
+   * Show the live viewport canvas when streaming, and keep all vector text / "?"
+   * toggles completely hidden whenever stream mode is enabled.
+   */
+  function updateLiveCanvasVisibility(forceLskSync = false) {
+    const dcsConnected = Boolean(latestState && latestState.connected);
+    const showLive = Boolean(
+      liveCanvas && liveFeedEnabled && liveFeedAvailable && liveFeedHasFrame && dcsConnected
+    );
+    if (screenEl) {
+      screenEl.classList.toggle("live-feed-mode", liveFeedEnabled);
+    }
+    if (liveCanvas) {
+      liveCanvas.classList.toggle("hidden", !showLive);
+    }
+    if (resetPageBtn) {
+      resetPageBtn.classList.toggle("hidden", liveFeedEnabled);
+    }
+    if (liveFeedEnabled) {
+      if (showLive) {
+        placeholderEl.classList.add("hidden");
+      } else {
+        placeholderEl.classList.remove("hidden");
+        placeholderEl.textContent = dcsConnected ? "WAITING FOR LIVE FEED…" : "WAITING FOR DCS C-130J…";
+      }
+    } else if (latestState && !(latestState.elements && latestState.elements.length)) {
+      placeholderEl.classList.remove("hidden");
+      placeholderEl.textContent = dcsConnected ? "NO DISPLAY TEXT" : "WAITING FOR DCS C-130J…";
+    }
+    syncLskAlignment(showLive, forceLskSync);
+  }
+
+  /**
+   * Decode a binary PNG blob and draw it onto the live canvas with backpressure
+   * so slow tablets always display the freshest frame without queueing lag.
+   * @param {Blob} blob Binary PNG frame received from /ws/stream.
+   */
+  async function decodeAndDrawFrame(blob) {
+    if (!liveCanvas || !liveCtx) return;
+    if (decodingFrame) {
+      pendingBlob = blob;
+      return;
+    }
+    decodingFrame = true;
+    try {
+      let drawn = false;
+      let sizeChanged = false;
+      const wasFirstFrame = !liveFeedHasFrame;
+      if (typeof createImageBitmap === "function") {
+        const bmp = await createImageBitmap(blob);
+        try {
+          if (liveCanvas.width !== bmp.width || liveCanvas.height !== bmp.height) {
+            liveCanvas.width = bmp.width;
+            liveCanvas.height = bmp.height;
+            sizeChanged = true;
+          }
+          // Disable smoothing after any canvas resize (resizing resets 2D context state).
+          liveCtx.imageSmoothingEnabled = false;
+          liveCtx.drawImage(bmp, 0, 0);
+          drawn = true;
+        } finally {
+          bmp.close();
+        }
+      } else {
+        const url = URL.createObjectURL(blob);
+        try {
+          const img = new Image();
+          await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            img.src = url;
+          });
+          if (liveCanvas.width !== img.naturalWidth || liveCanvas.height !== img.naturalHeight) {
+            liveCanvas.width = img.naturalWidth;
+            liveCanvas.height = img.naturalHeight;
+            sizeChanged = true;
+          }
+          liveCtx.imageSmoothingEnabled = false;
+          liveCtx.drawImage(img, 0, 0);
+          drawn = true;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      if (drawn && liveFeedEnabled) {
+        liveFeedAvailable = true;
+        liveFeedHasFrame = true;
+        if (wasFirstFrame || sizeChanged) {
+          updateLiveCanvasVisibility(sizeChanged);
+        }
+      }
+    } catch (_err) {
+      // Ignore corrupt or interrupted frames; next frame recovers cleanly.
+    } finally {
+      decodingFrame = false;
+      if (pendingBlob && liveFeedEnabled) {
+        const next = pendingBlob;
+        pendingBlob = null;
+        decodeAndDrawFrame(next);
+      } else {
+        pendingBlob = null;
+      }
+    }
+  }
+
+  /**
+   * Open the binary PNG WebSocket stream if live feed mode is enabled.
+   */
+  function startLiveStream() {
+    if (streamReconnectTimer) {
+      clearTimeout(streamReconnectTimer);
+      streamReconnectTimer = null;
+    }
+    if (!liveFeedEnabled) return;
+    if (streamWs && (streamWs.readyState === WebSocket.OPEN || streamWs.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    const sock = new WebSocket(getWsUrl("/ws/stream"));
+    sock.binaryType = "blob";
+    streamWs = sock;
+
+    sock.addEventListener("open", () => {
+      if (streamWs !== sock) return;
+      sock.send(JSON.stringify({ type: "select_seat", seat: activeSeat }));
+    });
+
+    sock.addEventListener("message", (event) => {
+      if (streamWs !== sock) return;
+      if (typeof event.data === "string") {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "stream_status") {
+            liveFeedAvailable = Boolean(msg.available);
+            if (!liveFeedAvailable) {
+              liveFeedHasFrame = false;
+            }
+            updateLiveCanvasVisibility();
+          }
+        } catch (_err) {
+          // Ignore malformed status packets.
+        }
+      } else if (event.data instanceof Blob) {
+        decodeAndDrawFrame(event.data);
+      }
+    });
+
+    sock.addEventListener("close", () => {
+      if (streamWs !== sock) return;
+      streamWs = null;
+      liveFeedAvailable = false;
+      liveFeedHasFrame = false;
+      pendingBlob = null;
+      lastElementsKey = null;
+      updateLiveCanvasVisibility(true);
+      if (liveFeedEnabled) {
+        streamReconnectTimer = setTimeout(startLiveStream, 1500);
+      }
+    });
+
+    sock.addEventListener("error", () => {
+      if (streamWs === sock) sock.close();
+    });
+  }
+
+  /**
+   * Close the binary PNG stream and immediately fall back to the vector screen.
+   */
+  function stopLiveStream() {
+    if (streamReconnectTimer) {
+      clearTimeout(streamReconnectTimer);
+      streamReconnectTimer = null;
+    }
+    pendingBlob = null;
+    liveFeedAvailable = false;
+    liveFeedHasFrame = false;
+    if (streamWs) {
+      const sock = streamWs;
+      streamWs = null;
+      sock.close();
+    }
+    updateLiveCanvasVisibility();
   }
 
   /**
@@ -124,18 +384,54 @@
     latestState = state;
     updateConnectionUi(true, Boolean(state.connected), state.aircraft || "");
     updateLights(state.lights);
+    if (window.GlassPadAP && typeof window.GlassPadAP.render === "function") {
+      window.GlassPadAP.render(state.ap, Boolean(state.connected));
+    }
+
+    const wantsLive = Boolean(state.live_feed);
+    if (wantsLive !== liveFeedEnabled) {
+      liveFeedEnabled = wantsLive;
+      lastElementsKey = null;
+      if (liveFeedEnabled) {
+        startLiveStream();
+      } else {
+        stopLiveStream();
+      }
+    }
 
     const elements = state.elements || [];
 
-    // Clear previous elements while keeping the placeholder node.
-    Array.from(screenEl.querySelectorAll(".cni-el")).forEach((node) => node.remove());
+    // Skip creating vector elements completely while stream mode is enabled.
+    if (liveFeedEnabled) {
+      if (lastElementsKey !== "__live__") {
+        Array.from(screenEl.querySelectorAll(".cni-el")).forEach((node) => node.remove());
+        lastElementsKey = "__live__";
+      }
+      updateLiveCanvasVisibility();
+      return;
+    }
 
     if (!elements.length) {
+      if (lastElementsKey !== "") {
+        Array.from(screenEl.querySelectorAll(".cni-el")).forEach((node) => node.remove());
+        lastElementsKey = "";
+      }
       placeholderEl.classList.remove("hidden");
       placeholderEl.textContent = state.connected ? "NO DISPLAY TEXT" : "WAITING FOR DCS C-130J…";
+      updateLiveCanvasVisibility();
       return;
     }
     placeholderEl.classList.add("hidden");
+
+    // Skip tearing down and recreating identical CNI-MU text nodes on 20 Hz AP-only updates.
+    const nextElementsKey = JSON.stringify(elements);
+    if (nextElementsKey === lastElementsKey) {
+      updateLiveCanvasVisibility();
+      return;
+    }
+    lastElementsKey = nextElementsKey;
+
+    Array.from(screenEl.querySelectorAll(".cni-el")).forEach((node) => node.remove());
 
     const fragment = document.createDocumentFragment();
     for (const el of elements) {
@@ -193,6 +489,7 @@
     }
 
     screenEl.appendChild(fragment);
+    updateLiveCanvasVisibility();
   }
 
   /**
@@ -277,6 +574,13 @@
       activeSeat = seat;
       seatButtons.forEach((b) => b.classList.toggle("active", b === btn));
       sendMsg({ type: "select_seat", seat });
+      liveFeedHasFrame = false;
+      pendingBlob = null;
+      lastElementsKey = null;
+      updateLiveCanvasVisibility(true);
+      if (streamWs && streamWs.readyState === WebSocket.OPEN) {
+        streamWs.send(JSON.stringify({ type: "select_seat", seat }));
+      }
     });
   }
 
@@ -323,6 +627,54 @@
       const currentlySwapped = Boolean(workspaceEl && workspaceEl.classList.contains("swapped"));
       setPanelsSwapped(!currentlySwapped);
     });
+  }
+
+  /**
+   * Show or hide the Autopilot/AFCS strip above the CNI-MU panel.
+   * @param {boolean} visible True to display the AP strip.
+   * @param {boolean} [persist=true] Whether to save the toggle state in localStorage.
+   */
+  function setApVisible(visible, persist = true) {
+    if (stackEl) {
+      stackEl.classList.toggle("ap-hidden", !visible);
+    }
+    if (toggleApBtn) {
+      toggleApBtn.classList.toggle("active-toggle", visible);
+      toggleApBtn.setAttribute("aria-pressed", String(visible));
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(AP_VISIBLE_STORAGE_KEY, visible ? "1" : "0");
+      } catch (_err) {
+        // Ignore storage errors in restricted browsing modes.
+      }
+    }
+    // Recompute live viewport LSK alignment after panel height changes.
+    requestAnimationFrame(() => updateLiveCanvasVisibility(true));
+  }
+
+  try {
+    const savedAp = localStorage.getItem(AP_VISIBLE_STORAGE_KEY);
+    setApVisible(savedAp === null ? true : savedAp === "1", false);
+  } catch (_err) {
+    setApVisible(true, false);
+  }
+
+  if (toggleApBtn) {
+    toggleApBtn.addEventListener("click", () => {
+      const currentlyHidden = Boolean(stackEl && stackEl.classList.contains("ap-hidden"));
+      setApVisible(currentlyHidden);
+    });
+  }
+
+  // Keep live LSK button alignment locked to the letterboxed image on resize.
+  window.addEventListener("resize", () => updateLiveCanvasVisibility(true));
+  if (typeof ResizeObserver === "function" && screenEl) {
+    new ResizeObserver(() => updateLiveCanvasVisibility(true)).observe(screenEl);
+  }
+
+  if (window.GlassPadAP && typeof window.GlassPadAP.init === "function") {
+    window.GlassPadAP.init({ sendMsg, getSeat: () => activeSeat });
   }
 
   bindHardwareKeys();

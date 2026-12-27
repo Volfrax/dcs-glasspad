@@ -9,8 +9,12 @@
   <meta name="theme-color" content="#11141a" />
   <meta name="apple-mobile-web-app-title" content="DCS GlassPad" />
   <title>DCS GlassPad — C-130J CNI-MU</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icons/logo.svg?v=4" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=4" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=3" />
   <link rel="manifest" href="/static/manifest.json" />
-  <link rel="stylesheet" href="/static/styles.css?v=23" />
+  <link rel="stylesheet" href="/static/styles.css?v=41" />
 </head>
 <body>
   <div class="app-shell">
@@ -27,12 +31,231 @@
       </div>
 
       <div class="top-actions">
+        <button class="util-btn active-toggle" id="toggle-ap-btn" type="button" aria-pressed="true" title="Show or hide Autopilot and AFCS strip">AP</button>
         <button class="util-btn" id="reset-page-btn" type="button" title="Reset manual toggle guesses on this page">RESET</button>
       </div>
     </header>
 
-    <!-- Flat split CNI-MU: Screen + LSKs + lights on left, 1-to-1 keypad on right -->
-    <main class="cni-workspace" id="cni-workspace">
+    <!-- Shared-width vertical stack: Autopilot + AFCS strip above CNI-MU -->
+    <div class="cockpit-stack" id="cockpit-stack">
+      <section class="ap-strip" id="ap-strip" aria-label="Autopilot, Heading/Course, and AFCS Panel">
+        <!-- 1. REF Subpanel: Circular REF selector + REF SET / ALT SEL / BARO SET -->
+        <div class="ap-subpanel ap-ref">
+          <div class="ap-ref-body">
+            <!-- Vertical REF selector + Yoke AP Disconnect aligned with HIDE / SYNC / 29.92 -->
+            <div class="ap-wheel-col ap-ref-sel-col">
+              <div class="ref-vselect" role="group" aria-label="Reference Select">
+                <div class="ref-vopts">
+                  <button class="ref-vbtn" data-ref-mode="HP" type="button">HP</button>
+                  <button class="ref-vbtn" data-ref-mode="RAD_ALT" type="button">RAD ALT</button>
+                  <button class="ref-vbtn" data-ref-mode="IAS" type="button">IAS</button>
+                  <button class="ref-vbtn" data-ref-mode="FPA" type="button">FPA</button>
+                  <button class="ref-vbtn" data-ref-mode="MINS" type="button">MINS</button>
+                </div>
+                <div class="ref-vtrack" aria-hidden="true">
+                  <div class="ref-vknob" id="ap-ref-knob">
+                    <span class="ref-vknob-ptr"></span>
+                  </div>
+                </div>
+              </div>
+              <button class="ap-wheel-btn ap-disc-btn" data-ap-btn="ap_disc" type="button" title="Yoke — Autopilot Disconnect">AP DISC</button>
+            </div>
+
+            <!-- REF SET column (5 digits) -->
+            <div class="ap-wheel-col ap-ref-set-col">
+              <div class="ap-col-label">REF SET</div>
+              <div class="ap-readout ap-readout-green ap-readout-ref" id="ap-ref-value">-----</div>
+              <div class="thumbwheel tw-vertical" id="tw-ref-set" aria-label="Reference Set Wheel">
+                <div class="tw-drum"></div>
+              </div>
+              <button class="ap-wheel-btn" data-ap-btn="ref_push" type="button">HIDE</button>
+            </div>
+
+            <div class="ap-ref-divider" aria-hidden="true"></div>
+
+            <!-- ALT SEL column (5 digits) -->
+            <div class="ap-wheel-col">
+              <div class="ap-col-label">ALT SEL</div>
+              <div class="ap-readout ap-readout-cyan" id="ap-alt-readout">-----</div>
+              <div class="thumbwheel tw-vertical" id="tw-alt-sel" aria-label="Altitude Select Wheel">
+                <div class="tw-drum"></div>
+              </div>
+              <button class="ap-wheel-btn" data-ap-btn="alt_sync" type="button">SYNC</button>
+            </div>
+
+            <!-- BARO column (4 digits, centered in identical 5-digit column width) -->
+            <div class="ap-wheel-col">
+              <div class="ap-col-label">BARO</div>
+              <div class="ap-readout ap-readout-cyan" id="ap-baro-readout">----</div>
+              <div class="thumbwheel tw-vertical" id="tw-baro" aria-label="Barometer Set Wheel">
+                <div class="tw-drum"></div>
+              </div>
+              <button class="ap-wheel-btn" data-ap-btn="baro_std" type="button">29.92</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. MODE Subpanel: Master Warn/Caut + 5x2 Split Square Mode Buttons + 12 AP Annunciators -->
+        <div class="ap-subpanel ap-mode">
+          <div class="ap-mode-switches" aria-label="Master Warning, Caution, and Autopilot Mode Switches">
+            <!-- Row 1: MASTER WARNING + ALT SEL HDG NAV APPR -->
+            <button class="ap-master-btn ap-warn" id="ap-btn-warn" data-ap-btn="warn" type="button">
+              <span class="mw-lens">MASTER<br>WARNING</span>
+            </button>
+            <button class="ap-mode-btn" id="ap-mode-alt" data-ap-btn="alt" type="button"><span class="m-top">ALT</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-sel" data-ap-btn="sel" type="button"><span class="m-top">SEL</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-hdg" data-ap-btn="hdg" type="button"><span class="m-top">HDG</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-nav" data-ap-btn="nav" type="button"><span class="m-top">NAV</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-appr" data-ap-btn="appr" type="button"><span class="m-top">APPR</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+
+            <!-- Row 2: MASTER CAUTION + VS IAS [blank] CAPS A/T -->
+            <button class="ap-master-btn ap-caut" id="ap-btn-caut" data-ap-btn="caut" type="button">
+              <span class="mw-lens">MASTER<br>CAUTION</span>
+            </button>
+            <button class="ap-mode-btn" id="ap-mode-vs" data-ap-btn="vs" type="button"><span class="m-top">VS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-ias" data-ap-btn="ias" type="button"><span class="m-top">IAS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-blank" data-ap-btn="blank" type="button" aria-label="Blank"><span class="m-top"></span><span class="m-bot"></span></button>
+            <button class="ap-mode-btn" id="ap-mode-caps" data-ap-btn="caps" type="button"><span class="m-top">CAPS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-at" data-ap-btn="at" type="button"><span class="m-top">A/T</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+          </div>
+
+          <div class="ap-annun-grid" aria-label="Autopilot Mode Annunciators">
+            <div class="ap-annun" id="ap-annun-ap_on">AP ON</div>
+            <div class="ap-annun" id="ap-annun-ap_dsng">AP DSNG</div>
+            <div class="ap-annun" id="ap-annun-ptch_off">PTCH OFF</div>
+            <div class="ap-annun" id="ap-annun-lat_off">LAT OFF</div>
+            <div class="ap-annun" id="ap-annun-nav_arm">NAV ARM</div>
+            <div class="ap-annun" id="ap-annun-nav_capt">NAV CAPT</div>
+            <div class="ap-annun" id="ap-annun-gs_arm">GS ARM</div>
+            <div class="ap-annun" id="ap-annun-gs_capt">GS CAPT</div>
+            <div class="ap-annun" id="ap-annun-go_arnd">GO ARND</div>
+            <div class="ap-annun" id="ap-annun-back_loc">BACK LOC</div>
+            <div class="ap-annun" id="ap-annun-cat2_arm">CAT2 ARM</div>
+            <div class="ap-annun" id="ap-annun-cat2">CAT2</div>
+          </div>
+        </div>
+
+        <!-- 3. Right Panel: HEADING/COURSE directly above AFCS (single unified panel) -->
+        <div class="ap-subpanel ap-right-stack" aria-label="Heading, Course, and AFCS Panel">
+          <!-- Top: Heading & Course Select (no panel label) -->
+          <div class="ap-hdgcrs" aria-label="Heading and Course Select">
+            <div class="ap-hwheel-group">
+              <div class="ap-hwheel-head">
+                <span class="ap-col-label ap-icon-lbl">
+                  <svg class="ap-sym-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <path d="M6 1.6L10.4 9.8H1.6Z" />
+                  </svg>
+                  HEADING
+                </span>
+                <span class="ap-readout ap-readout-cyan ap-readout-sm" id="ap-hdg-readout">---</span>
+                <button class="ap-wheel-btn ap-wheel-btn-inline" data-ap-btn="hdg_sync" type="button">SYNC</button>
+              </div>
+              <div class="thumbwheel tw-horizontal" id="tw-hdg" aria-label="Heading Select Wheel">
+                <div class="tw-drum"></div>
+              </div>
+            </div>
+
+            <div class="ap-hwheel-group" id="ap-crs-group">
+              <div class="ap-hwheel-head">
+                <span class="ap-col-label ap-icon-lbl">
+                  <svg class="ap-sym-icon" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <path d="M2 3H10M6 3V10" />
+                  </svg>
+                  <span id="ap-cdi-src">COURSE</span>
+                </span>
+                <span class="ap-readout ap-readout-cyan ap-readout-sm" id="ap-crs-readout">---</span>
+                <button class="ap-wheel-btn ap-wheel-btn-inline" data-ap-btn="crs_sync" type="button">SYNC</button>
+              </div>
+              <div class="thumbwheel tw-horizontal" id="tw-crs" aria-label="Course Select Wheel">
+                <div class="tw-drum"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom: AFCS Control Panel matching cockpit layout -->
+          <div class="ap-afcs" aria-label="AFCS Control Panel">
+            <div class="afcs-vert-title" aria-hidden="true">
+              <span>A</span><span>F</span><span>C</span><span>S</span>
+            </div>
+
+            <!-- Left side: Pitch vertical wheel + Turn horizontal wheel (no center detent) -->
+            <div class="afcs-wheels">
+              <div class="afcs-pitch-col">
+                <div class="afcs-pitch-legend" aria-hidden="true">
+                  <span class="ap-micro-lbl">DN</span>
+                  <svg class="afcs-pitch-arrow" viewBox="0 0 10 44" fill="none" stroke="currentColor" stroke-width="1.3">
+                    <path d="M5 2V42M2 6L5 2L8 6M2 38L5 42L8 38" />
+                  </svg>
+                  <span class="ap-micro-lbl">UP</span>
+                </div>
+                <div class="thumbwheel tw-vertical" id="tw-afcs-pitch" aria-label="AFCS Pitch Wheel">
+                  <div class="tw-drum"></div>
+                </div>
+              </div>
+
+              <div class="afcs-turn-col">
+                <span class="ap-col-label">TURN</span>
+                <div class="afcs-turn-display" id="ap-turn-readout">
+                  <span class="turn-arrow" id="ap-turn-left" aria-hidden="true">
+                    <svg viewBox="0 0 10 12" fill="currentColor"><path d="M9 1.5L1.5 6L9 10.5Z" /></svg>
+                  </span>
+                  <span class="ap-readout ap-readout-green ap-turn-num" id="ap-turn-num">0</span>
+                  <span class="turn-arrow" id="ap-turn-right" aria-hidden="true">
+                    <svg viewBox="0 0 10 12" fill="currentColor"><path d="M1 1.5L8.5 6L1 10.5Z" /></svg>
+                  </span>
+                </div>
+                <div class="thumbwheel tw-horizontal tw-bounded" id="tw-afcs-turn" aria-label="AFCS Turn Knob">
+                  <div class="tw-drum"></div>
+                  <div class="tw-marker" aria-hidden="true"></div>
+                </div>
+                <button class="ap-wheel-btn afcs-ctr-btn" data-ap-btn="afcs_turn_ctr" type="button">CENTER</button>
+              </div>
+            </div>
+
+            <!-- Right side: PILOT/COPILOT flat switch flaps above square PITCH/LAT OFF buttons -->
+            <div class="afcs-controls">
+              <div class="afcs-flap-group">
+                <div class="afcs-pair-labels">
+                  <span class="ap-col-label">PILOT</span>
+                  <span class="ap-col-label">COPILOT</span>
+                </div>
+                <!-- <div class="ap-micro-lbl afcs-eng-lbl">ENGAGE</div> -->
+                <div class="afcs-flaps-row">
+                  <button class="afcs-eng-btn" id="afcs-eng-p" data-afcs-eng="pilot" type="button" aria-label="Pilot AFCS Engage">
+                    <span class="flap-socket">
+                      <span class="flap-paddle"><span class="flap-edge"></span></span>
+                    </span>
+                  </button>
+                  <button class="afcs-eng-btn" id="afcs-eng-cp" data-afcs-eng="copilot" type="button" aria-label="Copilot AFCS Engage">
+                    <span class="flap-socket">
+                      <span class="flap-paddle"><span class="flap-edge"></span></span>
+                    </span>
+                  </button>
+                </div>
+                <!-- <div class="ap-micro-lbl afcs-eng-lbl">DISENGAGE</div> -->
+              </div>
+
+              <div class="afcs-axis-row">
+                <div class="afcs-axis-col">
+                  <span class="ap-col-label">PITCH</span>
+                  <button class="afcs-axis-btn" id="afcs-pitch-off" data-ap-btn="afcs_pitch_off" type="button" aria-label="AFCS Pitch Off">
+                    <span class="ax-cap"><span class="ax-off">OFF</span></span>
+                  </button>
+                </div>
+                <div class="afcs-axis-col">
+                  <span class="ap-col-label">LAT</span>
+                  <button class="afcs-axis-btn" id="afcs-lat-off" data-ap-btn="afcs_lat_off" type="button" aria-label="AFCS Lateral Off">
+                    <span class="ax-cap"><span class="ax-off">OFF</span></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Flat split CNI-MU: Screen + LSKs + lights on left, 1-to-1 keypad on right -->
+      <main class="cni-workspace" id="cni-workspace">
       <!-- LEFT PANEL: Display + LSK rails + horizontal annunciators below -->
       <section class="panel-left" aria-label="CNI-MU Display">
         <div class="display-row">
@@ -54,6 +277,7 @@
           </div>
 
           <div class="screen" id="cni-screen" aria-live="off">
+            <canvas class="live-feed-canvas hidden" id="live-feed-canvas" aria-label="Live CNI-MU Display"></canvas>
             <div class="screen-placeholder" id="screen-placeholder">WAITING FOR DCS C-130J…</div>
           </div>
 
@@ -184,8 +408,10 @@
         </div>
       </section>
     </main>
+    </div>
   </div>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/ap_panel.js?v=7"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>
