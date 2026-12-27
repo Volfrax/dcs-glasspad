@@ -1,0 +1,9 @@
+{
+  "name": "DCS GlassPad",
+  "short_name": "GlassPad",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#11141a",
+  "orientation": "any"
+}

@@ -1,0 +1,1126 @@
+{
+  "version": 1,
+  "profile": "hot_start",
+  "pages": {
+    "ADF1": {
+      "tog_adf1_power_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_adf1_emg__2": {
+        "active_option_idx": 2,
+        "label": "OFF"
+      },
+      "multi_adf1__3": {
+        "active_option_idx": 0,
+        "label": "ADF"
+      },
+      "tog_adf1_tone_off_4": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      },
+      "tog_adf1_test_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "ADF2": {
+      "tog_adf2_power_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_adf2_emg__2": {
+        "active_option_idx": 2,
+        "label": "OFF"
+      },
+      "multi_adf2__3": {
+        "active_option_idx": 0,
+        "label": "ADF"
+      },
+      "tog_adf2_tone_off_4": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      },
+      "tog_adf2_test_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "CAPS_ACFT": {
+      "multi_caps_dsp__1": {
+        "active_option_idx": 0,
+        "label": "ALL"
+      }
+    },
+    "CAPS_CMD_1": {
+      "multi_caps_cmd_seq__1": {
+        "active_option_idx": 1,
+        "label": "AUTO"
+      }
+    },
+    "CAPS_CMD_2": {
+      "multi_caps_cmd_relay__1": {
+        "active_option_idx": 0,
+        "label": "ON"
+      }
+    },
+    "CAPS_FORM_PRMTR": {
+      "multi_caps_gdnc__1": {
+        "active_option_idx": 0,
+        "label": "HDG"
+      },
+      "multi_caps_bank__2": {
+        "active_option_idx": 0,
+        "label": "35°"
+      },
+      "multi_caps_vert_gdnc__3": {
+        "active_option_idx": 0,
+        "label": "PRL"
+      }
+    },
+    "CAPS_INDEX": {
+      "multi_caps_freq__1": {
+        "active_option_idx": 0,
+        "label": "A"
+      },
+      "multi_caps_clock__3": {
+        "active_option_idx": 0,
+        "label": "SLAVE"
+      },
+      "multi_caps_power__4": {
+        "active_option_idx": 1,
+        "label": "OFF"
+      }
+    },
+    "CARP_INIT_2": {
+      "multi_carp_load__1": {
+        "active_option_idx": 1,
+        "label": "CDS"
+      },
+      "multi_carp_stg__2": {
+        "active_option_idx": 0,
+        "label": "1"
+      },
+      "multi_carp_racetrack__3": {
+        "active_option_idx": 0,
+        "label": "ESC"
+      },
+      "multi_carp_release_cds__5": {
+        "active_option_idx": 1,
+        "label": "CRS"
+      }
+    },
+    "CARP_INIT_3": {
+      "multi_carp_init_altimeter_set__1": {
+        "active_option_idx": 0,
+        "label": "QNH"
+      }
+    },
+    "CARP_INIT_4": {
+      "multi_carp_init_drop_alt__1": {
+        "active_option_idx": 0,
+        "label": "QNH"
+      }
+    },
+    "CARP_PROG_1": {
+      "multi_carp_prog_wind__1": {
+        "active_option_idx": 0,
+        "label": "SEN"
+      },
+      "multi_carp_racetrack__2": {
+        "active_option_idx": 0,
+        "label": "ESC"
+      }
+    },
+    "CARP_PROG_2": {
+      "pair_carp_prog_confirm": {
+        "active_option_idx": 0,
+        "label": "CONFIRM"
+      }
+    },
+    "CONFIG": {
+      "multi_config_src__1": {
+        "active_option_idx": 0,
+        "label": "SP"
+      }
+    },
+    "CURSOR_TARGET": {
+      "pair_cursor_tgt_name_0": {
+        "active_option_idx": -1,
+        "label": "-----"
+      },
+      "pair_cursor_tgt_name_1": {
+        "active_option_idx": -1,
+        "label": "-----"
+      },
+      "pair_cursor_tgt_name_2": {
+        "active_option_idx": -1,
+        "label": "-----"
+      },
+      "pair_cursor_tgt_name_3": {
+        "active_option_idx": -1,
+        "label": "-----"
+      },
+      "pair_cursor_tgt_name_4": {
+        "active_option_idx": -1,
+        "label": "-----"
+      }
+    },
+    "DEF_CMDS": {
+      "multi_def_cmds_flare__1": {
+        "active_option_idx": 1,
+        "label": "ARM"
+      },
+      "multi_def_cmds_chaff__2": {
+        "active_option_idx": 1,
+        "label": "ARM"
+      },
+      "multi_def_cmds_other1__3": {
+        "active_option_idx": 0,
+        "label": "SAFE"
+      },
+      "multi_def_cmds_other2__4": {
+        "active_option_idx": 0,
+        "label": "SAFE"
+      },
+      "multi_def_cmds_jmr_intf__5": {
+        "active_option_idx": 1,
+        "label": "OFF"
+      },
+      "multi_def_cmds_pwr__6": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_def_cmds_man_pgrms__7": {
+        "active_option_idx": 2,
+        "label": "2"
+      },
+      "multi_def_cmds_remotes__8": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_def_cmds_mws_intf__9": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_def_cmds_rwr_intf__10": {
+        "active_option_idx": 0,
+        "label": "ON"
+      }
+    },
+    "DEF_RWR": {
+      "multi_def_rwr_srch__1": {
+        "active_option_idx": 0,
+        "label": "NORMAL"
+      },
+      "multi_def_rwr_pwr__2": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "pair_def_rwr_show_unk": {
+        "active_option_idx": 0,
+        "label": "SHOW UNK"
+      },
+      "pair_def_rwr_fti": {
+        "active_option_idx": -1,
+        "label": "FTI ENABLE"
+      },
+      "pair_audio_test": {
+        "active_option_idx": -1,
+        "label": "AUDIO TEST"
+      },
+      "pair_msl_test": {
+        "active_option_idx": -1,
+        "label": "MSL LAUNCH TEST"
+      }
+    },
+    "DEF_SYS_1": {
+      "multi_def_mst_pwr__1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_def_mws_pwr__2": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_def_ircm_pwr__3": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "pair_def_wow_ovrd_verify": {
+        "active_option_idx": -1,
+        "label": "VERIFY"
+      }
+    },
+    "ECB": {
+      "multi_ecb_hdd__1": {
+        "active_option_idx": 1,
+        "label": "OFF"
+      },
+      "multi_ecb_md__2": {
+        "active_option_idx": 2,
+        "label": "OPEN"
+      },
+      "pair_ecb_reset": {
+        "active_option_idx": -1,
+        "label": "RESET"
+      },
+      "pair_ecb_pull": {
+        "active_option_idx": -1,
+        "label": "PULL"
+      }
+    },
+    "HF1": {
+      "multi_hf1_power__1": {
+        "active_option_idx": 1,
+        "label": "OFF"
+      },
+      "multi_hf1_mode": {
+        "active_option_idx": 1,
+        "label": "UL"
+      },
+      "multi_hf1_mod__4": {
+        "active_option_idx": 0,
+        "label": "C"
+      },
+      "tog_hf1_test_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "HF2": {
+      "multi_hf2_power__1": {
+        "active_option_idx": 1,
+        "label": "OFF"
+      },
+      "multi_hf2_mode": {
+        "active_option_idx": 1,
+        "label": "UL"
+      },
+      "multi_hf2_mod__4": {
+        "active_option_idx": 0,
+        "label": "C"
+      },
+      "tog_hf2_test_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "IFF_1": {
+      "tog_iff_emerg_off_1": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      },
+      "tog_iff_mode_s_on_2": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_iff_mode_c_on_3": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_iff_mode_3_on_4": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_iff_power_off_6": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_iff_md__7": {
+        "active_option_idx": 2,
+        "label": "STBY"
+      }
+    },
+    "IFF_2": {
+      "tog_iff_mode_1_on_1": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_iff_mode_2_on_2": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_iff_mode_4_out_3": {
+        "active_option_idx": 0,
+        "label": "OUT"
+      },
+      "tog_iff_mic_ident_off_4": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      },
+      "multi_iff_day__5": {
+        "active_option_idx": 1,
+        "label": "A"
+      },
+      "tog_iff_mode_4_audio_off_6": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "IFF_3": {
+      "tog_iff_atc_reply_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_iff_dl_data_off_2": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "pair_iff_verify": {
+        "active_option_idx": -1,
+        "label": "VERIFY OFF"
+      }
+    },
+    "IPRA_1": {
+      "pair_ipra_start": {
+        "active_option_idx": 0,
+        "label": "START"
+      }
+    },
+    "IPRA_2": {
+      "multi_ipra_cat__1": {
+        "active_option_idx": 0,
+        "label": "C"
+      }
+    },
+    "LEG_DETAIL_1": {
+      "multi_leg_detail_pos__1": {
+        "active_option_idx": 0,
+        "label": "LL"
+      },
+      "pair_mfp": {
+        "active_option_idx": 0,
+        "label": "MFP>"
+      }
+    },
+    "LEG_DETAIL_2": {
+      "multi_leg_detail_trans__1": {
+        "active_option_idx": 0,
+        "active_option_idxs": [
+          0,
+          1
+        ],
+        "label": "DEF+CP"
+      }
+    },
+    "LZ_INIT_1": {
+      "multi_lz_type__1": {
+        "active_option_idx": 2,
+        "label": "P"
+      }
+    },
+    "MSN_IDX": {
+      "multi_msn_sel__1": {
+        "active_option_idx": 0,
+        "label": "ROUTE 1"
+      }
+    },
+    "NAV_CTRL_1": {
+      "multi_nav_ctrl_1_sol_1": {
+        "active_option_idx": 0,
+        "label": "EGI1"
+      },
+      "multi_nav_ctrl__1": {
+        "active_option_idx": 0,
+        "label": "AUTO"
+      }
+    },
+    "NAV_CTRL_2": {
+      "pair_nav_ctrl_ins1_sensor": {
+        "active_option_idx": 0,
+        "label": "INS1"
+      },
+      "pair_nav_ctrl_gps1_sensor": {
+        "active_option_idx": 0,
+        "label": "GPS1"
+      },
+      "pair_nav_ctrl_tac1_sensor": {
+        "active_option_idx": -1,
+        "label": "TACAN1"
+      },
+      "pair_nav_ctrl_vor1_sensor": {
+        "active_option_idx": -1,
+        "label": "VOR1"
+      },
+      "pair_nav_ctrl_ins2_sensor": {
+        "active_option_idx": 0,
+        "label": "INS2"
+      },
+      "pair_nav_ctrl_gps2_sensor": {
+        "active_option_idx": 0,
+        "label": "GPS2"
+      },
+      "pair_nav_ctrl_tac2_sensor": {
+        "active_option_idx": -1,
+        "label": "TACAN2"
+      },
+      "pair_nav_ctrl_vor2_sensor": {
+        "active_option_idx": -1,
+        "label": "VOR2"
+      }
+    },
+    "NAV_INS1_ALIGN": {
+      "pair_nav_ins1_mode_alg": {
+        "active_option_idx": -1,
+        "label": "NAV"
+      }
+    },
+    "NAV_INS2_ALIGN": {
+      "pair_nav_ins2_mode_alg": {
+        "active_option_idx": -1,
+        "label": "NAV"
+      }
+    },
+    "PA_CONTROL": {
+      "multi_routing__1": {
+        "active_option_idx": 2,
+        "label": "ALL"
+      }
+    },
+    "PERF_CRZ_OPT_1": {
+      "multi_crz_opt_type__1": {
+        "active_option_idx": 0,
+        "label": "HSC"
+      },
+      "multi_crz_opt_eng__2": {
+        "active_option_idx": 0,
+        "label": "4ENG"
+      }
+    },
+    "PERF_CRZ_OPT_2": {
+      "multi_crz_opt_bleed__1": {
+        "active_option_idx": 0,
+        "label": "NORM"
+      },
+      "multi_crz_drift_eng__2": {
+        "active_option_idx": 0,
+        "label": "4-3ENG"
+      }
+    },
+    "PERF_INIT_CLB": {
+      "tog_clb_bleed_norm_1": {
+        "active_option_idx": 0,
+        "label": "NORM"
+      }
+    },
+    "PERF_INIT_CRZ": {
+      "multi_crz_speed": {
+        "active_option_idx": 2,
+        "label": "300G"
+      }
+    },
+    "PERF_INIT_WGT": {
+      "multi_wgt_pct_var__1": {
+        "active_option_idx": 1,
+        "label": "10"
+      }
+    },
+    "POS_UPDATE": {
+      "pair_ppos_freeze": {
+        "active_option_idx": -1,
+        "label": "FREEZE"
+      },
+      "pair_update_egi1_clear": {
+        "active_option_idx": -1,
+        "label": "CLEAR"
+      },
+      "pair_update_egi1_accept": {
+        "active_option_idx": -1,
+        "label": "ACCEPT"
+      },
+      "pair_update_egi2_clear": {
+        "active_option_idx": -1,
+        "label": "CLEAR"
+      },
+      "pair_update_egi2_accept": {
+        "active_option_idx": -1,
+        "label": "ACCEPT"
+      }
+    },
+    "POWER_UP": {
+      "multi_nav_db": {
+        "active_option_idx": 0,
+        "label": "12AUG10SEP25"
+      },
+      "multi_power_up_align__1": {
+        "active_option_idx": 0,
+        "label": "GPS"
+      },
+      "pair_power_up_av_init": {
+        "active_option_idx": 0,
+        "label": "MSTR AV ON"
+      },
+      "pair_power_up_autonav": {
+        "active_option_idx": 0,
+        "label": "AUTONAV"
+      }
+    },
+    "PROGRESS_2": {
+      "multi_prog_xtk_lim__1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "pair_prog_2_flt_comp": {
+        "active_option_idx": -1,
+        "label": "FLT CMPLT"
+      }
+    },
+    "PROGRESS_4": {
+      "multi_prog_pct_var__1": {
+        "active_option_idx": 3,
+        "label": "0"
+      }
+    },
+    "RNDZ": {
+      "multi_rndz_pos_fmt__1": {
+        "active_option_idx": 0,
+        "label": "DEF"
+      }
+    },
+    "ROUTE_ALTN": {
+      "pair_alt_armed": {
+        "active_option_idx": -1,
+        "label": "ARM ALTN"
+      }
+    },
+    "ROUTE_GEN": {
+      "multi_route__1": {
+        "active_option_idx": 0,
+        "label": "AUTO"
+      },
+      "multi_route__2": {
+        "active_option_idx": 2,
+        "label": "CP"
+      }
+    },
+    "SYS_CTRL": {
+      "multi_sys_control_sp__1": {
+        "active_option_idx": 0,
+        "label": "SP1"
+      },
+      "multi_sys_control_hdg__2": {
+        "active_option_idx": 2,
+        "label": "MAG"
+      }
+    },
+    "TACAN1": {
+      "tog_tac1_power_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_tac1_2": {
+        "active_option_idx": 0,
+        "label": "TR-REC"
+      },
+      "tog_tac1_aa_off_3": {
+        "active_option_idx": 0,
+        "label": "GND"
+      },
+      "tog_tac1_pairing_off_4": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_tac1_test_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "TACAN2": {
+      "tog_tac2_power_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_tac2_2": {
+        "active_option_idx": 0,
+        "label": "TR-REC"
+      },
+      "tog_tac2_aa_off_3": {
+        "active_option_idx": 0,
+        "label": "GND"
+      },
+      "tog_tac2_pairing_off_4": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_tac2_test_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "TACPLOT": {
+      "multi_tacplot__1": {
+        "active_option_idx": 0,
+        "label": "SAM"
+      }
+    },
+    "TIMERS": {
+      "multi_timer_1_mode__1": {
+        "active_option_idx": 0,
+        "label": "UP"
+      },
+      "pair_timer_stop": {
+        "active_option_idx": 0,
+        "label": "STOP"
+      },
+      "pair_timer_start": {
+        "active_option_idx": -1,
+        "label": "START"
+      },
+      "pair_timer_reset": {
+        "active_option_idx": -1,
+        "label": "RESET"
+      }
+    },
+    "TOLD_IDX": {
+      "multi_told_init_to_field": {
+        "active_option_idx": 0,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_INIT_1": {
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_INIT_2": {
+      "multi_told_type__1": {
+        "active_option_idx": 0,
+        "label": "NORM"
+      },
+      "multi_told_bleed__2": {
+        "active_option_idx": 0,
+        "label": "NORM"
+      },
+      "multi_told_atcs__3": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_told_anti_skid__4": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_told_eng_rev__5": {
+        "active_option_idx": 0,
+        "label": "2REV"
+      },
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_LANDING_1": {
+      "multi_told_landing_flaps": {
+        "active_option_idx": 2,
+        "label": "100"
+      },
+      "pair_told_landing_app_0": {
+        "active_option_idx": -1,
+        "label": "153"
+      },
+      "pair_told_landing_app_50": {
+        "active_option_idx": -1,
+        "label": "135"
+      },
+      "pair_told_landing_app_100": {
+        "active_option_idx": 0,
+        "label": "126"
+      },
+      "pair_told_landing_thr_0": {
+        "active_option_idx": -1,
+        "label": "143"
+      },
+      "pair_told_landing_thr_50": {
+        "active_option_idx": -1,
+        "label": "125"
+      },
+      "pair_told_landing_thr_100": {
+        "active_option_idx": 0,
+        "label": "116"
+      },
+      "pair_told_landing_td_0": {
+        "active_option_idx": -1,
+        "label": "137"
+      },
+      "pair_told_landing_td_50": {
+        "active_option_idx": -1,
+        "label": "119"
+      },
+      "pair_told_landing_td_100": {
+        "active_option_idx": 0,
+        "label": "110"
+      },
+      "pair_told_landing_app_max": {
+        "active_option_idx": -1,
+        "label": "---"
+      },
+      "pair_told_landing_thr_max": {
+        "active_option_idx": -1,
+        "label": "99"
+      },
+      "pair_told_landing_td_max": {
+        "active_option_idx": -1,
+        "label": "93"
+      },
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_LANDING_2": {
+      "multi_told_landing_flaps": {
+        "active_option_idx": 2,
+        "label": "100"
+      },
+      "pair_told_ldg_50ft_0": {
+        "active_option_idx": -1,
+        "label": "5546"
+      },
+      "pair_told_ldg_gnd_roll_0": {
+        "active_option_idx": -1,
+        "label": "2645"
+      },
+      "pair_told_ldg_gnd_roll_50": {
+        "active_option_idx": -1,
+        "label": "1922"
+      },
+      "pair_told_ldg_50ft_50": {
+        "active_option_idx": -1,
+        "label": "4440"
+      },
+      "pair_told_ldg_50ft_100": {
+        "active_option_idx": 0,
+        "label": "3867"
+      },
+      "pair_told_ldg_gnd_roll_100": {
+        "active_option_idx": 0,
+        "label": "1648"
+      },
+      "pair_told_ldg_50ft_max": {
+        "active_option_idx": -1,
+        "label": "-----"
+      },
+      "pair_told_ldg_gnd_roll_max": {
+        "active_option_idx": -1,
+        "label": "1241"
+      },
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_TAKEOFF_1": {
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_TAKEOFF_2": {
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_TAKEOFF_3": {
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "TOLD_TAKEOFF_4": {
+      "pair_told_init_to_field": {
+        "active_option_idx": -1,
+        "label": "UGKS/09"
+      }
+    },
+    "UHF1": {
+      "multi_uhf1_power__1": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_uhf1_guard_off_2": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_uhf1_adf__3": {
+        "active_option_idx": 0,
+        "label": "ADF"
+      },
+      "tog_uhf1_sql_off_4": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_uhf1_tone_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "UHF2": {
+      "multi_uhf2_power__1": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "tog_uhf2_guard_off_2": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      },
+      "multi_uhf2_adf__3": {
+        "active_option_idx": 0,
+        "label": "ADF"
+      },
+      "tog_uhf2_sql_off_4": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_uhf2_tone_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "VHF1": {
+      "multi_vhf1_power__1": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_vhf1_emg_frq__2": {
+        "active_option_idx": 2,
+        "label": "OFF"
+      },
+      "multi_vhf1__3": {
+        "active_option_idx": 0,
+        "label": "NRM"
+      },
+      "tog_vhf1_sql_off_4": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_vhf1_tone_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "VHF2": {
+      "multi_vhf2_power__1": {
+        "active_option_idx": 0,
+        "label": "ON"
+      },
+      "multi_vhf2_emg_frq__2": {
+        "active_option_idx": 2,
+        "label": "OFF"
+      },
+      "multi_vhf2__3": {
+        "active_option_idx": 0,
+        "label": "NRM"
+      },
+      "tog_vhf2_sql_off_4": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_vhf2_tone_off_5": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "VOR1": {
+      "tog_vor1_power_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "multi_vor1_2": {
+        "active_option_idx": 0,
+        "label": "HIGH"
+      },
+      "tog_vor1_pairing_off_3": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_vor1_test_off_4": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "VOR2": {
+      "tog_vor2_power_off_1": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_vor2_pairing_off_2": {
+        "active_option_idx": 1,
+        "label": "ON"
+      },
+      "tog_vor2_test_off_3": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      }
+    },
+    "V_SPEED": {
+      "multi_vspeed_mgt__1": {
+        "active_option_idx": 0,
+        "label": "PRI"
+      }
+    },
+    "WT_BAL_IDX": {
+      "multi_wt_bal__1": {
+        "active_option_idx": 0,
+        "label": "TO"
+      },
+      "multi_wt_bal__2": {
+        "active_option_idx": 0,
+        "label": "ARM"
+      }
+    },
+    "WT_BAL_LIMITS": {
+      "multi_wt_bal_op_area__1": {
+        "active_option_idx": 3,
+        "label": "A"
+      },
+      "multi_wt_bal_lim__2": {
+        "active_option_idx": 0,
+        "label": "PRI"
+      }
+    },
+    "WT_BAL_PAYLOAD": {
+      "pair_wt_bal_payload_drop_0": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_1": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_2": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_3": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_4": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_5": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_6": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_7": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_8": {
+        "active_option_idx": -1,
+        "label": "/"
+      },
+      "pair_wt_bal_payload_drop_9": {
+        "active_option_idx": -1,
+        "label": "/"
+      }
+    },
+    "ZEROIZE_1": {
+      "pair_zero_routes": {
+        "active_option_idx": -1,
+        "label": "ROUTES/CUSTOM DB"
+      },
+      "pair_zero_dfdr": {
+        "active_option_idx": -1,
+        "label": "DFDR"
+      },
+      "pair_zero_comm_presets": {
+        "active_option_idx": -1,
+        "label": "COMM PRESETS"
+      },
+      "pair_zero_hq_sg_ale": {
+        "active_option_idx": -1,
+        "label": "HQ/SG/ALE"
+      },
+      "pair_zero_gps": {
+        "active_option_idx": -1,
+        "label": "GPS"
+      },
+      "multi_zero_record_inhibit__1": {
+        "active_option_idx": 0,
+        "label": "OFF"
+      },
+      "pair_zero_iff": {
+        "active_option_idx": -1,
+        "label": "IFF"
+      },
+      "pair_zero_caps": {
+        "active_option_idx": -1,
+        "label": "CAPS"
+      },
+      "pair_zero_def_sys": {
+        "active_option_idx": -1,
+        "label": "DEF SYS"
+      },
+      "pair_zero_dtm": {
+        "active_option_idx": -1,
+        "label": "DTM"
+      },
+      "pair_zero_all": {
+        "active_option_idx": -1,
+        "label": "ALL"
+      },
+      "pair_zeroize_1_verify": {
+        "active_option_idx": -1,
+        "label": "VERIFY"
+      }
+    },
+    "ZEROIZE_2": {
+      "pair_zero_rt_1": {
+        "active_option_idx": -1,
+        "label": "ROUTE 1"
+      },
+      "pair_zero_perf_1": {
+        "active_option_idx": -1,
+        "label": "PERF 1"
+      },
+      "pair_zero_msn_1": {
+        "active_option_idx": -1,
+        "label": "MSN 1"
+      },
+      "pair_zero_custom_wpt": {
+        "active_option_idx": -1,
+        "label": "CUSTOM WPTS"
+      },
+      "pair_zero_stored_rt": {
+        "active_option_idx": -1,
+        "label": "STORED RTES"
+      },
+      "pair_zero_told": {
+        "active_option_idx": -1,
+        "label": "TOLD"
+      },
+      "pair_zero_rt_2": {
+        "active_option_idx": -1,
+        "label": "ROUTE 2"
+      },
+      "pair_zero_perf_2": {
+        "active_option_idx": -1,
+        "label": "PERF 2"
+      },
+      "pair_zero_msn_2": {
+        "active_option_idx": -1,
+        "label": "MSN 2"
+      },
+      "pair_zero_chutes": {
+        "active_option_idx": -1,
+        "label": "CHUTES"
+      },
+      "pair_zero_inhibit": {
+        "active_option_idx": -1,
+        "label": "INH NAVAIDS"
+      },
+      "pair_zeroize_2_verify": {
+        "active_option_idx": -1,
+        "label": "VERIFY"
+      }
+    }
+  }
+}

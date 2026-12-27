@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="theme-color" content="#11141a" />
+  <meta name="apple-mobile-web-app-title" content="DCS GlassPad" />
+  <title>DCS GlassPad — C-130J CNI-MU</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="stylesheet" href="/static/styles.css?v=23" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Static slim control bar (zero layout shift) -->
+    <header class="top-bar">
+      <div class="status-pill" id="conn-status">
+        <span class="status-dot" id="conn-dot"></span>
+        <span id="conn-label">CONNECTING</span>
+      </div>
+
+      <div class="seat-tabs" role="tablist" aria-label="CNI-MU Seat">
+        <button class="seat-btn active" data-seat="pilot" type="button">PILOT</button>
+        <button class="seat-btn" data-seat="copilot" type="button">COPILOT</button>
+      </div>
+
+      <div class="top-actions">
+        <button class="util-btn" id="reset-page-btn" type="button" title="Reset manual toggle guesses on this page">RESET</button>
+      </div>
+    </header>
+
+    <!-- Flat split CNI-MU: Screen + LSKs + lights on left, 1-to-1 keypad on right -->
+    <main class="cni-workspace" id="cni-workspace">
+      <!-- LEFT PANEL: Display + LSK rails + horizontal annunciators below -->
+      <section class="panel-left" aria-label="CNI-MU Display">
+        <div class="display-row">
+          <div class="lsk-rail" aria-label="Left Line Select Keys">
+            <button class="swap-btn swap-btn-left" type="button" title="Swap display and keypad panels" aria-label="Swap display and keypad panels" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M16 3l4 4-4 4"></path>
+                <path d="M20 7H4"></path>
+                <path d="M8 21l-4-4 4-4"></path>
+                <path d="M4 17h16"></path>
+              </svg>
+            </button>
+            <button class="lsk-btn" data-key="LSK_L1" style="top: 19.2%" type="button" aria-label="L1"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L2" style="top: 32.0%" type="button" aria-label="L2"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L3" style="top: 45.0%" type="button" aria-label="L3"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L4" style="top: 58.0%" type="button" aria-label="L4"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L5" style="top: 71.1%" type="button" aria-label="L5"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L6" style="top: 84.8%" type="button" aria-label="L6"><span></span></button>
+          </div>
+
+          <div class="screen" id="cni-screen" aria-live="off">
+            <div class="screen-placeholder" id="screen-placeholder">WAITING FOR DCS C-130J…</div>
+          </div>
+
+          <div class="lsk-rail" aria-label="Right Line Select Keys">
+            <button class="swap-btn swap-btn-right" type="button" title="Swap display and keypad panels" aria-label="Swap display and keypad panels" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M16 3l4 4-4 4"></path>
+                <path d="M20 7H4"></path>
+                <path d="M8 21l-4-4 4-4"></path>
+                <path d="M4 17h16"></path>
+              </svg>
+            </button>
+            <button class="lsk-btn" data-key="LSK_R1" style="top: 19.2%" type="button" aria-label="R1"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R2" style="top: 32.0%" type="button" aria-label="R2"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R3" style="top: 45.0%" type="button" aria-label="R3"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R4" style="top: 58.0%" type="button" aria-label="R4"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R5" style="top: 71.1%" type="button" aria-label="R5"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R6" style="top: 84.8%" type="button" aria-label="R6"><span></span></button>
+          </div>
+        </div>
+
+        <!-- Four annunciator lights relocated horizontally below the display -->
+        <div class="annun-bar" aria-label="Annunciator Lights">
+          <div class="annun annun-green" id="led-dspy">DSPY</div>
+          <div class="annun annun-green" id="led-msg">MSG</div>
+          <div class="annun annun-amber" id="led-fail">FAIL</div>
+          <div class="annun annun-green" id="led-ofst">OFST</div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL: 1-to-1 keypad matching manual photo (page 229) -->
+      <section class="panel-right" aria-label="CNI-MU Keypad">
+        <div class="keypad-grid">
+          <!-- Rows 1-2: Upper 5x2 of the L-shaped function keys + EXEC + BRT -->
+          <div class="keypad-top">
+            <button class="hw-key mode-key" data-key="COMM_TUNE" type="button">COMM<br>TUNE</button>
+            <button class="hw-key mode-key" data-key="NAV_TUNE" type="button">NAV<br>TUNE</button>
+            <button class="hw-key mode-key" data-key="IFF" type="button">IFF</button>
+            <button class="hw-key mode-key" data-key="NAV_CTRL" type="button">NAV<br>CTRL</button>
+            <button class="hw-key mode-key" data-key="MSN" type="button">MSN</button>
+
+            <!-- Tall EXEC column (green horizontal LED bar above narrower vertical button) -->
+            <div class="exec-slot">
+              <div class="exec-led-window" aria-label="EXEC Light">
+                <span class="exec-led" id="led-exec"></span>
+              </div>
+              <button class="hw-key exec-key" data-key="EXEC" type="button" aria-label="EXEC">
+                <span>E</span><span>X</span><span>E</span><span>C</span>
+              </button>
+            </div>
+
+            <!-- Tall BRT vertical rocker -->
+            <div class="brt-rocker" aria-label="Brightness Rocker">
+              <button class="hw-key brt-half" data-key="BRT_UP" type="button" aria-label="Brightness Up">▲</button>
+              <div class="brt-label">BRT</div>
+              <button class="hw-key brt-half" data-key="BRT_DN" type="button" aria-label="Brightness Down">▼</button>
+            </div>
+
+            <button class="hw-key mode-key" data-key="DIR" type="button">DIR<br>INTC</button>
+            <button class="hw-key mode-key" data-key="TOLD" type="button">TOLD</button>
+            <button class="hw-key mode-key" data-key="INDEX" type="button">INDX</button>
+            <button class="hw-key mode-key" data-key="MC_INDX" type="button">MC<br>INDX</button>
+            <button class="hw-key mode-key" data-key="CAPS" type="button">CAPS</button>
+          </div>
+
+          <!-- Rows 3-4: Lower 2x2 stem of the L-shaped function keys -->
+          <div class="keypad-fn-lower">
+            <button class="hw-key mode-key" data-key="LEGS" type="button">LEGS</button>
+            <button class="hw-key mode-key" data-key="MARK" type="button">MARK</button>
+            <button class="hw-key mode-key" data-key="PREV" type="button">PREV<br>PAGE</button>
+            <button class="hw-key mode-key" data-key="NEXT" type="button">NEXT<br>PAGE</button>
+          </div>
+
+          <!-- Rows 5-8: 3x4 round numeric pad flush with left edge -->
+          <div class="num-pad" aria-label="Numeric Keypad">
+            <button class="hw-key num-key" data-key="KBD_1" type="button">1</button>
+            <button class="hw-key num-key" data-key="KBD_2" type="button">2</button>
+            <button class="hw-key num-key" data-key="KBD_3" type="button">3</button>
+            <button class="hw-key num-key" data-key="KBD_4" type="button">4</button>
+            <button class="hw-key num-key" data-key="KBD_5" type="button">5</button>
+            <button class="hw-key num-key" data-key="KBD_6" type="button">6</button>
+            <button class="hw-key num-key" data-key="KBD_7" type="button">7</button>
+            <button class="hw-key num-key" data-key="KBD_8" type="button">8</button>
+            <button class="hw-key num-key" data-key="KBD_9" type="button">9</button>
+            <button class="hw-key num-key dot-key" data-key="KBD_DOT" type="button" aria-label="Decimal"><span class="dot-mark" aria-hidden="true"></span></button>
+            <button class="hw-key num-key" data-key="KBD_0" type="button">0</button>
+            <button class="hw-key num-key pm-key" data-key="KBD_PLUSMINUS" type="button" aria-label="Plus Minus"><span class="pm-wrap" aria-hidden="true"><span class="pm-plus">+</span><span class="pm-slash">/</span><span class="pm-minus">−</span></span></button>
+          </div>
+
+          <!-- Rows 3-8: 5x6 square alpha & edit pad flush with right edge -->
+          <div class="alpha-pad" aria-label="Alpha Keypad">
+            <button class="hw-key alpha-key" data-key="KBD_A" type="button">A</button>
+            <button class="hw-key alpha-key" data-key="KBD_B" type="button">B</button>
+            <button class="hw-key alpha-key" data-key="KBD_C" type="button">C</button>
+            <button class="hw-key alpha-key" data-key="KBD_D" type="button">D</button>
+            <button class="hw-key alpha-key" data-key="KBD_E" type="button"><span class="compass-box">E</span></button>
+
+            <button class="hw-key alpha-key" data-key="KBD_F" type="button">F</button>
+            <button class="hw-key alpha-key" data-key="KBD_G" type="button">G</button>
+            <button class="hw-key alpha-key" data-key="KBD_H" type="button">H</button>
+            <button class="hw-key alpha-key" data-key="KBD_I" type="button">I</button>
+            <button class="hw-key alpha-key" data-key="KBD_J" type="button">J</button>
+
+            <button class="hw-key alpha-key" data-key="KBD_K" type="button">K</button>
+            <button class="hw-key alpha-key" data-key="KBD_L" type="button">L</button>
+            <button class="hw-key alpha-key" data-key="KBD_M" type="button">M</button>
+            <button class="hw-key alpha-key" data-key="KBD_N" type="button"><span class="compass-box">N</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_O" type="button">O</button>
+
+            <button class="hw-key alpha-key" data-key="KBD_P" type="button">P</button>
+            <button class="hw-key alpha-key" data-key="KBD_Q" type="button">Q</button>
+            <button class="hw-key alpha-key" data-key="KBD_R" type="button">R</button>
+            <button class="hw-key alpha-key" data-key="KBD_S" type="button"><span class="compass-box">S</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_T" type="button">T</button>
+
+            <button class="hw-key alpha-key" data-key="KBD_U" type="button">U</button>
+            <button class="hw-key alpha-key" data-key="KBD_V" type="button">V</button>
+            <button class="hw-key alpha-key" data-key="KBD_W" type="button"><span class="compass-box">W</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_X" type="button">X</button>
+            <button class="hw-key alpha-key" data-key="KBD_Y" type="button">Y</button>
+
+            <button class="hw-key alpha-key" data-key="KBD_Z" type="button">Z</button>
+            <button class="hw-key alpha-key blank-key" data-key="KBD_SPACE" type="button" aria-label="Space"></button>
+            <button class="hw-key alpha-key edit-key" data-key="DEL" type="button">DEL</button>
+            <button class="hw-key alpha-key slash-key" data-key="KBD_SLASH" type="button">/</button>
+            <button class="hw-key alpha-key edit-key" data-key="CLR" type="button">CLR</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js?v=5"></script>
+</body>
+</html>
