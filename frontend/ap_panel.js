@@ -28,6 +28,17 @@
   const STOP_VEL_PX_S = 18;
   const FLUSH_INTERVAL_MS = 40;
   const BOUNDED_SETTLE_MS = 300;
+  const HSI_HIDE_DELAY_MS = 1000;
+  const HSI_CX = 200;
+  const HSI_CY = 206;
+  const HSI_R = 128;
+  const HSI_LABEL_R = 94;
+  const HSI_CARDINALS = [
+    [0, "N"], [30, "3"], [60, "6"], [90, "E"],
+    [120, "12"], [150, "15"], [180, "S"], [210, "21"],
+    [240, "24"], [270, "W"], [300, "30"], [330, "33"],
+  ];
+  const SVG_NS = "http://www.w3.org/2000/svg";
 
   /**
    * Reusable knurled scroll-wheel controller with pointer inertia and rate-matched DCS flushing.
@@ -48,6 +59,8 @@
      * @param {(payload: { delta?: number, count?: number }) => void} opts.onEmit Callback sending wheel motion to backend.
      * @param {(dir: number) => boolean} [opts.isAtSoftLimit] Returns true if live DCS value hit its min/max stop.
      * @param {(value: number) => void} [opts.onLocalValue] Optional hook called as local bounded/pitch value updates.
+     * @param {() => void} [opts.onInteractStart] Optional hook fired on touch down or mouse wheel notch.
+     * @param {() => void} [opts.onInteractStop] Optional hook fired once touch and coasting inertia end.
      */
     constructor(el, opts) {
       this.el = el;
@@ -65,6 +78,8 @@
       this.onEmit = opts.onEmit;
       this.isAtSoftLimit = opts.isAtSoftLimit || null;
       this.onLocalValue = opts.onLocalValue || null;
+      this.onInteractStart = opts.onInteractStart || null;
+      this.onInteractStop = opts.onInteractStop || null;
 
       this.visualOffsetPx = 0;
       this.accumPx = 0;
@@ -139,6 +154,7 @@
         if (this.el.setPointerCapture) {
           this.el.setPointerCapture(ev.pointerId);
         }
+        if (this.onInteractStart) this.onInteractStart();
       });
 
       this.el.addEventListener("pointermove", (ev) => {
@@ -173,6 +189,7 @@
         if (idleMs > 60 || Math.abs(this.velocityPxS) < MIN_FLICK_VEL_PX_S) {
           this.velocityPxS = 0;
           this._flushFinal(now);
+          if (this.onInteractStop) this.onInteractStop();
           return;
         }
         this._flushPending(true, now);
@@ -190,8 +207,12 @@
         (ev) => {
           ev.preventDefault();
           this._stopInertia();
+          if (this.onInteractStart) this.onInteractStart();
           const mag = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
-          if (!mag) return;
+          if (!mag) {
+            if (this.onInteractStop) this.onInteractStop();
+            return;
+          }
           const notchDir = mag < 0 ? -1 : 1;
           const stepPx = notchDir * this.pxPerStep;
           const now = performance.now();
@@ -200,6 +221,7 @@
           }
           this._applyVisualDelta(stepPx, now);
           this._flushFinal(now);
+          if (this.onInteractStop) this.onInteractStop();
         },
         { passive: false }
       );
@@ -293,6 +315,7 @@
         this.velocityPxS = 0;
         this.rafId = 0;
         this._flushFinal(nowMs);
+        if (this.onInteractStop) this.onInteractStop();
         return;
       }
       this.rafId = requestAnimationFrame((t) => this._stepInertia(t));
@@ -411,7 +434,12 @@
   let sendMsgFn = null;
   let getSeatFn = () => "pilot";
   let latestAp = null;
+  let lastConnected = false;
   let initialized = false;
+  let hsiVisible = false;
+  let hsiHideTimer = 0;
+  let lastHsiRenderKey = "";
+  const hsiLabelNodes = [];
   const wheels = {};
 
   /**
@@ -590,6 +618,191 @@
   }
 
   /**
+   * Create an SVG element with the provided attributes.
+   * @param {string} tag SVG tag name.
+   * @param {Record<string, string|number>} attrs Attributes to apply.
+   * @returns {SVGElement} Created element.
+   */
+  function createSvgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      el.setAttribute(k, String(v));
+    }
+    return el;
+  }
+
+  /**
+   * Build the static HSI compass geometry (fixed 45° ticks, 72 green ticks, 12 upright labels).
+   */
+  function initHsiOverlay() {
+    const fixedGroup = byId("hsi-fixed-ticks");
+    if (fixedGroup && !fixedGroup.childNodes.length) {
+      // Omit 0° because the white lubber line occupies the 12 o'clock position.
+      for (const deg of [45, 90, 135, 180, 225, 270, 315]) {
+        const rad = (deg * Math.PI) / 180;
+        const sin = Math.sin(rad);
+        const cos = Math.cos(rad);
+        fixedGroup.appendChild(
+          createSvgEl("line", {
+            class: "hsi-fixed-tick",
+            x1: (HSI_CX + 135 * sin).toFixed(2),
+            y1: (HSI_CY - 135 * cos).toFixed(2),
+            x2: (HSI_CX + 150 * sin).toFixed(2),
+            y2: (HSI_CY - 150 * cos).toFixed(2),
+          })
+        );
+      }
+    }
+
+    const ticksGroup = byId("hsi-rose-ticks");
+    if (ticksGroup && !ticksGroup.childNodes.length) {
+      for (let deg = 0; deg < 360; deg += 5) {
+        const isMajor = deg % 10 === 0;
+        const rInner = isMajor ? 112 : 119;
+        const rad = (deg * Math.PI) / 180;
+        const sin = Math.sin(rad);
+        const cos = Math.cos(rad);
+        ticksGroup.appendChild(
+          createSvgEl("line", {
+            class: isMajor ? "hsi-tick-major" : "hsi-tick-minor",
+            x1: (HSI_CX + rInner * sin).toFixed(2),
+            y1: (HSI_CY - rInner * cos).toFixed(2),
+            x2: (HSI_CX + HSI_R * sin).toFixed(2),
+            y2: (HSI_CY - HSI_R * cos).toFixed(2),
+          })
+        );
+      }
+    }
+
+    const labelsGroup = byId("hsi-rose-labels");
+    if (labelsGroup && !labelsGroup.childNodes.length) {
+      for (const [deg, text] of HSI_CARDINALS) {
+        const el = createSvgEl("text", {
+          class: "hsi-rose-label",
+          x: HSI_CX,
+          y: HSI_CY - HSI_LABEL_R,
+        });
+        el.textContent = text;
+        labelsGroup.appendChild(el);
+        hsiLabelNodes.push({ deg, el });
+      }
+    }
+  }
+
+  /**
+   * Return whether either HEADING or COURSE wheel is currently dragged or coasting.
+   * @returns {boolean} True when the HSI compass must stay open.
+   */
+  function isHsiWheelBusy() {
+    const hdgBusy = Boolean(wheels.hdg && (wheels.hdg.dragging || wheels.hdg.rafId));
+    const crsBusy = Boolean(wheels.crs && (wheels.crs.dragging || wheels.crs.rafId));
+    return hdgBusy || crsBusy;
+  }
+
+  /**
+   * Immediately reveal the HSI compass overlay on #cni-screen and cancel any hide countdown.
+   */
+  function showHsiOverlay() {
+    if (hsiHideTimer) {
+      clearTimeout(hsiHideTimer);
+      hsiHideTimer = 0;
+    }
+    const overlay = byId("hsi-overlay");
+    if (!overlay) return;
+    if (!hsiVisible) {
+      hsiVisible = true;
+      overlay.classList.remove("hidden");
+      overlay.setAttribute("aria-hidden", "false");
+      lastHsiRenderKey = "";
+    }
+    renderHsiOverlay(latestAp, lastConnected);
+  }
+
+  /**
+   * Start the 1-second release delay once both HEADING and COURSE wheels stop moving.
+   */
+  function scheduleHsiHide() {
+    if (hsiHideTimer) {
+      clearTimeout(hsiHideTimer);
+      hsiHideTimer = 0;
+    }
+    if (isHsiWheelBusy()) return;
+    hsiHideTimer = setTimeout(() => {
+      hsiHideTimer = 0;
+      if (isHsiWheelBusy()) return;
+      const overlay = byId("hsi-overlay");
+      hsiVisible = false;
+      if (overlay) {
+        overlay.classList.add("hidden");
+        overlay.setAttribute("aria-hidden", "true");
+      }
+    }, HSI_HIDE_DELAY_MS);
+  }
+
+  /**
+   * Refresh HSI compass rose rotation, upright cardinal positions, heading bug, and course arrow.
+   * Skips DOM updates while hidden or when heading/course strings are unchanged.
+   * @param {object|null|undefined} ap Normalized ``state.ap`` object from backend.
+   * @param {boolean} connected True when DCS telemetry is live.
+   */
+  function renderHsiOverlay(ap, connected) {
+    if (!hsiVisible) return;
+    const curNum = connected && ap ? parseOptionalNumber(ap.hdg_cur) : NaN;
+    const hasCur = Number.isFinite(curNum);
+    const magHdg = hasCur ? ((curNum % 360) + 360) % 360 : 0;
+    let curText = "---";
+    if (hasCur) {
+      let boxDeg = Math.round(magHdg) % 360;
+      if (boxDeg === 0) boxDeg = 360;
+      curText = String(boxDeg).padStart(3, "0");
+    }
+    const hdgText = connected && ap && ap.hdg_sel ? ap.hdg_sel : "---";
+    const crsText = connected && ap && ap.crs_sel ? ap.crs_sel : "---";
+    const curKey = hasCur ? magHdg.toFixed(1) : "---";
+    const renderKey = `${curKey}|${hdgText}|${crsText}`;
+    if (renderKey === lastHsiRenderKey) return;
+    lastHsiRenderKey = renderKey;
+
+    setTextIfChanged(byId("hsi-cur-text"), curText);
+    setTextIfChanged(byId("hsi-hdg-text"), hdgText);
+    setTextIfChanged(byId("hsi-crs-text"), crsText);
+
+    const hdgNum = parseOptionalNumber(hdgText);
+    const crsNum = parseOptionalNumber(crsText);
+
+    const ticksGroup = byId("hsi-rose-ticks");
+    if (ticksGroup) {
+      ticksGroup.setAttribute("transform", `rotate(${(-magHdg).toFixed(2)} ${HSI_CX} ${HSI_CY})`);
+    }
+
+    for (const item of hsiLabelNodes) {
+      const rad = ((item.deg - magHdg) * Math.PI) / 180;
+      item.el.setAttribute("x", (HSI_CX + HSI_LABEL_R * Math.sin(rad)).toFixed(2));
+      item.el.setAttribute("y", (HSI_CY - HSI_LABEL_R * Math.cos(rad)).toFixed(2));
+    }
+
+    const hdgBug = byId("hsi-hdg-bug");
+    if (hdgBug) {
+      if (Number.isFinite(hdgNum)) {
+        hdgBug.classList.remove("hidden");
+        hdgBug.setAttribute("transform", `rotate(${(hdgNum - magHdg).toFixed(2)} ${HSI_CX} ${HSI_CY})`);
+      } else {
+        hdgBug.classList.add("hidden");
+      }
+    }
+
+    const crsArrow = byId("hsi-crs-arrow");
+    if (crsArrow) {
+      if (Number.isFinite(crsNum)) {
+        crsArrow.classList.remove("hidden");
+        crsArrow.setAttribute("transform", `rotate(${(crsNum - magHdg).toFixed(2)} ${HSI_CX} ${HSI_CY})`);
+      } else {
+        crsArrow.classList.add("hidden");
+      }
+    }
+  }
+
+  /**
    * Instantiate all 7 inertia thumbwheels for REF, ALT, BARO, HDG, CRS, AFCS PITCH, and TURN.
    */
   function initWheels() {
@@ -624,6 +837,8 @@
         mode: "discrete",
         pxPerStep: 12,
         flushIntervalMs: 16,
+        onInteractStart: showHsiOverlay,
+        onInteractStop: scheduleHsiHide,
       },
       {
         id: "tw-crs",
@@ -632,6 +847,8 @@
         mode: "discrete",
         pxPerStep: 12,
         flushIntervalMs: 16,
+        onInteractStart: showHsiOverlay,
+        onInteractStop: scheduleHsiHide,
       },
       {
         id: "tw-afcs-pitch",
@@ -677,6 +894,8 @@
         fullTravelPx: cfg.fullTravelPx,
         isAtSoftLimit: cfg.isAtSoftLimit,
         onLocalValue: cfg.onLocalValue,
+        onInteractStart: cfg.onInteractStart,
+        onInteractStop: cfg.onInteractStop,
         onEmit: (payload) => emitWheel(cfg.key, payload),
       });
     }
@@ -693,6 +912,7 @@
     getSeatFn = deps.getSeat;
     bindButtons();
     bindSwitches();
+    initHsiOverlay();
     initWheels();
     window.addEventListener("resize", () => {
       for (const w of Object.values(wheels)) {
@@ -708,7 +928,11 @@
    */
   function render(ap, connected) {
     latestAp = ap || null;
-    if (!ap) return;
+    lastConnected = Boolean(connected);
+    if (!ap) {
+      renderHsiOverlay(ap, lastConnected);
+      return;
+    }
 
     const refMode = ap.ref_mode || "NONE";
     const hasRefSelection = connected && REF_MODES.includes(refMode);
@@ -782,6 +1006,8 @@
         updateTurnReadout(turnVal, connected);
       }
     }
+
+    renderHsiOverlay(ap, lastConnected);
   }
 
   window.GlassPadAP = { init, render };

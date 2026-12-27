@@ -1,10 +1,11 @@
----Configuration table for the DCS GlassPad (C-130J CNI-MU) export script.
+---Global configuration table for the DCS GlassPad export runner.
 ---Keep this file in the same folder as dcs_glasspad_export.lua.
----Changes take effect the next time a mission starts (no DCS restart needed).
+---Applies to all aircraft modules under modules/; changes take effect the next
+---time a mission starts (no DCS restart needed).
 
 ---@class DcsGlassPadConfig
----@field send_host string Destination IP where DCS sends CNI-MU display JSON (pair with [dcs] recv_host in config.ini).
----@field send_port integer Destination UDP port where DCS sends display JSON (pair with [dcs] recv_port in config.ini).
+---@field send_host string Destination IP where DCS sends telemetry JSON (pair with [dcs] recv_host in config.ini).
+---@field send_port integer Destination UDP port where DCS sends telemetry JSON (pair with [dcs] recv_port in config.ini).
 ---@field recv_host string Local IP DCS binds to listen for button commands (pair with [dcs] send_host in config.ini).
 ---@field recv_port integer Local UDP port DCS listens on for button commands (pair with [dcs] send_port in config.ini).
 ---@field poll_interval number Seconds between outbound display updates (0.05 = 20 Hz).

@@ -58,6 +58,7 @@ EXPORT_HOOK_LINE = (
 )
 
 EXPORT_SUBDIR = Path("Scripts") / "dcs-glasspad"
+EXPORT_LUA_SUBDIRS = ("lib", "modules")
 MONITOR_SETUP_DIR_REL = Path("Config") / "MonitorSetup"
 
 # Delimiters placed around our viewport block inside the active MonitorSetup Lua file.
@@ -571,6 +572,22 @@ def _strip_export_hooks(content: str) -> str:
     return "".join(kept)
 
 
+def _expected_bundled_lua_relpaths() -> list[Path]:
+    """Return relative Lua script paths expected inside ``Scripts/dcs-glasspad/``.
+
+    Includes the global entry script plus every ``*.lua`` file under the bundled
+    ``lib/`` and ``modules/`` directories. Falls back to core paths if those
+    subdirectories are absent.
+    """
+    relpaths: list[Path] = [Path("dcs_glasspad_export.lua")]
+    for sub in EXPORT_LUA_SUBDIRS:
+        sub_dir = LUA_DIR / sub
+        if sub_dir.is_dir():
+            for src in sorted(sub_dir.glob("*.lua")):
+                relpaths.append(Path(sub) / src.name)
+    return relpaths
+
+
 def is_export_installed(saved_games_dir: Path | None) -> tuple[bool, bool]:
     """Check whether our export script files and ``Export.lua`` hook are installed.
 
@@ -582,8 +599,15 @@ def is_export_installed(saved_games_dir: Path | None) -> tuple[bool, bool]:
     """
     if saved_games_dir is None or not saved_games_dir.is_dir():
         return False, False
-    script_path = saved_games_dir / EXPORT_SUBDIR / "dcs_glasspad_export.lua"
-    files_present = script_path.is_file()
+    dest_dir = saved_games_dir / EXPORT_SUBDIR
+    expected = _expected_bundled_lua_relpaths()
+    files_present = all((dest_dir / rel).is_file() for rel in expected)
+    if files_present and not (LUA_DIR / "modules").is_dir():
+        # Guard against missing bundled subdirectories during minimal layouts.
+        modules_dir = dest_dir / "modules"
+        files_present = (dest_dir / "lib" / "common.lua").is_file() and (
+            modules_dir.is_dir() and any(modules_dir.glob("*.lua"))
+        )
 
     export_lua = saved_games_dir / "Scripts" / "Export.lua"
     hook_present = False
@@ -631,6 +655,10 @@ def _render_lua_config(settings: RuntimeSettings) -> str:
 def install_export_scripts(saved_games_dir: Path, settings: RuntimeSettings) -> list[str]:
     """Install/update our Lua export scripts and add a clean marked hook to ``Export.lua``.
 
+    Syncs the global runner, config, ``lib/``, and ``modules/`` subdirectories while
+    leaving unrelated files in ``Scripts/dcs-glasspad/`` (such as
+    ``vdd_options_backup.json``) untouched.
+
     Args:
         saved_games_dir: Path to ``Saved Games/DCS``.
         settings: Active UDP port settings to embed in ``dcs_glasspad_config.lua``.
@@ -648,6 +676,18 @@ def install_export_scripts(saved_games_dir: Path, settings: RuntimeSettings) -> 
 
     shutil.copy2(src_export, dest_dir / "dcs_glasspad_export.lua")
     (dest_dir / "dcs_glasspad_config.lua").write_text(_render_lua_config(settings), encoding="utf-8")
+
+    # Replace only lib/ and modules/ cleanly so stale scripts are removed without
+    # touching top-level state files like vdd_options_backup.json.
+    for sub in EXPORT_LUA_SUBDIRS:
+        src_sub = LUA_DIR / sub
+        if not src_sub.is_dir():
+            raise FileNotFoundError(f"Bundled export script folder not found: {src_sub}")
+        dest_sub = dest_dir / sub
+        if dest_sub.exists():
+            shutil.rmtree(dest_sub)
+        shutil.copytree(src_sub, dest_sub)
+
     actions.append(f"Installed export scripts -> {dest_dir}")
 
     scripts_dir = saved_games_dir / "Scripts"

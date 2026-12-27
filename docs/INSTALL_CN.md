@@ -15,7 +15,11 @@ dcs-glasspad/
 └── DCS_Saved_Games/
     ├── ADD_TO_Export.lua.txt    # 手动配置 Export.lua 用的代码行
     └── Scripts/
-        └── dcs-glasspad/        # 导出脚本（启动器会自动安装）
+        └── dcs-glasspad/        # 全局导出主程序 + lib/ + modules/（启动器会自动安装）
+            ├── dcs_glasspad_export.lua
+            ├── dcs_glasspad_config.lua
+            ├── lib/common.lua
+            └── modules/c130j.lua
 ```
 
 ## 快速安装（推荐：使用启动器）

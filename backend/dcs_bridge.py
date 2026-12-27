@@ -66,6 +66,19 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
     return out if out == out else default
 
 
+def _safe_optional_float(value: Any) -> float | None:
+    """Convert an arbitrary JSON field to a finite float, or ``None`` if unavailable."""
+    if value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    if out != out or out == float("inf") or out == float("-inf"):
+        return None
+    return out
+
+
 def _safe_str(value: Any) -> str | None:
     """Convert a JSON readout value to a stripped string, or ``None`` when blank."""
     if value is None:
@@ -89,6 +102,12 @@ def _normalize_ap_state(raw_ap: Any) -> dict[str, Any]:
     afcs_raw = src.get("afcs") if isinstance(src.get("afcs"), dict) else {}
 
     ref_select = _safe_float(src.get("ref_select"), 0.0)
+    raw_hdg_cur = _safe_optional_float(src.get("hdg_cur"))
+    hdg_cur: float | None = None
+    if raw_hdg_cur is not None:
+        hdg_cur = round(raw_hdg_cur % 360.0, 2)
+        if hdg_cur >= 360.0:
+            hdg_cur = 0.0
     return {
         "ref_select": round(ref_select, 3),
         "ref_mode": decode_ref_select_mode(src.get("ref_select")),
@@ -96,6 +115,7 @@ def _normalize_ap_state(raw_ap: Any) -> dict[str, Any]:
         "alt_sel": _safe_str(src.get("alt_sel")),
         "baro": _safe_str(src.get("baro")),
         "baro_unit": _safe_str(src.get("baro_unit")),
+        "hdg_cur": hdg_cur,
         "hdg_sel": _safe_str(src.get("hdg_sel")),
         "crs_sel": _safe_str(src.get("crs_sel")),
         "cdi_src": _safe_str(src.get("cdi_src")),

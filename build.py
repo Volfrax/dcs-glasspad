@@ -41,6 +41,8 @@ REQUIRED_FILES = (
     PROJECT_ROOT / "frontend" / "index.html",
     PROJECT_ROOT / "lua" / "dcs_glasspad_export.lua",
     PROJECT_ROOT / "lua" / "dcs_glasspad_config.lua",
+    PROJECT_ROOT / "lua" / "lib" / "common.lua",
+    PROJECT_ROOT / "lua" / "modules" / "c130j.lua",
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.cat",
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.dll",
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.inf",
@@ -531,14 +533,8 @@ def assemble_release(exe_path: Path, release_dir: Path) -> None:
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_EN.md", release_dir / "INSTALL_EN.md")
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_CN.md", release_dir / "INSTALL_CN.md")
 
-    shutil.copy2(
-        PROJECT_ROOT / "lua" / "dcs_glasspad_export.lua",
-        scripts_dir / "dcs_glasspad_export.lua",
-    )
-    shutil.copy2(
-        PROJECT_ROOT / "lua" / "dcs_glasspad_config.lua",
-        scripts_dir / "dcs_glasspad_config.lua",
-    )
+    # Copy the entire lua/ tree (runner, config, lib/, and modules/).
+    shutil.copytree(PROJECT_ROOT / "lua", scripts_dir, dirs_exist_ok=True)
 
     vdd_dest = release_dir / "drivers" / "vdd"
     vdd_dest.mkdir(parents=True, exist_ok=True)

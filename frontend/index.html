@@ -14,7 +14,7 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=3" />
   <link rel="manifest" href="/static/manifest.json" />
-  <link rel="stylesheet" href="/static/styles.css?v=41" />
+  <link rel="stylesheet" href="/static/styles.css?v=42" />
 </head>
 <body>
   <div class="app-shell">
@@ -279,6 +279,40 @@
           <div class="screen" id="cni-screen" aria-live="off">
             <canvas class="live-feed-canvas hidden" id="live-feed-canvas" aria-label="Live CNI-MU Display"></canvas>
             <div class="screen-placeholder" id="screen-placeholder">WAITING FOR DCS C-130J…</div>
+            <div class="hsi-overlay hidden" id="hsi-overlay" aria-hidden="true">
+              <svg class="hsi-svg" id="hsi-svg" viewBox="0 0 400 360" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Heading and Course Compass">
+                <!-- Top-left cyan HDG readout -->
+                <g class="hsi-corner hsi-corner-left">
+                  <text class="hsi-corner-lbl" x="16" y="28">HDG</text>
+                  <text class="hsi-corner-val" id="hsi-hdg-text" x="16" y="58">---</text>
+                </g>
+                <!-- Top-right cyan CRS readout -->
+                <g class="hsi-corner hsi-corner-right">
+                  <text class="hsi-corner-lbl" x="384" y="28" text-anchor="end">CRS</text>
+                  <text class="hsi-corner-val" id="hsi-crs-text" x="384" y="58" text-anchor="end">---</text>
+                </g>
+                <!-- Top-center white boxed current magnetic heading + lubber line -->
+                <g class="hsi-cur-hdg">
+                  <rect class="hsi-hdg-box" x="164" y="10" width="72" height="34" rx="1" />
+                  <text class="hsi-hdg-box-text" id="hsi-cur-text" x="200" y="28" text-anchor="middle" dominant-baseline="central">---</text>
+                  <line class="hsi-lubber" x1="200" y1="44" x2="200" y2="75" />
+                </g>
+                <!-- Fixed white 45-degree outer reference ticks (45, 90, 135, 180, 225, 270, 315) -->
+                <g class="hsi-fixed-ticks" id="hsi-fixed-ticks"></g>
+                <!-- Rotating green 5/10-degree tick ring -->
+                <g class="hsi-rose-ticks" id="hsi-rose-ticks"></g>
+                <!-- Upright green cardinal/numeric labels (N, 3, 6, E, 12, 15, S, 21, 24, W, 30, 33) -->
+                <g class="hsi-rose-labels" id="hsi-rose-labels"></g>
+                <!-- Outer cyan notched M-shaped selected heading bug -->
+                <g class="hsi-hdg-bug hidden" id="hsi-hdg-bug">
+                  <polygon points="187,77 187,63 195,63 200,71 205,63 213,63 213,77" />
+                </g>
+                <!-- Inner white selected course arrow (continuous single shaft from tail to arrowhead) -->
+                <g class="hsi-crs-arrow hidden" id="hsi-crs-arrow">
+                  <polygon points="200,124 191,146 196,144 196,282 200,276 204,282 204,144 209,146" />
+                </g>
+              </svg>
+            </div>
           </div>
 
           <div class="lsk-rail" aria-label="Right Line Select Keys">
@@ -411,7 +445,7 @@
     </div>
   </div>
 
-  <script src="/static/ap_panel.js?v=7"></script>
+  <script src="/static/ap_panel.js?v=9"></script>
   <script src="/static/app.js?v=10"></script>
 </body>
 </html>

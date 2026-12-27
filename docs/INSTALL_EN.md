@@ -15,7 +15,11 @@ dcs-glasspad/
 └── DCS_Saved_Games/
     ├── ADD_TO_Export.lua.txt    # Optional manual Export.lua snippet
     └── Scripts/
-        └── dcs-glasspad/        # Export Lua scripts (installed automatically by launcher)
+        └── dcs-glasspad/        # Global export runner + lib/ + modules/ (installed by launcher)
+            ├── dcs_glasspad_export.lua
+            ├── dcs_glasspad_config.lua
+            ├── lib/common.lua
+            └── modules/c130j.lua
 ```
 
 ## Quick Setup (Recommended: Launcher GUI)
