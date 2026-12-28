@@ -8,8 +8,8 @@ Use DCS cockpit panels (currently **C-130J-30 CNI-MU**) on your tablet or anothe
 dcs-glasspad/
 ├── dcs-glasspad.exe             # Launcher & server app you run on your PC
 ├── config.ini                   # Optional address/port & saved preferences
-├── patch_dcs_c130j.bat          # Optional standalone C-130J patch/unpatch helper
-├── migrate_from_web_cni.bat     # One-time cleanup tool for older dcs-web-cni installs
+├── README.md                    # Overview & quick start (EN / 中文)
+├── LICENSE                      # GNU AGPL-3.0 license
 ├── INSTALL_EN.md                # This guide
 ├── INSTALL_CN.md                # Chinese guide (中文安装指南)
 └── DCS_Saved_Games/
@@ -29,9 +29,9 @@ dcs-glasspad/
 3. Confirm your **Saved Games** and **DCS Install** folders (auto-detected on startup).
 4. Choose your **Module** (currently `C-130J-30`) and **Highlight Mode**:
    - **None:** Base export script only — Integrity Check safe, leaves game files untouched.
-   - **Display Export:** Integrity Check safe — adds a small C-130J-only strip to the lower-right of your main monitor while flying the C-130J.
+   - **Display Export:** Integrity Check safe — adds a small C-130J-only strip to the lower-right of your main monitor while flying the C-130J (or keeps it off-screen when **Use Virtual Display** is checked).
    - **Game Patch:** Exact highlights without adding anything to your screen (strict multiplayer servers may flag Integrity Check; DCS updates reset it).
-5. Click **Apply Mode**. *(Upgrading from the older `dcs-web-cni`? Run `migrate_from_web_cni.bat` once first to clean up old hooks/patches.)*
+5. Click **Apply Mode**.
 6. On your tablet or another PC on the **same LAN**, open the **Web URL** shown in the launcher (for example, `http://192.168.1.42:8130`).
 
 ## Quick Usage (C-130J-30)

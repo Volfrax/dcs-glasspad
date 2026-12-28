@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import sys
 import threading
 import tkinter as tk
@@ -53,6 +54,7 @@ from backend.dcs_manager import (
     uninstall_all,
     uninstall_display_export,
 )
+from backend.i18n import STRINGS
 from backend.vdd_manager import (
     VddStatus,
     disable_vdd_monitor,
@@ -64,181 +66,8 @@ from backend.vdd_manager import (
 
 logger = logging.getLogger(__name__)
 
-# Complete English / Simplified Chinese UI string table.
-STRINGS: dict[str, dict[str, str]] = {
-    "en": {
-        "app_title": "DCS GlassPad",
-        "lang_btn": "中文",
-        "sec_server": "Server & Browser Connection",
-        "status_running": "Server Running",
-        "status_stopped": "Server Stopped",
-        "status_starting": "Starting...",
-        "btn_start": "Start Server",
-        "btn_stop": "Stop Server",
-        "lbl_url": "Web URL:",
-        "btn_copy": "Copy URL",
-        "btn_copied": "Copied!",
-        "btn_open": "Open",
-        "dcs_waiting": "DCS: Waiting for mission...",
-        "dcs_connected": "DCS: Connected ({aircraft} · {mode})",
-        "mode_tag_patched": "Patched",
-        "mode_tag_display_export": "Display Export",
-        "mode_tag_vanilla": "Vanilla",
-        "sec_setup": "DCS Setup & Module",
-        "lbl_saved_games": "Saved Games:",
-        "lbl_dcs_dir": "DCS Install:",
-        "lbl_module": "Module:",
-        "btn_browse": "Browse…",
-        "lbl_detected": "Detected:",
-        "state_not_installed": "Not Installed",
-        "state_none": "None",
-        "state_display_export": "Display Export",
-        "state_game_patch": "Game Patch",
-        "state_mixed": "Mixed (Display Export + Game Patch — click Apply to fix)",
-        "lbl_choose_mode": "Highlight Mode:",
-        "opt_none": "None (Base Export Only)",
-        "opt_display": "Display Export (Integrity Check Safe)",
-        "opt_patch": "Game Patch (Exact Highlights)",
-        "info_none": (
-            "Uses only the standard DCS export script — completely Integrity Check safe and leaves game files untouched.\n"
-            "Some toggle highlights cannot be read reliably and will show a '?' marker; tap the text in your browser to fix it."
-        ),
-        "info_display": (
-            "Reads toggle highlights from small viewport exports added to your screen, IC safe.\n"
-            "A small display will show in the lower-right corner while flying the C-130J, unless using virtual display."
-        ),
-        "info_patch": (
-            "Modifies one C-130J cockpit file so exact output state is achieved without adding anything to your screen.\n"
-            "DCS updates will reset the patch (just click Apply again). May not pass Integrity Check in multiplayer."
-        ),
-        "btn_apply": "Apply Mode",
-        "btn_refresh": "Refresh Status",
-        "btn_uninstall": "Uninstall All",
-        "dlg_err_title": "Error",
-        "dlg_ok_title": "Done",
-        "err_no_sg": "Please select a valid DCS Saved Games folder first (e.g. Saved Games\\DCS).",
-        "err_no_dcs": (
-            "Please select a valid DCS World installation folder with the C-130J module installed."
-        ),
-        "confirm_uninstall": (
-            "Remove all DCS GlassPad scripts, display outputs, and the game patch (if applied)?\n\n"
-            "Your other DCS plugins (SRS, Tacview, etc.) will not be touched."
-        ),
-        "msg_applied": "Applied mode: {mode}. Restart your DCS mission for changes to take effect.",
-        "msg_uninstalled": "Uninstall complete.",
-        "browse_sg": "Select DCS Saved Games folder",
-        "browse_dcs": "Select DCS World installation folder",
-        "port_note": "Port {port} · {config}",
-        "config_builtin": "built-in defaults",
-        "chk_use_vdd": "Use Virtual Display",
-        "chk_vdd_auto_off": "Auto turn off Virtual Display on exit",
-        "chk_live_feed": "Stream live viewport feed",
-        "vdd_status_missing": "Virtual Display: Not installed (Apply installs it once via UAC)",
-        "vdd_status_off": "Virtual Display: OFF",
-        "vdd_status_on": "Virtual Display: Active ({w}×{h} at {x},{y})",
-        "btn_vdd_on": "Turn ON",
-        "btn_vdd_off": "Turn OFF",
-        "btn_vdd_remove": "Remove Driver",
-        "msg_vdd_on": "Virtual Display enabled. Restart DCS if it was already running.",
-        "msg_vdd_off": "Virtual Display disabled and DCS options.lua restored.",
-        "msg_vdd_removed": "Virtual Display Driver removed and DCS options.lua restored.",
-        "confirm_vdd_remove_btn": (
-            "Remove all Virtual Display Driver monitors added by DCS GlassPad and restore DCS options.lua?\n\n"
-            "Your GlassPad DCS export scripts will stay installed."
-        ),
-        "confirm_remove_vdd": "Also uninstall the Virtual Display Driver (C:\\VirtualDisplayDriver)?",
-        "warn_dcs_running_vdd": (
-            "DCS World is currently running.\n\n"
-            "Please close DCS first before turning off or removing the Virtual Display."
-        ),
-    },
-    "zh": {
-        "app_title": "DCS GlassPad",
-        "lang_btn": "EN",
-        "sec_server": "服务与浏览器连接",
-        "status_running": "服务运行中",
-        "status_stopped": "服务已停止",
-        "status_starting": "正在启动...",
-        "btn_start": "启动服务",
-        "btn_stop": "停止服务",
-        "lbl_url": "网页地址：",
-        "btn_copy": "复制地址",
-        "btn_copied": "已复制！",
-        "btn_open": "打开",
-        "dcs_waiting": "DCS：等待任务数据...",
-        "dcs_connected": "DCS：已连接（{aircraft} · {mode}）",
-        "mode_tag_patched": "补丁模式",
-        "mode_tag_display_export": "显示器导出",
-        "mode_tag_vanilla": "原版模式",
-        "sec_setup": "DCS 配置与模组",
-        "lbl_saved_games": "存档目录：",
-        "lbl_dcs_dir": "游戏目录：",
-        "lbl_module": "模组：",
-        "btn_browse": "浏览…",
-        "lbl_detected": "当前检测：",
-        "state_not_installed": "未安装",
-        "state_none": "无增强",
-        "state_display_export": "显示器导出",
-        "state_game_patch": "游戏补丁",
-        "state_mixed": "混合状态（同时存在显示器导出与补丁 — 点击应用以修正）",
-        "lbl_choose_mode": "高亮模式：",
-        "opt_none": "无（仅基础导出脚本）",
-        "opt_display": "显示器导出（可过绿盾）",
-        "opt_patch": "游戏补丁（精确高亮）",
-        "info_none": (
-            "仅使用标准导出脚本，保持绿盾且不修改任何游戏文件。\n"
-            "部分选项的高亮状态无法可靠读取，会显示“?”标记，需在浏览器中点击文字手动校正。"
-        ),
-        "info_display": (
-            "通过主屏幕右下角的小窗口读取高亮状态，保持绿盾且不影响其他机型。\n"
-            "若不使用虚拟显示器，驾驶 C-130J 时，主屏幕右下角会出现一条小型 CNI 画面。"
-        ),
-        "info_patch": (
-            "修改一个 C-130J 座舱文件，无需在屏幕上显示小窗口即可 100% 精确同步所有高亮与字号。\n"
-            "游戏更新或修复后会失效（重新点击应用即可），且严格联机服务器可能触发红盾。"
-        ),
-        "btn_apply": "应用模式",
-        "btn_refresh": "刷新状态",
-        "btn_uninstall": "全部卸载",
-        "dlg_err_title": "错误",
-        "dlg_ok_title": "完成",
-        "err_no_sg": "请先选择有效的 DCS 存档目录（例如 Saved Games\\DCS）。",
-        "err_no_dcs": (
-            "请选择已安装 C-130J 模组的有效 DCS World 游戏目录。"
-        ),
-        "confirm_uninstall": (
-            "确定要卸载所有 DCS GlassPad 脚本、显示输出和游戏补丁吗？\n\n"
-            "其他插件（SRS、Tacview 等）不会受到影响。"
-        ),
-        "msg_applied": "已应用模式：{mode}。重启当前 DCS 任务后生效。",
-        "msg_uninstalled": "已完成卸载。",
-        "browse_sg": "选择 DCS 存档目录（Saved Games）",
-        "browse_dcs": "选择 DCS World 安装目录",
-        "port_note": "端口 {port} · {config}",
-        "config_builtin": "内置默认配置",
-        "chk_use_vdd": "使用虚拟显示器",
-        "chk_vdd_auto_off": "退出时自动关闭虚拟显示器",
-        "chk_live_feed": "推送实时导出画面",
-        "vdd_status_missing": "虚拟显示器：未安装（点击“应用模式”时会通过 UAC 自动安装一次）",
-        "vdd_status_off": "虚拟显示器：已关闭",
-        "vdd_status_on": "虚拟显示器：已开启（{w}×{h}，位置 {x},{y}）",
-        "btn_vdd_on": "开启",
-        "btn_vdd_off": "关闭",
-        "btn_vdd_remove": "卸载虚拟屏",
-        "msg_vdd_on": "虚拟显示器已开启。如 DCS 已在运行请重启游戏。",
-        "msg_vdd_off": "虚拟显示器已关闭，已恢复 DCS options.lua 分辨率。",
-        "msg_vdd_removed": "已彻底移除虚拟显示器驱动，并恢复 DCS options.lua 分辨率。",
-        "confirm_vdd_remove_btn": (
-            "确定要彻底移除由 DCS GlassPad 添加的所有虚拟显示器并恢复 DCS options.lua 吗？\n\n"
-            "基础导出脚本会保持安装。"
-        ),
-        "confirm_remove_vdd": "是否同时卸载虚拟显示器驱动（C:\\VirtualDisplayDriver）？",
-        "warn_dcs_running_vdd": (
-            "检测到 DCS World 正在运行。\n\n"
-            "请先退出 DCS，再关闭或卸载虚拟显示器。"
-        ),
-    },
-}
+# Matches inline markdown links like [GitHub Repo](https://...) in localized footer text.
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)]+)\)")
 
 
 class ServerController:
@@ -443,6 +272,7 @@ class GlassPadLauncherApp:
         self._wrap_labels: list[tk.Label] = []
         self._busy = False
         self._closed = False
+        self._fit_pending = False
         self._copied_after_id: str | None = None
         self._icon_photo: tk.PhotoImage | None = None
 
@@ -453,6 +283,7 @@ class GlassPadLauncherApp:
         self._discover_paths()
         self._apply_language()
         self.refresh_status(sync_radio=True)
+        self._fit_window_to_content()
 
         # Upgrade any legacy unguarded VDD MonitorSetup block so DCS launches safely when VDD is off.
         sg_raw = self.var_sg_dir.get().strip()
@@ -511,6 +342,7 @@ class GlassPadLauncherApp:
         self.font_body = (fam, 9)
         self.font_body_bold = (fam, 9, "bold")
         self.font_small = (fam, 8)
+        self.font_link = (fam, 9, "underline")
         self.font_mono = ("Consolas" if sys.platform == "win32" else "TkFixedFont", 9)
 
         style = ttk.Style(self.root)
@@ -523,6 +355,8 @@ class GlassPadLauncherApp:
         style.configure("TLabelframe.Label", font=self.font_section)
         style.configure("Header.TLabel", font=self.font_title)
         style.configure("Sub.TLabel", font=self.font_small, foreground="#555e6b")
+        style.configure("Credit.TLabel", font=self.font_body, foreground="#555e6b")
+        style.configure("Link.TLabel", font=self.font_link, foreground="#0969da")
         style.configure("StatusBold.TLabel", font=self.font_body_bold)
         style.configure("Accent.TButton", font=self.font_body_bold, padding=(self._px(12), self._px(5)))
         style.configure("TButton", padding=(self._px(10), self._px(4)))
@@ -555,8 +389,8 @@ class GlassPadLauncherApp:
         pad = self._px(10)
         gap = self._px(6)
 
-        self.root.minsize(self._px(650), self._px(620))
-        self.root.geometry(f"{self._px(650)}x{self._px(630)}")
+        # Height is computed dynamically by _fit_window_to_content() for EN/中文 and active panels.
+        self.root.minsize(self._px(650), self._px(1))
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
 
@@ -748,11 +582,84 @@ class GlassPadLauncherApp:
         self.btn_uninstall = ttk.Button(btn_row, command=self._on_uninstall_all)
         self.btn_uninstall.grid(row=0, column=3, sticky="e")
 
+        # --- Footer: Credits & Links ---
+        self.frm_credit = ttk.Frame(main)
+        self.frm_credit.grid(row=3, column=0, sticky="ew", pady=(gap, 0))
+        self.frm_credit_inner = ttk.Frame(self.frm_credit)
+        self.frm_credit_inner.pack(anchor="w")
+
+    def _render_credit_line(self) -> None:
+        """Render the localized bottom credit line with clickable ``[text](url)`` links."""
+        for child in self.frm_credit_inner.winfo_children():
+            child.destroy()
+
+        text = self._t("credit_line")
+        pos = 0
+        for match in _MD_LINK_RE.finditer(text):
+            if match.start() > pos:
+                ttk.Label(
+                    self.frm_credit_inner,
+                    text=text[pos : match.start()],
+                    style="Credit.TLabel",
+                ).pack(side="left")
+
+            label_text, url = match.group(1), match.group(2)
+            link_lbl = ttk.Label(
+                self.frm_credit_inner,
+                text=label_text,
+                style="Link.TLabel",
+                cursor="hand2",
+            )
+            link_lbl.bind("<Button-1>", lambda _e, target=url: webbrowser.open(target))
+            link_lbl.pack(side="left")
+            pos = match.end()
+
+        if pos < len(text):
+            ttk.Label(
+                self.frm_credit_inner,
+                text=text[pos:],
+                style="Credit.TLabel",
+            ).pack(side="left")
+
     def _on_info_resize(self, event: tk.Event) -> None:
         """Keep wrapped text flush with the details box across window resizes and DPI scales."""
         wrap = max(self._px(200), event.width - self._px(24))
         for lbl in self._wrap_labels:
             lbl.configure(wraplength=wrap)
+
+    def _schedule_fit_window(self) -> None:
+        """Queue a single idle resize so batched text/panel updates only refit once."""
+        if self._closed or self._fit_pending:
+            return
+        self._fit_pending = True
+        self.root.after_idle(self._fit_window_to_content)
+
+    def _fit_window_to_content(self) -> None:
+        """Resize the window height (and minsize) to fit current localized content cleanly."""
+        self._fit_pending = False
+        if self._closed:
+            return
+
+        self.root.update_idletasks()
+        base_w = max(self._px(650), self.root.winfo_reqwidth())
+        cur_w = self.root.winfo_width()
+        target_w = max(base_w, cur_w) if cur_w > 1 else base_w
+
+        # Sync wraplength to target width first so wrapped label heights settle accurately.
+        info_w = self.info_frame.winfo_width()
+        wrap_base = info_w if info_w > self._px(200) else (target_w - self._px(36))
+        wrap = max(self._px(200), wrap_base - self._px(24))
+        for lbl in self._wrap_labels:
+            lbl.configure(wraplength=wrap)
+
+        self.root.update_idletasks()
+        req_w = max(self._px(650), self.root.winfo_reqwidth())
+        req_h = self.root.winfo_reqheight()
+        target_w = max(target_w, req_w)
+
+        # Lower minsize before applying geometry so switching to a shorter view can shrink cleanly.
+        self.root.minsize(req_w, req_h)
+        self.root.geometry(f"{target_w}x{req_h}")
 
     def _discover_paths(self) -> None:
         """Populate Saved Games and DCS World dropdowns using saved prefs + auto-detection."""
@@ -841,6 +748,8 @@ class GlassPadLauncherApp:
         self._update_detected_label()
         self._update_mode_info()
         self._update_server_widgets()
+        self._render_credit_line()
+        self._schedule_fit_window()
 
     def _update_mode_info(self) -> None:
         """Update the mode description and tint for the selected radio button."""
@@ -890,12 +799,14 @@ class GlassPadLauncherApp:
             self.frm_vdd.grid()
         else:
             self.frm_vdd.grid_remove()
+            self._schedule_fit_window()
             return
 
         if self._vdd_status is None:
             self.lbl_vdd_status.configure(text=self._t("vdd_status_missing"), foreground="#555e6b")
             self.btn_vdd_toggle.configure(text=self._t("btn_vdd_on"), state="disabled")
             self.btn_vdd_remove.configure(text=self._t("btn_vdd_remove"), state="disabled")
+            self._schedule_fit_window()
             return
 
         self.btn_vdd_remove.configure(
@@ -919,6 +830,7 @@ class GlassPadLauncherApp:
             self.btn_vdd_toggle.configure(
                 text=self._t("btn_vdd_on"), state="disabled" if self._busy else "normal"
             )
+        self._schedule_fit_window()
 
     def _on_toggle_vdd(self) -> None:
         """Spin the Virtual Display monitor ON or OFF without UAC prompts."""

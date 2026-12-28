@@ -2,7 +2,7 @@
 
 Uses the bundled MIT-licensed, SignPath-signed ``VirtualDrivers/Virtual-Display-Driver``
 package (``drivers/vdd/``) to manage **strictly one single wide virtual monitor**
-matching the primary display's width (e.g. ``2560×360``, fallback ``2560×480``)
+matching the primary display's width (e.g. ``1920×512``, fallback ``1920×480``)
 parked directly below the primary monitor to house all GlassPad exports:
 
 - One-time driver installation / deduplication / removal uses Win32
@@ -35,6 +35,10 @@ VDD_REG_KEY = r"SOFTWARE\MikeTheTech\VirtualDisplayDriver"
 VDD_HWID = "Root\\MttVDD"
 VDD_PIPE_NAME = r"\\.\pipe\MTTVirtualDisplayPipe"
 VDD_FILES = ("MttVDD.cat", "MttVDD.dll", "MttVDD.inf")
+
+# Last-resort primary monitor geometry used only if Win32 returns no monitors.
+_FALLBACK_PRIMARY_WIDTH = 1920
+_FALLBACK_PRIMARY_HEIGHT = 1080
 
 # Display device class GUID: {4D36E968-E325-11CE-BFC1-08002BE10318}
 _DISPLAY_CLASS_GUID_PARTS = (
@@ -97,7 +101,7 @@ def get_vdd_candidate_modes(
 
     Args:
         monitors: Currently active monitors (VDD monitors are ignored).
-        strip_height: Desired virtual strip height in pixels (default 360).
+        strip_height: Desired virtual strip height in pixels.
 
     Returns:
         Ordered tuple of ``(width, height)`` candidate modes.
@@ -105,13 +109,13 @@ def get_vdd_candidate_modes(
     physical = [m for m in monitors if not m.is_vdd]
     # Guard against Windows Duplicate (1|2) mode temporarily marking every active
     # monitor as VDD before uncloning completes: prefer any non-empty monitor list
-    # over the last-resort 2560 fallback.
+    # over the last-resort 1920 fallback.
     pool = physical if physical else monitors
     if pool:
         primary = next((m for m in pool if m.is_primary), pool[0])
         pw = max(640, int(primary.width))
     else:
-        pw = 2560
+        pw = _FALLBACK_PRIMARY_WIDTH
 
     h_pref = max(240, int(strip_height))
     modes: list[tuple[int, int]] = [(pw, h_pref)]
@@ -299,7 +303,15 @@ def compute_vdd_placement(
     physical = [m for m in monitors if not m.is_vdd]
     pool = physical if physical else monitors
     if not pool:
-        return VddPlacement(0, 1440, vdd_w, vdd_h, 2560, 1440, "below")
+        return VddPlacement(
+            0,
+            _FALLBACK_PRIMARY_HEIGHT,
+            vdd_w,
+            vdd_h,
+            _FALLBACK_PRIMARY_WIDTH,
+            _FALLBACK_PRIMARY_HEIGHT,
+            "below",
+        )
 
     primary = next((m for m in pool if m.is_primary), pool[0])
     others = [m for m in pool if m is not primary]
@@ -324,7 +336,7 @@ def compute_vdd_placement(
             return VddPlacement(primary.x, slide_y, vdd_w, vdd_h, primary.width, primary.height, "below")
         slide_y = max(m.y + m.height for m in blockers)
 
-    slide_x = max(m.x + m.width for m in physical)
+    slide_x = max(m.x + m.width for m in pool)
     return VddPlacement(slide_x, primary.y, vdd_w, vdd_h, primary.width, primary.height, "right")
 
 

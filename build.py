@@ -3,12 +3,11 @@
 Produces:
 - ``dist/<name>/<name>.exe`` (single-file executable built with PyInstaller)
 - ``dist/<name>/config.ini`` (editable server host/port config)
-- ``dist/<name>/patch_dcs_c130j.bat`` (optional zero-dependency DCS patch/unpatch helper)
-- ``dist/<name>/migrate_from_web_cni.bat`` (one-time cleanup for older dcs-web-cni installs)
+- ``dist/<name>/README.md`` and ``LICENSE``
 - ``dist/<name>/INSTALL_EN.md`` and ``INSTALL_CN.md`` (bilingual player guides)
 - ``dist/<name>/DCS_Saved_Games/Scripts/dcs-glasspad/`` (export + config Lua scripts)
 - ``dist/<name>/DCS_Saved_Games/ADD_TO_Export.lua.txt`` (snippet to append safely)
-- ``dist/<name>.zip`` (optional release archive wrapping ``<name>/``)
+- ``dist/<name>.zip`` (optional release archive with files at the archive root)
 
 Run with the ``dcs-web-export`` conda environment:
     python build.py
@@ -48,8 +47,8 @@ REQUIRED_FILES = (
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.inf",
     PROJECT_ROOT / "drivers" / "vdd" / "vdd_settings.xml",
     PROJECT_ROOT / "drivers" / "vdd" / "LICENSE_VDD.txt",
-    PROJECT_ROOT / "tools" / "patch_dcs_c130j.bat",
-    PROJECT_ROOT / "tools" / "migrate_from_web_cni.bat",
+    PROJECT_ROOT / "README.md",
+    PROJECT_ROOT / "LICENSE",
     PROJECT_ROOT / "docs" / "INSTALL_EN.md",
     PROJECT_ROOT / "docs" / "INSTALL_CN.md",
 )
@@ -82,6 +81,7 @@ HIDDEN_IMPORTS = (
     "backend.dcs_manager",
     "backend.display_probe",
     "backend.gui",
+    "backend.i18n",
     "backend.highlight_tracker",
     "backend.protocol",
     "backend.schema",
@@ -525,11 +525,8 @@ def assemble_release(exe_path: Path, release_dir: Path) -> None:
 
     shutil.copy2(exe_path, release_dir / exe_path.name)
     shutil.copy2(PROJECT_ROOT / "config.ini", release_dir / "config.ini")
-    shutil.copy2(PROJECT_ROOT / "tools" / "patch_dcs_c130j.bat", release_dir / "patch_dcs_c130j.bat")
-    shutil.copy2(
-        PROJECT_ROOT / "tools" / "migrate_from_web_cni.bat",
-        release_dir / "migrate_from_web_cni.bat",
-    )
+    shutil.copy2(PROJECT_ROOT / "README.md", release_dir / "README.md")
+    shutil.copy2(PROJECT_ROOT / "LICENSE", release_dir / "LICENSE")
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_EN.md", release_dir / "INSTALL_EN.md")
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_CN.md", release_dir / "INSTALL_CN.md")
 
@@ -547,7 +544,7 @@ def assemble_release(exe_path: Path, release_dir: Path) -> None:
 
 
 def create_zip_archive(release_dir: Path, zip_path: Path) -> None:
-    """Compress ``release_dir`` into a zip archive keeping its top-level folder name.
+    """Compress the contents of ``release_dir`` directly into the root of a zip archive.
 
     Args:
         release_dir: Folder whose contents will be archived.
@@ -559,7 +556,7 @@ def create_zip_archive(release_dir: Path, zip_path: Path) -> None:
     with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
         for file_path in sorted(release_dir.rglob("*")):
             if file_path.is_file():
-                arcname = Path(release_dir.name) / file_path.relative_to(release_dir)
+                arcname = file_path.relative_to(release_dir)
                 zf.write(file_path, arcname=arcname.as_posix())
 
 
