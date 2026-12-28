@@ -909,6 +909,44 @@ def _merge_linked_toggle_groups(elements: list[dict[str, Any]]) -> None:
             tg["option_label"] = label
 
 
+_PRINTF_SPEC_RE = re.compile(r"%[-+ #0]*(?:\d+)?(?:\.\d*)?[sdif]")
+_DASH_PLACEHOLDER_RE = re.compile(r"[-—]+")
+
+
+def _promote_dynamic_value_placeholders(elements: list[dict[str, Any]]) -> None:
+    """Convert controller-backed static placeholder ``value`` strings into ``formats``.
+
+    Several C-130J Lua pages put layout placeholders, printf specs, or dashed
+    input fields inside ``value`` (with ``fmt = nil``) and overwrite the text
+    from C++ controllers at runtime. Leaving them as strict static literals
+    causes live values to be dropped during alignment.
+
+    Args:
+        elements: Extracted ``ceStringPoly`` elements for a single page, mutated in place.
+    """
+    for el in elements:
+        if el.get("name") == "cni_title" or el.get("formats"):
+            continue
+        val = el.get("value")
+        ctrls = el.get("controllers") or []
+        if val is None or not ctrls:
+            continue
+
+        # 1. ECB HDD toggle: "HDD  " is overwritten with "HDD 1".."HDD 4".
+        # Keep toggle_group["group_id"] and option_label untouched for vanilla_defaults.json.
+        if val.strip() == "HDD" and any(c.startswith("ecb_hdd_on_") for c in ctrls):
+            el["value"] = None
+            el["formats"] = ["HDD %s"]
+        # 2. Printf format accidentally placed in value (e.g. "<%s" on CARP_* L6).
+        elif _PRINTF_SPEC_RE.search(val):
+            el["formats"] = [val]
+            el["value"] = None
+        # 3. Controller-backed all-dash placeholders (e.g. "-----", "—————").
+        elif _DASH_PLACEHOLDER_RE.fullmatch(val.strip()):
+            el["formats"] = ["%s"]
+            el["value"] = None
+
+
 def _build_toggle_groups(elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Aggregate per-element toggle metadata into page-level toggle group entries.
 
@@ -1079,6 +1117,7 @@ def parse_single_page(
 
     _detect_standalone_pairs(elements)
     _merge_linked_toggle_groups(elements)
+    _promote_dynamic_value_placeholders(elements)
     toggle_groups = _build_toggle_groups(elements)
 
     # Identify title elements and static anchor strings used for page matching.

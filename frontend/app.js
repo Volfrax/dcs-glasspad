@@ -368,12 +368,16 @@
 
   /**
    * Translate DCS CNI-MU bitmap font glyph aliases into standard Unicode for display.
-   * In cni_font.dds, ASCII caret ("^") is drawn as the degree symbol ("°").
+   * In cni_font.dds, ASCII caret ("^") is drawn as the degree symbol ("°"),
+   * and ASCII "]" (code 93) is drawn as a required-entry box ("▯").
+   * Paired brackets such as "[E]" or "[+]" are preserved as literal brackets.
    * @param {string} rawText Raw text string reported by DCS list_indication().
    * @returns {string} Display-ready string with glyph substitutions applied.
    */
   function formatCniDisplayText(rawText) {
-    return rawText.replace(/\^/g, "°");
+    return rawText
+      .replace(/\^/g, "°")
+      .replace(/(\[[^\[\]]*\])|\]/g, (_match, bracketed) => (bracketed ? bracketed : "\u25AF"));
   }
 
   /**

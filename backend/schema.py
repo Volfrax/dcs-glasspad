@@ -152,6 +152,10 @@ class CompiledElement:
             # Allow whitespace-only trimming tolerance for padded labels.
             elif self.value.strip() and text.strip() == self.value.strip():
                 score = 35
+            # In patched mode, if DCS overwrote a controller-backed static value
+            # at the exact creation seq, allow alignment instead of dropping it.
+            elif raw.patched is not None and self.controllers and raw.patched.seq == self.seq:
+                score = 2
             else:
                 return -1
         elif self.pattern_scores:
