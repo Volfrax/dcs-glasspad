@@ -7,6 +7,8 @@
 
 (() => {
   const screenEl = document.getElementById("cni-screen");
+  const {mount} = window.GlassPad.controls;
+  const screen = mount(screenEl);
   const liveCanvas = document.getElementById("live-feed-canvas");
   const lskRailEl = document.querySelector(".lsk-rail");
   const lskLeftButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_L${n}"]`));
@@ -26,11 +28,10 @@
   const SWAP_STORAGE_KEY = "cni_panels_swapped";
   const AP_VISIBLE_STORAGE_KEY = "glasspad_ap_visible";
 
-  const ledExec = document.getElementById("led-exec");
-  const ledDspy = document.getElementById("led-dspy");
-  const ledMsg = document.getElementById("led-msg");
-  const ledFail = document.getElementById("led-fail");
-  const ledOfst = document.getElementById("led-ofst");
+  const lightsByName = new Map();
+  for (const el of document.querySelectorAll('[id^="led-"]')) {
+    lightsByName.set(el.id.slice(4), mount(el));
+  }
 
   let activeSeat = "pilot";
   let latestState = null;
@@ -142,7 +143,7 @@
       liveCanvas && liveFeedEnabled && liveFeedAvailable && liveFeedHasFrame && dcsConnected
     );
     if (screenEl) {
-      screenEl.classList.toggle("live-feed-mode", liveFeedEnabled);
+      screen.setState({state: liveFeedEnabled ? "live" : "vector"});
     }
     if (liveCanvas) {
       liveCanvas.classList.toggle("hidden", !showLive);
@@ -216,11 +217,7 @@
    * @param {object} lights Map of light names to 0..1 brightness values.
    */
   function updateLights(lights = {}) {
-    ledExec.classList.toggle("lit", (lights.exec || 0) > 0.2);
-    ledDspy.classList.toggle("lit-green", (lights.dspy || 0) > 0.2);
-    ledMsg.classList.toggle("lit-green", (lights.msg || 0) > 0.2);
-    ledFail.classList.toggle("lit-amber", (lights.fail || 0) > 0.2);
-    ledOfst.classList.toggle("lit-green", (lights.ofst || 0) > 0.2);
+    for (const [name, lamp] of lightsByName) lamp.setState({lit: lights[name] > 0.2});
   }
 
   /**
@@ -391,10 +388,32 @@
    * Wire momentary press/release handlers to all hardware buttons using shared client helpers.
    */
   function bindHardwareKeys() {
-    const buttons = document.querySelectorAll("[data-key]");
-    window.GlassPad.bindMomentaryButtons(buttons, (btn, action) => {
-      sendMsg({ type: "key", seat: activeSeat, key: btn.dataset.key, action });
+    for (const el of document.querySelectorAll('[data-key][data-gp-type="button"]')) {
+      /** @param {boolean} pressed Current key contact. */
+      function contact(pressed) {
+        button.setState({state: pressed ? "down" : "up"});
+        sendMsg({type: "key", seat: activeSeat, key: el.dataset.key, action: pressed ? "press" : "release"});
+      }
+      const button = mount(el, {onPress: () => contact(true), onRelease: () => contact(false)});
+      button.setState({state: "up"});
+    }
+
+    // Keep the initially pressed contact until lift, even if the finger slides.
+    let key;
+    const rocker = mount(document.querySelector(".brt-rocker"), {
+      onPress: (side, event) => {
+        key = event.target.closest("[data-key]")?.dataset.key;
+        if (!key) return;
+        rocker.setState({state: side});
+        sendMsg({type: "key", seat: activeSeat, key, action: "press"});
+      },
+      onRelease: () => {
+        rocker.setState({state: "center"});
+        if (key) sendMsg({type: "key", seat: activeSeat, key, action: "release"});
+        key = null;
+      },
     });
+    rocker.setState({state: "center"});
   }
 
   // Seat switcher tabs.

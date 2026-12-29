@@ -15,7 +15,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=3" />
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="stylesheet" href="/static/shared/base.css?v=1" />
-  <link rel="stylesheet" href="/aircraft/c130j/static/styles.css?v=43" />
+  <link rel="stylesheet" href="/static/shared/controls.css?v=1" />
+  <link rel="stylesheet" href="/aircraft/c130j/static/styles.css?v=44" />
 </head>
 <body>
   <div class="app-shell">
@@ -45,13 +46,13 @@
           <div class="ap-ref-body">
             <!-- Vertical REF selector + Yoke AP Disconnect aligned with HIDE / SYNC / 29.92 -->
             <div class="ap-wheel-col ap-ref-sel-col">
-              <div class="ref-vselect" role="group" aria-label="Reference Select">
+              <div class="ref-vselect" data-gp-type="selector" data-gp-cancel-outside="true" data-gp-id="ref-select" data-gp-count="5" data-gp-variant="linear" role="group" aria-label="Reference Select">
                 <div class="ref-vopts">
-                  <button class="ref-vbtn" data-ref-mode="HP" type="button">HP</button>
-                  <button class="ref-vbtn" data-ref-mode="RAD_ALT" type="button">RAD ALT</button>
-                  <button class="ref-vbtn" data-ref-mode="IAS" type="button">IAS</button>
-                  <button class="ref-vbtn" data-ref-mode="FPA" type="button">FPA</button>
-                  <button class="ref-vbtn" data-ref-mode="MINS" type="button">MINS</button>
+                  <button class="ref-vbtn" data-gp-index="0" type="button">HP</button>
+                  <button class="ref-vbtn" data-gp-index="1" type="button">RAD ALT</button>
+                  <button class="ref-vbtn" data-gp-index="2" type="button">IAS</button>
+                  <button class="ref-vbtn" data-gp-index="3" type="button">FPA</button>
+                  <button class="ref-vbtn" data-gp-index="4" type="button">MINS</button>
                 </div>
                 <div class="ref-vtrack" aria-hidden="true">
                   <div class="ref-vknob" id="ap-ref-knob">
@@ -59,17 +60,17 @@
                   </div>
                 </div>
               </div>
-              <button class="ap-wheel-btn ap-disc-btn" data-ap-btn="ap_disc" type="button" title="Yoke — Autopilot Disconnect">AP DISC</button>
+              <button class="ap-wheel-btn ap-disc-btn" data-ap-btn="ap_disc" data-gp-type="button" data-gp-id="ap-btn-ap_disc" type="button" title="Yoke — Autopilot Disconnect">AP DISC</button>
             </div>
 
             <!-- REF SET column (5 digits) -->
             <div class="ap-wheel-col ap-ref-set-col">
               <div class="ap-col-label">REF SET</div>
-              <div class="ap-readout ap-readout-green ap-readout-ref" id="ap-ref-value">-----</div>
-              <div class="thumbwheel tw-vertical" id="tw-ref-set" aria-label="Reference Set Wheel">
+              <div class="ap-readout ap-readout-green ap-readout-ref" id="ap-ref-value" data-gp-type="fixed_display" data-gp-id="ap-ref-value" data-gp-length="6">-----</div>
+              <div class="thumbwheel tw-vertical" id="tw-ref-set" data-gp-type="scroll_wheel" data-gp-id="ref_set" data-gp-period="10" data-gp-step="16" aria-label="Reference Set Wheel">
                 <div class="tw-drum"></div>
               </div>
-              <button class="ap-wheel-btn" data-ap-btn="ref_push" type="button">HIDE</button>
+              <button class="ap-wheel-btn" data-ap-btn="ref_push" data-gp-type="button" data-gp-id="ap-btn-ref_push" type="button">HIDE</button>
             </div>
 
             <div class="ap-ref-divider" aria-hidden="true"></div>
@@ -77,21 +78,21 @@
             <!-- ALT SEL column (5 digits) -->
             <div class="ap-wheel-col">
               <div class="ap-col-label">ALT SEL</div>
-              <div class="ap-readout ap-readout-cyan" id="ap-alt-readout">-----</div>
-              <div class="thumbwheel tw-vertical" id="tw-alt-sel" aria-label="Altitude Select Wheel">
+              <div class="ap-readout ap-readout-cyan" id="ap-alt-readout" data-gp-type="fixed_display" data-gp-id="ap-alt-readout" data-gp-length="5">-----</div>
+              <div class="thumbwheel tw-vertical" id="tw-alt-sel" data-gp-type="scroll_wheel" data-gp-id="alt_sel" data-gp-period="10" data-gp-step="14" aria-label="Altitude Select Wheel">
                 <div class="tw-drum"></div>
               </div>
-              <button class="ap-wheel-btn" data-ap-btn="alt_sync" type="button">SYNC</button>
+              <button class="ap-wheel-btn" data-ap-btn="alt_sync" data-gp-type="button" data-gp-id="ap-btn-alt_sync" type="button">SYNC</button>
             </div>
 
             <!-- BARO column (4 digits, centered in identical 5-digit column width) -->
             <div class="ap-wheel-col">
               <div class="ap-col-label">BARO</div>
-              <div class="ap-readout ap-readout-cyan" id="ap-baro-readout">----</div>
-              <div class="thumbwheel tw-vertical" id="tw-baro" aria-label="Barometer Set Wheel">
+              <div class="ap-readout ap-readout-cyan" id="ap-baro-readout" data-gp-type="fixed_display" data-gp-id="ap-baro-readout" data-gp-length="5">----</div>
+              <div class="thumbwheel tw-vertical" id="tw-baro" data-gp-type="scroll_wheel" data-gp-id="baro" data-gp-period="10" data-gp-step="16" aria-label="Barometer Set Wheel">
                 <div class="tw-drum"></div>
               </div>
-              <button class="ap-wheel-btn" data-ap-btn="baro_std" type="button">29.92</button>
+              <button class="ap-wheel-btn" data-ap-btn="baro_std" data-gp-type="button" data-gp-id="ap-btn-baro_std" type="button">29.92</button>
             </div>
           </div>
         </div>
@@ -100,39 +101,39 @@
         <div class="ap-subpanel ap-mode">
           <div class="ap-mode-switches" aria-label="Master Warning, Caution, and Autopilot Mode Switches">
             <!-- Row 1: MASTER WARNING + ALT SEL HDG NAV APPR -->
-            <button class="ap-master-btn ap-warn" id="ap-btn-warn" data-ap-btn="warn" type="button">
+            <button class="ap-master-btn ap-warn" id="ap-btn-warn" data-ap-btn="warn" data-gp-type="button" data-gp-id="ap-btn-warn" type="button">
               <span class="mw-lens">MASTER<br>WARNING</span>
             </button>
-            <button class="ap-mode-btn" id="ap-mode-alt" data-ap-btn="alt" type="button"><span class="m-top">ALT</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-sel" data-ap-btn="sel" type="button"><span class="m-top">SEL</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-hdg" data-ap-btn="hdg" type="button"><span class="m-top">HDG</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-nav" data-ap-btn="nav" type="button"><span class="m-top">NAV</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-appr" data-ap-btn="appr" type="button"><span class="m-top">APPR</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-alt" data-ap-btn="alt" data-gp-type="button" data-gp-id="ap-btn-alt" type="button"><span class="m-top">ALT</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-sel" data-ap-btn="sel" data-gp-type="button" data-gp-id="ap-btn-sel" type="button"><span class="m-top">SEL</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-hdg" data-ap-btn="hdg" data-gp-type="button" data-gp-id="ap-btn-hdg" type="button"><span class="m-top">HDG</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-nav" data-ap-btn="nav" data-gp-type="button" data-gp-id="ap-btn-nav" type="button"><span class="m-top">NAV</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-appr" data-ap-btn="appr" data-gp-type="button" data-gp-id="ap-btn-appr" type="button"><span class="m-top">APPR</span><span class="m-bot"><span class="m-on">ON</span></span></button>
 
             <!-- Row 2: MASTER CAUTION + VS IAS [blank] CAPS A/T -->
-            <button class="ap-master-btn ap-caut" id="ap-btn-caut" data-ap-btn="caut" type="button">
+            <button class="ap-master-btn ap-caut" id="ap-btn-caut" data-ap-btn="caut" data-gp-type="button" data-gp-id="ap-btn-caut" type="button">
               <span class="mw-lens">MASTER<br>CAUTION</span>
             </button>
-            <button class="ap-mode-btn" id="ap-mode-vs" data-ap-btn="vs" type="button"><span class="m-top">VS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-ias" data-ap-btn="ias" type="button"><span class="m-top">IAS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-blank" data-ap-btn="blank" type="button" aria-label="Blank"><span class="m-top"></span><span class="m-bot"></span></button>
-            <button class="ap-mode-btn" id="ap-mode-caps" data-ap-btn="caps" type="button"><span class="m-top">CAPS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
-            <button class="ap-mode-btn" id="ap-mode-at" data-ap-btn="at" type="button"><span class="m-top">A/T</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-vs" data-ap-btn="vs" data-gp-type="button" data-gp-id="ap-btn-vs" type="button"><span class="m-top">VS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-ias" data-ap-btn="ias" data-gp-type="button" data-gp-id="ap-btn-ias" type="button"><span class="m-top">IAS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-blank" data-ap-btn="blank" data-gp-type="button" data-gp-id="ap-btn-blank" type="button" aria-label="Blank"><span class="m-top"></span><span class="m-bot"></span></button>
+            <button class="ap-mode-btn" id="ap-mode-caps" data-ap-btn="caps" data-gp-type="button" data-gp-id="ap-btn-caps" type="button"><span class="m-top">CAPS</span><span class="m-bot"><span class="m-on">ON</span></span></button>
+            <button class="ap-mode-btn" id="ap-mode-at" data-ap-btn="at" data-gp-type="button" data-gp-id="ap-btn-at" type="button"><span class="m-top">A/T</span><span class="m-bot"><span class="m-on">ON</span></span></button>
           </div>
 
           <div class="ap-annun-grid" aria-label="Autopilot Mode Annunciators">
-            <div class="ap-annun" id="ap-annun-ap_on">AP ON</div>
-            <div class="ap-annun" id="ap-annun-ap_dsng">AP DSNG</div>
-            <div class="ap-annun" id="ap-annun-ptch_off">PTCH OFF</div>
-            <div class="ap-annun" id="ap-annun-lat_off">LAT OFF</div>
-            <div class="ap-annun" id="ap-annun-nav_arm">NAV ARM</div>
-            <div class="ap-annun" id="ap-annun-nav_capt">NAV CAPT</div>
-            <div class="ap-annun" id="ap-annun-gs_arm">GS ARM</div>
-            <div class="ap-annun" id="ap-annun-gs_capt">GS CAPT</div>
-            <div class="ap-annun" id="ap-annun-go_arnd">GO ARND</div>
-            <div class="ap-annun" id="ap-annun-back_loc">BACK LOC</div>
-            <div class="ap-annun" id="ap-annun-cat2_arm">CAT2 ARM</div>
-            <div class="ap-annun" id="ap-annun-cat2">CAT2</div>
+            <div class="ap-annun" id="ap-annun-ap_on" data-gp-type="lamp" data-gp-id="ap-annun-ap_on">AP ON</div>
+            <div class="ap-annun" id="ap-annun-ap_dsng" data-gp-type="lamp" data-gp-id="ap-annun-ap_dsng">AP DSNG</div>
+            <div class="ap-annun" id="ap-annun-ptch_off" data-gp-type="lamp" data-gp-id="ap-annun-ptch_off">PTCH OFF</div>
+            <div class="ap-annun" id="ap-annun-lat_off" data-gp-type="lamp" data-gp-id="ap-annun-lat_off">LAT OFF</div>
+            <div class="ap-annun" id="ap-annun-nav_arm" data-gp-type="lamp" data-gp-id="ap-annun-nav_arm">NAV ARM</div>
+            <div class="ap-annun" id="ap-annun-nav_capt" data-gp-type="lamp" data-gp-id="ap-annun-nav_capt">NAV CAPT</div>
+            <div class="ap-annun" id="ap-annun-gs_arm" data-gp-type="lamp" data-gp-id="ap-annun-gs_arm">GS ARM</div>
+            <div class="ap-annun" id="ap-annun-gs_capt" data-gp-type="lamp" data-gp-id="ap-annun-gs_capt">GS CAPT</div>
+            <div class="ap-annun" id="ap-annun-go_arnd" data-gp-type="lamp" data-gp-id="ap-annun-go_arnd">GO ARND</div>
+            <div class="ap-annun" id="ap-annun-back_loc" data-gp-type="lamp" data-gp-id="ap-annun-back_loc">BACK LOC</div>
+            <div class="ap-annun" id="ap-annun-cat2_arm" data-gp-type="lamp" data-gp-id="ap-annun-cat2_arm">CAT2 ARM</div>
+            <div class="ap-annun" id="ap-annun-cat2" data-gp-type="lamp" data-gp-id="ap-annun-cat2">CAT2</div>
           </div>
         </div>
 
@@ -148,10 +149,10 @@
                   </svg>
                   HEADING
                 </span>
-                <span class="ap-readout ap-readout-cyan ap-readout-sm" id="ap-hdg-readout">---</span>
-                <button class="ap-wheel-btn ap-wheel-btn-inline" data-ap-btn="hdg_sync" type="button">SYNC</button>
+                <span class="ap-readout ap-readout-cyan ap-readout-sm" id="ap-hdg-readout" data-gp-type="fixed_display" data-gp-id="ap-hdg-readout" data-gp-length="3">---</span>
+                <button class="ap-wheel-btn ap-wheel-btn-inline" data-ap-btn="hdg_sync" data-gp-type="button" data-gp-id="ap-btn-hdg_sync" type="button">SYNC</button>
               </div>
-              <div class="thumbwheel tw-horizontal" id="tw-hdg" aria-label="Heading Select Wheel">
+              <div class="thumbwheel tw-horizontal" id="tw-hdg" data-gp-type="scroll_wheel" data-gp-id="hdg" data-gp-period="10" data-gp-step="12" data-gp-axis="horizontal" data-gp-flush="16" aria-label="Heading Select Wheel">
                 <div class="tw-drum"></div>
               </div>
             </div>
@@ -164,10 +165,10 @@
                   </svg>
                   <span id="ap-cdi-src">COURSE</span>
                 </span>
-                <span class="ap-readout ap-readout-cyan ap-readout-sm" id="ap-crs-readout">---</span>
-                <button class="ap-wheel-btn ap-wheel-btn-inline" data-ap-btn="crs_sync" type="button">SYNC</button>
+                <span class="ap-readout ap-readout-cyan ap-readout-sm" id="ap-crs-readout" data-gp-type="fixed_display" data-gp-id="ap-crs-readout" data-gp-length="3">---</span>
+                <button class="ap-wheel-btn ap-wheel-btn-inline" data-ap-btn="crs_sync" data-gp-type="button" data-gp-id="ap-btn-crs_sync" type="button">SYNC</button>
               </div>
-              <div class="thumbwheel tw-horizontal" id="tw-crs" aria-label="Course Select Wheel">
+              <div class="thumbwheel tw-horizontal" id="tw-crs" data-gp-type="scroll_wheel" data-gp-id="crs" data-gp-period="10" data-gp-step="12" data-gp-axis="horizontal" data-gp-flush="16" aria-label="Course Select Wheel">
                 <div class="tw-drum"></div>
               </div>
             </div>
@@ -189,7 +190,7 @@
                   </svg>
                   <span class="ap-micro-lbl">UP</span>
                 </div>
-                <div class="thumbwheel tw-vertical" id="tw-afcs-pitch" aria-label="AFCS Pitch Wheel">
+                <div class="thumbwheel tw-vertical" id="tw-afcs-pitch" data-gp-type="scroll_wheel" data-gp-id="afcs_pitch" data-gp-period="10" data-gp-step="14" data-gp-axis="vertical" data-gp-flush="16" data-gp-mode="float" data-gp-invert="true" data-gp-scale="0.05" aria-label="AFCS Pitch Wheel">
                   <div class="tw-drum"></div>
                 </div>
               </div>
@@ -197,19 +198,19 @@
               <div class="afcs-turn-col">
                 <span class="ap-col-label">TURN</span>
                 <div class="afcs-turn-display" id="ap-turn-readout">
-                  <span class="turn-arrow" id="ap-turn-left" aria-hidden="true">
+                  <span class="turn-arrow" id="ap-turn-left" data-gp-type="lamp" data-gp-id="ap-turn-left" aria-hidden="true">
                     <svg viewBox="0 0 10 12" fill="currentColor"><path d="M9 1.5L1.5 6L9 10.5Z" /></svg>
                   </span>
-                  <span class="ap-readout ap-readout-green ap-turn-num" id="ap-turn-num">0</span>
-                  <span class="turn-arrow" id="ap-turn-right" aria-hidden="true">
+                  <span class="ap-readout ap-readout-green ap-turn-num" id="ap-turn-num" data-gp-type="fixed_display" data-gp-id="ap-turn-num" data-gp-length="2">0</span>
+                  <span class="turn-arrow" id="ap-turn-right" data-gp-type="lamp" data-gp-id="ap-turn-right" aria-hidden="true">
                     <svg viewBox="0 0 10 12" fill="currentColor"><path d="M1 1.5L8.5 6L1 10.5Z" /></svg>
                   </span>
                 </div>
-                <div class="thumbwheel tw-horizontal tw-bounded" id="tw-afcs-turn" aria-label="AFCS Turn Knob">
+                <div class="thumbwheel tw-horizontal tw-bounded" id="tw-afcs-turn" data-gp-type="scroll_wheel" data-gp-id="afcs_turn" data-gp-period="10" data-gp-step="7" data-gp-axis="horizontal" data-gp-flush="16" data-gp-mode="bounded" data-gp-travel="245" aria-label="AFCS Turn Knob">
                   <div class="tw-drum"></div>
                   <div class="tw-marker" aria-hidden="true"></div>
                 </div>
-                <button class="ap-wheel-btn afcs-ctr-btn" data-ap-btn="afcs_turn_ctr" type="button">CENTER</button>
+                <button class="ap-wheel-btn afcs-ctr-btn" data-ap-btn="afcs_turn_ctr" data-gp-type="button" data-gp-id="ap-btn-afcs_turn_ctr" type="button">CENTER</button>
               </div>
             </div>
 
@@ -222,12 +223,12 @@
                 </div>
                 <!-- <div class="ap-micro-lbl afcs-eng-lbl">ENGAGE</div> -->
                 <div class="afcs-flaps-row">
-                  <button class="afcs-eng-btn" id="afcs-eng-p" data-afcs-eng="pilot" type="button" aria-label="Pilot AFCS Engage">
+                  <button class="afcs-eng-btn" id="afcs-eng-p" data-afcs-eng="pilot" data-gp-type="switch_2" data-gp-id="eng-pilot" type="button" aria-label="Pilot AFCS Engage">
                     <span class="flap-socket">
                       <span class="flap-paddle"><span class="flap-edge"></span></span>
                     </span>
                   </button>
-                  <button class="afcs-eng-btn" id="afcs-eng-cp" data-afcs-eng="copilot" type="button" aria-label="Copilot AFCS Engage">
+                  <button class="afcs-eng-btn" id="afcs-eng-cp" data-afcs-eng="copilot" data-gp-type="switch_2" data-gp-id="eng-copilot" type="button" aria-label="Copilot AFCS Engage">
                     <span class="flap-socket">
                       <span class="flap-paddle"><span class="flap-edge"></span></span>
                     </span>
@@ -239,13 +240,13 @@
               <div class="afcs-axis-row">
                 <div class="afcs-axis-col">
                   <span class="ap-col-label">PITCH</span>
-                  <button class="afcs-axis-btn" id="afcs-pitch-off" data-ap-btn="afcs_pitch_off" type="button" aria-label="AFCS Pitch Off">
+                  <button class="afcs-axis-btn" id="afcs-pitch-off" data-ap-btn="afcs_pitch_off" data-gp-type="button" data-gp-id="ap-btn-afcs_pitch_off" type="button" aria-label="AFCS Pitch Off">
                     <span class="ax-cap"><span class="ax-off">OFF</span></span>
                   </button>
                 </div>
                 <div class="afcs-axis-col">
                   <span class="ap-col-label">LAT</span>
-                  <button class="afcs-axis-btn" id="afcs-lat-off" data-ap-btn="afcs_lat_off" type="button" aria-label="AFCS Lateral Off">
+                  <button class="afcs-axis-btn" id="afcs-lat-off" data-ap-btn="afcs_lat_off" data-gp-type="button" data-gp-id="ap-btn-afcs_lat_off" type="button" aria-label="AFCS Lateral Off">
                     <span class="ax-cap"><span class="ax-off">OFF</span></span>
                   </button>
                 </div>
@@ -269,18 +270,18 @@
                 <path d="M4 17h16"></path>
               </svg>
             </button>
-            <button class="lsk-btn" data-key="LSK_L1" style="top: 19.2%" type="button" aria-label="L1"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_L2" style="top: 32.0%" type="button" aria-label="L2"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_L3" style="top: 45.0%" type="button" aria-label="L3"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_L4" style="top: 58.0%" type="button" aria-label="L4"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_L5" style="top: 71.1%" type="button" aria-label="L5"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_L6" style="top: 84.8%" type="button" aria-label="L6"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L1" data-gp-type="button" data-gp-id="key-LSK_L1" style="top: 19.2%" type="button" aria-label="L1"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L2" data-gp-type="button" data-gp-id="key-LSK_L2" style="top: 32.0%" type="button" aria-label="L2"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L3" data-gp-type="button" data-gp-id="key-LSK_L3" style="top: 45.0%" type="button" aria-label="L3"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L4" data-gp-type="button" data-gp-id="key-LSK_L4" style="top: 58.0%" type="button" aria-label="L4"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L5" data-gp-type="button" data-gp-id="key-LSK_L5" style="top: 71.1%" type="button" aria-label="L5"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_L6" data-gp-type="button" data-gp-id="key-LSK_L6" style="top: 84.8%" type="button" aria-label="L6"><span></span></button>
           </div>
 
-          <div class="screen" id="cni-screen" aria-live="off">
+          <div class="screen" id="cni-screen" data-gp-type="screen" data-gp-id="cni-screen" aria-live="off">
             <canvas class="live-feed-canvas hidden" id="live-feed-canvas" aria-label="Live CNI-MU Display"></canvas>
             <div class="screen-placeholder" id="screen-placeholder">WAITING FOR DCS C-130J…</div>
-            <div class="hsi-overlay hidden" id="hsi-overlay" aria-hidden="true">
+            <div class="hsi-overlay" data-gp-state="hidden" id="hsi-overlay" data-gp-type="screen" data-gp-id="hsi-overlay" aria-hidden="true">
               <svg class="hsi-svg" id="hsi-svg" viewBox="0 0 400 360" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Heading and Course Compass">
                 <!-- Top-left cyan HDG readout -->
                 <g class="hsi-corner hsi-corner-left">
@@ -325,21 +326,21 @@
                 <path d="M4 17h16"></path>
               </svg>
             </button>
-            <button class="lsk-btn" data-key="LSK_R1" style="top: 19.2%" type="button" aria-label="R1"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_R2" style="top: 32.0%" type="button" aria-label="R2"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_R3" style="top: 45.0%" type="button" aria-label="R3"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_R4" style="top: 58.0%" type="button" aria-label="R4"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_R5" style="top: 71.1%" type="button" aria-label="R5"><span></span></button>
-            <button class="lsk-btn" data-key="LSK_R6" style="top: 84.8%" type="button" aria-label="R6"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R1" data-gp-type="button" data-gp-id="key-LSK_R1" style="top: 19.2%" type="button" aria-label="R1"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R2" data-gp-type="button" data-gp-id="key-LSK_R2" style="top: 32.0%" type="button" aria-label="R2"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R3" data-gp-type="button" data-gp-id="key-LSK_R3" style="top: 45.0%" type="button" aria-label="R3"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R4" data-gp-type="button" data-gp-id="key-LSK_R4" style="top: 58.0%" type="button" aria-label="R4"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R5" data-gp-type="button" data-gp-id="key-LSK_R5" style="top: 71.1%" type="button" aria-label="R5"><span></span></button>
+            <button class="lsk-btn" data-key="LSK_R6" data-gp-type="button" data-gp-id="key-LSK_R6" style="top: 84.8%" type="button" aria-label="R6"><span></span></button>
           </div>
         </div>
 
         <!-- Four annunciator lights relocated horizontally below the display -->
         <div class="annun-bar" aria-label="Annunciator Lights">
-          <div class="annun annun-green" id="led-dspy">DSPY</div>
-          <div class="annun annun-green" id="led-msg">MSG</div>
-          <div class="annun annun-amber" id="led-fail">FAIL</div>
-          <div class="annun annun-green" id="led-ofst">OFST</div>
+          <div class="annun annun-green" id="led-dspy" data-gp-type="lamp" data-gp-id="led-dspy">DSPY</div>
+          <div class="annun annun-green" id="led-msg" data-gp-type="lamp" data-gp-id="led-msg">MSG</div>
+          <div class="annun annun-amber" id="led-fail" data-gp-type="lamp" data-gp-id="led-fail">FAIL</div>
+          <div class="annun annun-green" id="led-ofst" data-gp-type="lamp" data-gp-id="led-ofst">OFST</div>
         </div>
       </section>
 
@@ -348,97 +349,97 @@
         <div class="keypad-grid">
           <!-- Rows 1-2: Upper 5x2 of the L-shaped function keys + EXEC + BRT -->
           <div class="keypad-top">
-            <button class="hw-key mode-key" data-key="COMM_TUNE" type="button">COMM<br>TUNE</button>
-            <button class="hw-key mode-key" data-key="NAV_TUNE" type="button">NAV<br>TUNE</button>
-            <button class="hw-key mode-key" data-key="IFF" type="button">IFF</button>
-            <button class="hw-key mode-key" data-key="NAV_CTRL" type="button">NAV<br>CTRL</button>
-            <button class="hw-key mode-key" data-key="MSN" type="button">MSN</button>
+            <button class="hw-key mode-key" data-key="COMM_TUNE" data-gp-type="button" data-gp-id="key-COMM_TUNE" type="button">COMM<br>TUNE</button>
+            <button class="hw-key mode-key" data-key="NAV_TUNE" data-gp-type="button" data-gp-id="key-NAV_TUNE" type="button">NAV<br>TUNE</button>
+            <button class="hw-key mode-key" data-key="IFF" data-gp-type="button" data-gp-id="key-IFF" type="button">IFF</button>
+            <button class="hw-key mode-key" data-key="NAV_CTRL" data-gp-type="button" data-gp-id="key-NAV_CTRL" type="button">NAV<br>CTRL</button>
+            <button class="hw-key mode-key" data-key="MSN" data-gp-type="button" data-gp-id="key-MSN" type="button">MSN</button>
 
             <!-- Tall EXEC column (green horizontal LED bar above narrower vertical button) -->
             <div class="exec-slot">
               <div class="exec-led-window" aria-label="EXEC Light">
-                <span class="exec-led" id="led-exec"></span>
+                <span class="exec-led" id="led-exec" data-gp-type="lamp" data-gp-id="led-exec"></span>
               </div>
-              <button class="hw-key exec-key" data-key="EXEC" type="button" aria-label="EXEC">
+              <button class="hw-key exec-key" data-key="EXEC" data-gp-type="button" data-gp-id="key-EXEC" type="button" aria-label="EXEC">
                 <span>E</span><span>X</span><span>E</span><span>C</span>
               </button>
             </div>
 
             <!-- Tall BRT vertical rocker -->
-            <div class="brt-rocker" aria-label="Brightness Rocker">
-              <button class="hw-key brt-half" data-key="BRT_UP" type="button" aria-label="Brightness Up">▲</button>
+            <div class="brt-rocker" data-gp-type="rocker" data-gp-id="brt" aria-label="Brightness Rocker">
+              <button class="hw-key brt-half" data-key="BRT_UP" data-brt-side="up" type="button" aria-label="Brightness Up">▲</button>
               <div class="brt-label">BRT</div>
-              <button class="hw-key brt-half" data-key="BRT_DN" type="button" aria-label="Brightness Down">▼</button>
+              <button class="hw-key brt-half" data-key="BRT_DN" data-brt-side="down" type="button" aria-label="Brightness Down">▼</button>
             </div>
 
-            <button class="hw-key mode-key" data-key="DIR" type="button">DIR<br>INTC</button>
-            <button class="hw-key mode-key" data-key="TOLD" type="button">TOLD</button>
-            <button class="hw-key mode-key" data-key="INDEX" type="button">INDX</button>
-            <button class="hw-key mode-key" data-key="MC_INDX" type="button">MC<br>INDX</button>
-            <button class="hw-key mode-key" data-key="CAPS" type="button">CAPS</button>
+            <button class="hw-key mode-key" data-key="DIR" data-gp-type="button" data-gp-id="key-DIR" type="button">DIR<br>INTC</button>
+            <button class="hw-key mode-key" data-key="TOLD" data-gp-type="button" data-gp-id="key-TOLD" type="button">TOLD</button>
+            <button class="hw-key mode-key" data-key="INDEX" data-gp-type="button" data-gp-id="key-INDEX" type="button">INDX</button>
+            <button class="hw-key mode-key" data-key="MC_INDX" data-gp-type="button" data-gp-id="key-MC_INDX" type="button">MC<br>INDX</button>
+            <button class="hw-key mode-key" data-key="CAPS" data-gp-type="button" data-gp-id="key-CAPS" type="button">CAPS</button>
           </div>
 
           <!-- Rows 3-4: Lower 2x2 stem of the L-shaped function keys -->
           <div class="keypad-fn-lower">
-            <button class="hw-key mode-key" data-key="LEGS" type="button">LEGS</button>
-            <button class="hw-key mode-key" data-key="MARK" type="button">MARK</button>
-            <button class="hw-key mode-key" data-key="PREV" type="button">PREV<br>PAGE</button>
-            <button class="hw-key mode-key" data-key="NEXT" type="button">NEXT<br>PAGE</button>
+            <button class="hw-key mode-key" data-key="LEGS" data-gp-type="button" data-gp-id="key-LEGS" type="button">LEGS</button>
+            <button class="hw-key mode-key" data-key="MARK" data-gp-type="button" data-gp-id="key-MARK" type="button">MARK</button>
+            <button class="hw-key mode-key" data-key="PREV" data-gp-type="button" data-gp-id="key-PREV" type="button">PREV<br>PAGE</button>
+            <button class="hw-key mode-key" data-key="NEXT" data-gp-type="button" data-gp-id="key-NEXT" type="button">NEXT<br>PAGE</button>
           </div>
 
           <!-- Rows 5-8: 3x4 round numeric pad flush with left edge -->
           <div class="num-pad" aria-label="Numeric Keypad">
-            <button class="hw-key num-key" data-key="KBD_1" type="button">1</button>
-            <button class="hw-key num-key" data-key="KBD_2" type="button">2</button>
-            <button class="hw-key num-key" data-key="KBD_3" type="button">3</button>
-            <button class="hw-key num-key" data-key="KBD_4" type="button">4</button>
-            <button class="hw-key num-key" data-key="KBD_5" type="button">5</button>
-            <button class="hw-key num-key" data-key="KBD_6" type="button">6</button>
-            <button class="hw-key num-key" data-key="KBD_7" type="button">7</button>
-            <button class="hw-key num-key" data-key="KBD_8" type="button">8</button>
-            <button class="hw-key num-key" data-key="KBD_9" type="button">9</button>
-            <button class="hw-key num-key dot-key" data-key="KBD_DOT" type="button" aria-label="Decimal"><span class="dot-mark" aria-hidden="true"></span></button>
-            <button class="hw-key num-key" data-key="KBD_0" type="button">0</button>
-            <button class="hw-key num-key pm-key" data-key="KBD_PLUSMINUS" type="button" aria-label="Plus Minus"><span class="pm-wrap" aria-hidden="true"><span class="pm-plus">+</span><span class="pm-slash">/</span><span class="pm-minus">−</span></span></button>
+            <button class="hw-key num-key" data-key="KBD_1" data-gp-type="button" data-gp-id="key-KBD_1" type="button">1</button>
+            <button class="hw-key num-key" data-key="KBD_2" data-gp-type="button" data-gp-id="key-KBD_2" type="button">2</button>
+            <button class="hw-key num-key" data-key="KBD_3" data-gp-type="button" data-gp-id="key-KBD_3" type="button">3</button>
+            <button class="hw-key num-key" data-key="KBD_4" data-gp-type="button" data-gp-id="key-KBD_4" type="button">4</button>
+            <button class="hw-key num-key" data-key="KBD_5" data-gp-type="button" data-gp-id="key-KBD_5" type="button">5</button>
+            <button class="hw-key num-key" data-key="KBD_6" data-gp-type="button" data-gp-id="key-KBD_6" type="button">6</button>
+            <button class="hw-key num-key" data-key="KBD_7" data-gp-type="button" data-gp-id="key-KBD_7" type="button">7</button>
+            <button class="hw-key num-key" data-key="KBD_8" data-gp-type="button" data-gp-id="key-KBD_8" type="button">8</button>
+            <button class="hw-key num-key" data-key="KBD_9" data-gp-type="button" data-gp-id="key-KBD_9" type="button">9</button>
+            <button class="hw-key num-key dot-key" data-key="KBD_DOT" data-gp-type="button" data-gp-id="key-KBD_DOT" type="button" aria-label="Decimal"><span class="dot-mark" aria-hidden="true"></span></button>
+            <button class="hw-key num-key" data-key="KBD_0" data-gp-type="button" data-gp-id="key-KBD_0" type="button">0</button>
+            <button class="hw-key num-key pm-key" data-key="KBD_PLUSMINUS" data-gp-type="button" data-gp-id="key-KBD_PLUSMINUS" type="button" aria-label="Plus Minus"><span class="pm-wrap" aria-hidden="true"><span class="pm-plus">+</span><span class="pm-slash">/</span><span class="pm-minus">−</span></span></button>
           </div>
 
           <!-- Rows 3-8: 5x6 square alpha & edit pad flush with right edge -->
           <div class="alpha-pad" aria-label="Alpha Keypad">
-            <button class="hw-key alpha-key" data-key="KBD_A" type="button">A</button>
-            <button class="hw-key alpha-key" data-key="KBD_B" type="button">B</button>
-            <button class="hw-key alpha-key" data-key="KBD_C" type="button">C</button>
-            <button class="hw-key alpha-key" data-key="KBD_D" type="button">D</button>
-            <button class="hw-key alpha-key" data-key="KBD_E" type="button"><span class="compass-box">E</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_A" data-gp-type="button" data-gp-id="key-KBD_A" type="button">A</button>
+            <button class="hw-key alpha-key" data-key="KBD_B" data-gp-type="button" data-gp-id="key-KBD_B" type="button">B</button>
+            <button class="hw-key alpha-key" data-key="KBD_C" data-gp-type="button" data-gp-id="key-KBD_C" type="button">C</button>
+            <button class="hw-key alpha-key" data-key="KBD_D" data-gp-type="button" data-gp-id="key-KBD_D" type="button">D</button>
+            <button class="hw-key alpha-key" data-key="KBD_E" data-gp-type="button" data-gp-id="key-KBD_E" type="button"><span class="compass-box">E</span></button>
 
-            <button class="hw-key alpha-key" data-key="KBD_F" type="button">F</button>
-            <button class="hw-key alpha-key" data-key="KBD_G" type="button">G</button>
-            <button class="hw-key alpha-key" data-key="KBD_H" type="button">H</button>
-            <button class="hw-key alpha-key" data-key="KBD_I" type="button">I</button>
-            <button class="hw-key alpha-key" data-key="KBD_J" type="button">J</button>
+            <button class="hw-key alpha-key" data-key="KBD_F" data-gp-type="button" data-gp-id="key-KBD_F" type="button">F</button>
+            <button class="hw-key alpha-key" data-key="KBD_G" data-gp-type="button" data-gp-id="key-KBD_G" type="button">G</button>
+            <button class="hw-key alpha-key" data-key="KBD_H" data-gp-type="button" data-gp-id="key-KBD_H" type="button">H</button>
+            <button class="hw-key alpha-key" data-key="KBD_I" data-gp-type="button" data-gp-id="key-KBD_I" type="button">I</button>
+            <button class="hw-key alpha-key" data-key="KBD_J" data-gp-type="button" data-gp-id="key-KBD_J" type="button">J</button>
 
-            <button class="hw-key alpha-key" data-key="KBD_K" type="button">K</button>
-            <button class="hw-key alpha-key" data-key="KBD_L" type="button">L</button>
-            <button class="hw-key alpha-key" data-key="KBD_M" type="button">M</button>
-            <button class="hw-key alpha-key" data-key="KBD_N" type="button"><span class="compass-box">N</span></button>
-            <button class="hw-key alpha-key" data-key="KBD_O" type="button">O</button>
+            <button class="hw-key alpha-key" data-key="KBD_K" data-gp-type="button" data-gp-id="key-KBD_K" type="button">K</button>
+            <button class="hw-key alpha-key" data-key="KBD_L" data-gp-type="button" data-gp-id="key-KBD_L" type="button">L</button>
+            <button class="hw-key alpha-key" data-key="KBD_M" data-gp-type="button" data-gp-id="key-KBD_M" type="button">M</button>
+            <button class="hw-key alpha-key" data-key="KBD_N" data-gp-type="button" data-gp-id="key-KBD_N" type="button"><span class="compass-box">N</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_O" data-gp-type="button" data-gp-id="key-KBD_O" type="button">O</button>
 
-            <button class="hw-key alpha-key" data-key="KBD_P" type="button">P</button>
-            <button class="hw-key alpha-key" data-key="KBD_Q" type="button">Q</button>
-            <button class="hw-key alpha-key" data-key="KBD_R" type="button">R</button>
-            <button class="hw-key alpha-key" data-key="KBD_S" type="button"><span class="compass-box">S</span></button>
-            <button class="hw-key alpha-key" data-key="KBD_T" type="button">T</button>
+            <button class="hw-key alpha-key" data-key="KBD_P" data-gp-type="button" data-gp-id="key-KBD_P" type="button">P</button>
+            <button class="hw-key alpha-key" data-key="KBD_Q" data-gp-type="button" data-gp-id="key-KBD_Q" type="button">Q</button>
+            <button class="hw-key alpha-key" data-key="KBD_R" data-gp-type="button" data-gp-id="key-KBD_R" type="button">R</button>
+            <button class="hw-key alpha-key" data-key="KBD_S" data-gp-type="button" data-gp-id="key-KBD_S" type="button"><span class="compass-box">S</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_T" data-gp-type="button" data-gp-id="key-KBD_T" type="button">T</button>
 
-            <button class="hw-key alpha-key" data-key="KBD_U" type="button">U</button>
-            <button class="hw-key alpha-key" data-key="KBD_V" type="button">V</button>
-            <button class="hw-key alpha-key" data-key="KBD_W" type="button"><span class="compass-box">W</span></button>
-            <button class="hw-key alpha-key" data-key="KBD_X" type="button">X</button>
-            <button class="hw-key alpha-key" data-key="KBD_Y" type="button">Y</button>
+            <button class="hw-key alpha-key" data-key="KBD_U" data-gp-type="button" data-gp-id="key-KBD_U" type="button">U</button>
+            <button class="hw-key alpha-key" data-key="KBD_V" data-gp-type="button" data-gp-id="key-KBD_V" type="button">V</button>
+            <button class="hw-key alpha-key" data-key="KBD_W" data-gp-type="button" data-gp-id="key-KBD_W" type="button"><span class="compass-box">W</span></button>
+            <button class="hw-key alpha-key" data-key="KBD_X" data-gp-type="button" data-gp-id="key-KBD_X" type="button">X</button>
+            <button class="hw-key alpha-key" data-key="KBD_Y" data-gp-type="button" data-gp-id="key-KBD_Y" type="button">Y</button>
 
-            <button class="hw-key alpha-key" data-key="KBD_Z" type="button">Z</button>
-            <button class="hw-key alpha-key blank-key" data-key="KBD_SPACE" type="button" aria-label="Space"></button>
-            <button class="hw-key alpha-key edit-key" data-key="DEL" type="button">DEL</button>
-            <button class="hw-key alpha-key slash-key" data-key="KBD_SLASH" type="button">/</button>
-            <button class="hw-key alpha-key edit-key" data-key="CLR" type="button">CLR</button>
+            <button class="hw-key alpha-key" data-key="KBD_Z" data-gp-type="button" data-gp-id="key-KBD_Z" type="button">Z</button>
+            <button class="hw-key alpha-key blank-key" data-key="KBD_SPACE" data-gp-type="button" data-gp-id="key-KBD_SPACE" type="button" aria-label="Space"></button>
+            <button class="hw-key alpha-key edit-key" data-key="DEL" data-gp-type="button" data-gp-id="key-DEL" type="button">DEL</button>
+            <button class="hw-key alpha-key slash-key" data-key="KBD_SLASH" data-gp-type="button" data-gp-id="key-KBD_SLASH" type="button">/</button>
+            <button class="hw-key alpha-key edit-key" data-key="CLR" data-gp-type="button" data-gp-id="key-CLR" type="button">CLR</button>
           </div>
         </div>
       </section>
@@ -447,7 +448,8 @@
   </div>
 
   <script src="/static/shared/client.js?v=1"></script>
-  <script src="/aircraft/c130j/static/ap_panel.js?v=10"></script>
-  <script src="/aircraft/c130j/static/app.js?v=12"></script>
+  <script src="/static/shared/controls.js?v=1"></script>
+  <script src="/aircraft/c130j/static/ap_panel.js?v=11"></script>
+  <script src="/aircraft/c130j/static/app.js?v=13"></script>
 </body>
 </html>

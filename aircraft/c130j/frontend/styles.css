@@ -327,7 +327,7 @@ body {
   display: block;
 }
 
-.turn-arrow.lit {
+.turn-arrow[data-gp-lit="true"] {
   color: var(--cni-green);
   filter: drop-shadow(0 0 4px rgba(52, 224, 88, 0.85));
 }
@@ -367,7 +367,7 @@ body {
 }
 
 .ap-wheel-btn:active,
-.ap-wheel-btn.pressed {
+.ap-wheel-btn[data-gp-state="down"] {
   background-color: var(--key-press-tint);
   transform: translateY(1px);
   border-top-color: #242b35;
@@ -398,7 +398,7 @@ body {
   cursor: grab;
 }
 
-.thumbwheel.active {
+.thumbwheel[data-gp-dragging] {
   cursor: grabbing;
   border-color: #4b745a;
 }
@@ -427,7 +427,7 @@ body {
       #151a22 8px,
       #1b212b 10px
     );
-  background-position: 0 0, 0 var(--wheel-offset, 0px);
+  background-position: 0 0, 0 var(--gp-offset, 0px);
 }
 
 .tw-horizontal {
@@ -447,7 +447,7 @@ body {
       #151a22 8px,
       #1b212b 10px
     );
-  background-position: 0 0, var(--wheel-offset, 0px) 0;
+  background-position: 0 0, var(--gp-offset, 0px) 0;
 }
 
 /* Bounded AFCS TURN track with sliding position marker (no center detent notch) */
@@ -455,7 +455,7 @@ body {
   position: absolute;
   top: 0.9cqh;
   bottom: 0.9cqh;
-  left: var(--wheel-pos, 50%);
+  left: var(--gp-pos, 50%);
   width: 0.55cqw;
   transform: translateX(-50%);
   border-radius: 0.9cqh;
@@ -538,7 +538,7 @@ body {
   border-color: transparent;
 }
 
-.ref-vbtn.active {
+.ref-vbtn[data-gp-active="true"] {
   color: var(--cni-green);
   background: rgba(20, 48, 28, 0);
   border-color: transparent;
@@ -567,7 +567,7 @@ body {
 .ref-vknob {
   position: absolute;
   left: 50%;
-  top: var(--ref-pos, 50%);
+  top: var(--gp-pos, 50%);
   width: 1.35cqw;
   height: 7.2cqh;
   border-radius: 1.5cqh;
@@ -581,7 +581,7 @@ body {
   pointer-events: none;
 }
 
-.ref-vknob:not(.has-selection) {
+:where(.ref-vselect):is([data-gp-selected="-1"], :not([data-gp-selected])) .ref-vknob {
   opacity: 0.65;
 }
 
@@ -596,7 +596,7 @@ body {
   border-radius: 0.4cqh;
 }
 
-.ref-vknob.has-selection .ref-vknob-ptr {
+:where(.ref-vselect[data-gp-selected]):not([data-gp-selected="-1"]) .ref-vknob .ref-vknob-ptr {
   box-shadow: 0 0 4px rgba(235, 245, 255, 0.65);
 }
 
@@ -650,7 +650,7 @@ body {
 }
 
 .ap-master-btn:active,
-.ap-master-btn.pressed {
+.ap-master-btn[data-gp-state="down"] {
   transform: translateY(1px);
 }
 
@@ -674,11 +674,11 @@ body {
   color: #5e2d2d;
 }
 
-.ap-warn.lit-red {
+.ap-warn[data-gp-lit="true"] {
   box-shadow: 0 0 12px rgba(255, 65, 65, 0.55);
 }
 
-.ap-warn.lit-red .mw-lens {
+.ap-warn[data-gp-lit="true"] .mw-lens {
   color: #ffeded;
   background: #9e1b1b;
   text-shadow: 0 0 6px rgba(255, 190, 190, 0.65);
@@ -688,11 +688,11 @@ body {
   color: #634922;
 }
 
-.ap-caut.lit-amber {
+.ap-caut[data-gp-lit="true"] {
   box-shadow: 0 0 12px rgba(255, 180, 46, 0.55);
 }
 
-.ap-caut.lit-amber .mw-lens {
+.ap-caut[data-gp-lit="true"] .mw-lens {
   color: #fff6e0;
   background: #a3640a;
   text-shadow: 0 0 6px rgba(255, 224, 150, 0.65);
@@ -722,7 +722,7 @@ body {
 }
 
 .ap-mode-btn:active,
-.ap-mode-btn.pressed {
+.ap-mode-btn[data-gp-state="down"] {
   transform: translateY(1px);
 }
 
@@ -760,11 +760,11 @@ body {
   color: #1f3325;
 }
 
-.ap-mode-btn.lit-on .m-bot {
+.ap-mode-btn[data-gp-lit="true"] .m-bot {
   background: #0b1f11;
 }
 
-.ap-mode-btn.lit-on .m-on {
+.ap-mode-btn[data-gp-lit="true"] .m-on {
   color: var(--cni-green);
   text-shadow: 0 0 6px rgba(52, 224, 88, 0.85);
 }
@@ -795,7 +795,7 @@ body {
   padding: 0 0.2cqw;
 }
 
-.ap-annun.lit {
+.ap-annun[data-gp-lit="true"] {
   color: var(--cni-green);
   background: #0b2012;
   text-shadow: 0 0 5px rgba(52, 224, 88, 0.65);
@@ -1004,11 +1004,11 @@ body {
   border-radius: 0.4cqh;
 }
 
-.afcs-eng-btn.engaged .flap-socket {
+.afcs-eng-btn[data-gp-state="up"] .flap-socket {
   border-color: #2f7d47;
 }
 
-.afcs-eng-btn.engaged .flap-paddle {
+.afcs-eng-btn[data-gp-state="up"] .flap-paddle {
   /* Engaged state: flat paddle flipped upward toward ENGAGE */
   transform: translate(-50%, -7.0cqh);
   background: #19291e;
@@ -1017,7 +1017,7 @@ body {
   box-shadow: 0 -2px 5px rgba(52, 224, 88, 0.35), 0 2px 3px rgba(0, 0, 0, 0.8);
 }
 
-.afcs-eng-btn.engaged .flap-edge {
+.afcs-eng-btn[data-gp-state="up"] .flap-edge {
   background: var(--cni-green);
 }
 
@@ -1057,7 +1057,7 @@ body {
 }
 
 .afcs-axis-btn:active,
-.afcs-axis-btn.pressed {
+.afcs-axis-btn[data-gp-state="down"] {
   transform: translateY(1px);
 }
 
@@ -1081,11 +1081,11 @@ body {
   color: #1f3325;
 }
 
-.afcs-axis-btn.lit-off .ax-cap {
+.afcs-axis-btn[data-gp-lit="true"] .ax-cap {
   background: #0d2113;
 }
 
-.afcs-axis-btn.lit-off .ax-off {
+.afcs-axis-btn[data-gp-lit="true"] .ax-off {
   color: var(--cni-green);
   text-shadow: 0 0 6px rgba(52, 224, 88, 0.85);
 }
@@ -1189,7 +1189,7 @@ body {
 
 /* Preserve -50% vertical centering while depressing the keycap by 2px */
 .lsk-btn:active,
-.lsk-btn.pressed {
+.lsk-btn[data-gp-state="down"] {
   background-color: var(--key-press-tint);
   transform: translateY(calc(-50% + 2px));
   border-top-color: #242b35;
@@ -1279,7 +1279,7 @@ body {
 }
 
 /* Hard guarantee: never show vector CNI-MU text or "?" toggles while stream mode is on. */
-.screen.live-feed-mode .cni-el {
+.screen[data-gp-state="live"] .cni-el {
   display: none !important;
 }
 
@@ -1296,6 +1296,10 @@ body {
 }
 
 /* Temporary PFD-style HSI compass rose overlay shown during HDG/CRS wheel activity */
+.hsi-overlay[data-gp-state="hidden"] {
+  display: none;
+}
+
 .hsi-overlay {
   position: absolute;
   inset: 0;
@@ -1526,13 +1530,13 @@ body {
   color: #3a2d1f;
 }
 
-.annun.lit-green {
+.annun-green[data-gp-lit="true"] {
   color: var(--cni-green);
   background: #0a1f10;
   text-shadow: 0 0 5px rgba(52, 224, 88, 0.65);
 }
 
-.annun.lit-amber {
+.annun-amber[data-gp-lit="true"] {
   color: var(--fail-amber);
   background: #241608;
   text-shadow: 0 0 6px rgba(255, 224, 150, 0.65);
@@ -1645,7 +1649,9 @@ body {
 }
 
 .hw-key:active,
-.hw-key.pressed {
+.hw-key[data-gp-state="down"],
+.brt-rocker[data-gp-state="up"] [data-brt-side="up"],
+.brt-rocker[data-gp-state="down"] [data-brt-side="down"] {
   background-color: var(--key-press-tint);
   transform: translateY(2px);
   border-top-color: #242b35;
@@ -1731,7 +1737,7 @@ body {
   background: #142819;
 }
 
-.exec-led.lit {
+.exec-led[data-gp-lit="true"] {
   background: var(--cni-green);
   box-shadow: 0 0 6px rgba(52, 224, 88, 0.65);
 }
@@ -1779,7 +1785,8 @@ body {
 }
 
 .brt-half:active,
-.brt-half.pressed {
+.brt-rocker[data-gp-state="up"] [data-brt-side="up"],
+.brt-rocker[data-gp-state="down"] [data-brt-side="down"] {
   transform: translateY(1px);
   box-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.65),
