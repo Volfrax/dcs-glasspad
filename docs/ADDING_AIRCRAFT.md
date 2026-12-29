@@ -441,6 +441,51 @@ def get_module() -> MyAircraftModule:
 - `GlassPad.createLiveStream(path, canvasEl, { getChannel, onStatus, onFrameDrawn, onClose, reconnectMs })` — Returns `{ start, stop, selectChannel }` with binary PNG decoding (`createImageBitmap` + `Image` fallback) and frame backpressure.
 - `GlassPad.bindMomentaryButtons(elements, (btn, action) => ...)` — Wires pointer-capture `"press"` / `"release"` events so sliding off a key still releases it cleanly.
 
+### Panel Layout: Fixed Aspect Ratio & Uniform Scaling (Required)
+
+Because cockpit panels mirror physical hardware, every panel **must** keep a fixed aspect ratio and scale **all** internal elements together uniformly. Whether opened on a 4:3 iPad, a 16:10 Android tablet, a wide 16:9 monitor, or a smaller split-screen window, the panel should look identical — just proportionally bigger or smaller, with no scrolling, wrapping, or clipping.
+
+Follow the pattern used in [`aircraft/c130j/frontend/styles.css`](../aircraft/c130j/frontend/styles.css):
+
+1. **Compute one shared scale variable from the viewport:** Use `min(...)` against both `100dvh` and `100vw` (subtracting the slim top bar, outer padding, and `env(safe-area-inset-*)`) so the panel is always as large as possible without overflowing either axis.
+2. **Derive width and height from that single variable:** Lock the panel's aspect ratio explicitly instead of letting flex/grid stretch it to fill the screen.
+3. **Turn the panel into a CSS size container:** Set `container-type: size;` on the panel container.
+4. **Scale every internal detail proportionally:** Express font sizes, padding, gaps, border radii, button dimensions, and spacing using container-relative units (`cqw` / `cqh`), percentages (`%`), `calc(var(--panel-h) * ...)`, or SVG `viewBox` coordinates.
+
+```css
+.panel-stack {
+  /* Example for a panel with aspect ratio 2.30 : 1 */
+  --panel-h: min(
+    calc(100dvh - 56px - env(safe-area-inset-top, 0px)),
+    calc((100vw - 36px) / 2.30)
+  );
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.my-panel {
+  width: calc(var(--panel-h) * 2.30);
+  height: var(--panel-h);
+  flex-shrink: 0;
+  container-type: size;
+  border-radius: 1.7cqh;
+  padding: 2.6cqh 0.6cqw;
+  gap: 1.7cqh;
+}
+
+.my-panel .label {
+  font-size: 6.2cqh;
+}
+```
+
+**Avoid:**
+- Fixed `px` or `rem` font sizes, button dimensions, padding, gaps, or corner radii inside a panel (they make text overflow or buttons crowd together on smaller tablets, and look tiny on large ones).
+- Media-query reflows that rearrange controls or change proportions between tablet sizes. Only explicit user-controlled layout toggles (such as showing/hiding an optional subpanel or swapping left/right panel order) should change the container's target aspect ratio — and each state must still keep its own fixed aspect ratio.
+
 ### Minimal Frontend Template
 
 The root [jsconfig.json](../jsconfig.json) includes new aircraft frontends automatically. Describe the WebSocket fields your code reads with JSDoc. For types used across scripts, follow the [C-130J declaration example](../aircraft/c130j/frontend/telemetry.d.ts) and use aircraft-specific type names to avoid collisions. Keep these declarations in your aircraft folder. Only load executable JavaScript in the page.
@@ -549,3 +594,4 @@ Use the project's Python environment for the Python checks (never system default
    - If `game_patch` is defined, round-trips `apply_patch_direct()` + `remove_patch_direct()` byte-for-byte.
 6. Confirm `lua/lib/common.lua` + `aircraft/<id>/lua/<id>.lua` load cleanly in Lua (e.g. via `lupa`), call `init(common)`, and verify `matches(...)` returns `true` for the target aircraft and `false` for unrelated aircraft.
 7. Confirm `build.validate_inputs()` and `build.collect_hidden_imports(...)` include `<id>` and its Python submodules.
+8. Resize the browser across multiple viewport aspect ratios (e.g. 4:3 iPad, 16:10 tablet, 16:9 desktop) and verify the panel keeps its exact fixed aspect ratio and scales all text, icons, gaps, and controls uniformly with no scrolling, clipping, or reflow.

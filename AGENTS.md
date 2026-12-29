@@ -38,19 +38,22 @@ When you drop a valid `aircraft/<id>/` package into the repo, it is automaticall
    - Screen capture & MonitorSetup parsing: `backend.screen_capture` (`ViewportRect`, `CapturedStrip`, `Win32DcsCapturer`, `find_monitor_setup_file`, `parse_monitor_setup_viewports`).
    - Outbound DCS actions: call the injected `send_cmd(device_id, cmd_id, value, count=1)` callback (do not open UDP sockets in aircraft code).
    - Frontend: include `/static/shared/base.css` and `/static/shared/client.js`, and use `window.GlassPad.createSocket("/aircraft/<id>/ws", ...)`, `createLiveStream("/aircraft/<id>/ws/stream", ...)`, and `bindMomentaryButtons(...)`.
-5. **Respect DCS Lua 5.1 constraints.**
+5. **Maintain fixed aspect ratio & uniform panel scaling.**
+   - Every aircraft cockpit panel **must** keep a strict fixed aspect ratio and scale **all** internal elements uniformly together so it looks identical on every tablet and screen size — just proportionally bigger or smaller, with zero scrolling and no layout reflow.
+   - Follow the pattern in `aircraft/c130j/frontend/styles.css`: compute a single panel scale variable with `min(...)` against `100vw` and `100dvh` (accounting for `env(safe-area-inset-*)` and the slim top bar), apply `container-type: size` on the panel container, and size internal fonts, padding, gaps, radii, buttons, and icons with container-relative units (`cqw` / `cqh`, `%`, `calc(var(--panel-h) * ...)`, or SVG `viewBox`) instead of fixed `px` / `rem` values.
+6. **Respect DCS Lua 5.1 constraints.**
    - DCS embeds Lua 5.1 (no `goto`, no bitwise operators `& | ~ << >>`, use `%z` instead of literal `\000` in patterns).
    - Guard all DCS API lookups with `type(...) == ...` and wrap device/export calls in `pcall`.
    - Never throw uncaught errors from `matches()`, `poll()`, `reset()`, or `handleCommand()`.
    - Always include `module = "<id>"` and `aircraft = selfData.Name` in every outbound UDP JSON packet.
-6. **Prefer Integrity Check (IC) safe modes.**
+7. **Prefer Integrity Check (IC) safe modes.**
    - Every aircraft should support `"none"` (standard export script only).
    - Add `"display_export"` via `DisplayExportSpec` when you need exported MFDs/CDUs/displays. If providing a custom `render_lua(ctx)` callback, emit sandbox-safe Lua only (no `io`/`os`/`lfs`) and always guard off-screen VDD coordinates with `if screen and screen.width and screen.height and screen.width >= <req_w> and screen.height >= <req_h> then ... end`.
    - Only add `"game_patch"` via `GamePatchSpec` if IC-safe export truly cannot expose required state. Never write backup files inside DCS `Cockpit\Scripts\`, and always use module-scoped markers:
      - `-- >>> DCS-GLASSPAD MODULE:<id> PATCH START >>>`
      - `-- <<< DCS-GLASSPAD MODULE:<id> PATCH END <<<`
      - `-- [dcs-glasspad:<id>:no-eof-nl]`
-7. **Maintain documentation, packaging, and repo hygiene.**
+8. **Maintain documentation, packaging, and repo hygiene.**
    - Add clear human-readable comments and docstrings (`Args` / `Returns` / `Raises` in Python, JSDoc in JS, LuaLS `---` annotations in Lua).
    - Do **not** commit hardcoded smoke test scripts into the repo; put temporary verification scripts outside the repo (or in a scratch folder ignored by git).
    - Remember that `build.py` automatically bundles `aircraft/<id>/*.py`, `data/`, `frontend/`, and `lua/`. Put developer-only build/capture scripts inside `aircraft/<id>/tools/`.
@@ -81,3 +84,5 @@ Before finishing a new aircraft module or core change, run and confirm:
    - Load `lua/lib/common.lua` and `aircraft/<id>/lua/<id>.lua` offline (e.g. via `lupa`), call `init(common)`, and verify `matches(...)` returns `true` for the target aircraft and `false` for unrelated aircraft.
 6. **Packaging check:**
    - Verify `build.py`'s `validate_inputs()` and `collect_hidden_imports()` include your `<id>` and all its Python submodules.
+7. **Frontend scaling check:**
+   - Confirm the panel keeps its exact fixed aspect ratio and scales all internal elements uniformly across different viewport shapes (e.g. 4:3 iPad, 16:10 tablet, 16:9 desktop) with zero scrolling, clipping, reflow, or misaligned text/buttons.
