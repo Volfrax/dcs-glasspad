@@ -6,40 +6,57 @@
  */
 
 (() => {
-  const screenEl = document.getElementById("cni-screen");
+  /**
+   * @param {string} selector Required part of the panel template.
+   * @returns {HTMLElement} Matching HTML element.
+   * @throws {Error} When the template is missing a required part.
+   */
+  function requiredElement(selector) {
+    const el = document.querySelector(selector);
+    if (!(el instanceof HTMLElement)) throw new Error("Missing panel element " + selector);
+    return el;
+  }
+
+  const screenEl = requiredElement("#cni-screen");
+  if (!window.GlassPad.controls) throw new Error("Load controls.js before app.js");
   const {mount} = window.GlassPad.controls;
   const screen = mount(screenEl);
-  const liveCanvas = document.getElementById("live-feed-canvas");
+  const canvas = document.getElementById("live-feed-canvas");
+  const liveCanvas = canvas instanceof HTMLCanvasElement ? canvas : null;
   const lskRailEl = document.querySelector(".lsk-rail");
-  const lskLeftButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_L${n}"]`));
-  const lskRightButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_R${n}"]`));
+  const lskLeftButtons = [1, 2, 3, 4, 5, 6].map((n) => requiredElement(`[data-key="LSK_L${n}"]`));
+  const lskRightButtons = [1, 2, 3, 4, 5, 6].map((n) => requiredElement(`[data-key="LSK_R${n}"]`));
   const VECTOR_LSK_TOPS = ["19.2%", "32.0%", "45.0%", "58.0%", "71.1%", "84.8%"];
   // Measured vertical centers of LSK1..LSK6 value rows inside the exported DCS CNI-MU bitmap.
   const LIVE_LSK_FRACS = [0.190, 0.330, 0.471, 0.612, 0.752, 0.892];
   const stackEl = document.getElementById("cockpit-stack");
   const toggleApBtn = document.getElementById("toggle-ap-btn");
   const workspaceEl = document.getElementById("cni-workspace");
-  const placeholderEl = document.getElementById("screen-placeholder");
-  const connDot = document.getElementById("conn-dot");
-  const connLabel = document.getElementById("conn-label");
-  const resetPageBtn = document.getElementById("reset-page-btn");
+  const placeholderEl = requiredElement("#screen-placeholder");
+  const connDot = requiredElement("#conn-dot");
+  const connLabel = requiredElement("#conn-label");
+  const resetPageBtn = requiredElement("#reset-page-btn");
   const seatButtons = Array.from(document.querySelectorAll(".seat-btn"));
   const swapButtons = Array.from(document.querySelectorAll(".swap-btn"));
   const SWAP_STORAGE_KEY = "cni_panels_swapped";
   const AP_VISIBLE_STORAGE_KEY = "glasspad_ap_visible";
 
+  /** @type {Map<string, MountedControl>} */
   const lightsByName = new Map();
   for (const el of document.querySelectorAll('[id^="led-"]')) {
+    if (!(el instanceof HTMLElement)) continue;
     lightsByName.set(el.id.slice(4), mount(el));
   }
 
   let activeSeat = "pilot";
+  /** @type {C130State | null} */
   let latestState = null;
 
   // Live viewport stream state (managed by shared GlassPad.createLiveStream).
   let liveFeedEnabled = false;
   let liveFeedAvailable = false;
   let liveFeedHasFrame = false;
+  /** @type {string | null} */
   let lastElementsKey = null;
   let lastLskSyncKey = "";
 
@@ -70,6 +87,7 @@
       updateConnectionUi(true, false, "");
       sendMsg({ type: "select_seat", seat: activeSeat });
     },
+    /** @param {C130State} msg Selected seat telemetry. */
     onMessage: (msg) => {
       if (msg.type === "state") {
         renderScreen(msg);
@@ -214,7 +232,7 @@
 
   /**
    * Update hardware bezel annunciator LEDs and the EXEC key light bar.
-   * @param {object} lights Map of light names to 0..1 brightness values.
+   * @param {Record<string, number>} lights Map of light names to 0..1 brightness values.
    */
   function updateLights(lights = {}) {
     for (const [name, lamp] of lightsByName) lamp.setState({lit: lights[name] > 0.2});
@@ -263,7 +281,7 @@
 
   /**
    * Render all aligned CNI-MU text elements into the screen container.
-   * @param {object} state State payload received from the backend WebSocket.
+   * @param {C130State} state State payload received from the backend WebSocket.
    */
   function renderScreen(state) {
     latestState = state;
@@ -346,7 +364,8 @@
 
       // Non-deterministic toggles stay tappable with an out-of-flow "?".
       // Concretely proven toggles are locked and have no "?".
-      if (el.group_id) {
+      const groupId = el.group_id;
+      if (groupId) {
         const isUnproven = el.toggle_state === "unproven";
         span.classList.add(isUnproven ? "toggle-unproven" : "toggle-proven");
         if (isUnproven && el.show_q) {
@@ -357,7 +376,7 @@
         if (isUnproven && el.user_tapped) {
           span.classList.add("toggle-user-set");
         }
-        span.dataset.groupId = el.group_id;
+        span.dataset.groupId = groupId;
         span.dataset.optionIdx = String(el.option_idx ?? 0);
         span.dataset.guid = el.guid;
 
@@ -365,7 +384,7 @@
           span.addEventListener("pointerdown", (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            calibrateOption(el.group_id, Number(el.option_idx ?? 0), el.guid);
+            calibrateOption(groupId, Number(el.option_idx ?? 0), el.guid);
           });
         }
       }
@@ -389,20 +408,25 @@
    */
   function bindHardwareKeys() {
     for (const el of document.querySelectorAll('[data-key][data-gp-type="button"]')) {
+      if (!(el instanceof HTMLElement)) continue;
+      const key = el.dataset.key;
+      if (!key) continue;
       /** @param {boolean} pressed Current key contact. */
       function contact(pressed) {
         button.setState({state: pressed ? "down" : "up"});
-        sendMsg({type: "key", seat: activeSeat, key: el.dataset.key, action: pressed ? "press" : "release"});
+        sendMsg({type: "key", seat: activeSeat, key, action: pressed ? "press" : "release"});
       }
       const button = mount(el, {onPress: () => contact(true), onRelease: () => contact(false)});
       button.setState({state: "up"});
     }
 
     // Keep the initially pressed contact until lift, even if the finger slides.
+    /** @type {string | undefined} */
     let key;
-    const rocker = mount(document.querySelector(".brt-rocker"), {
+    const rocker = mount(requiredElement(".brt-rocker"), {
       onPress: (side, event) => {
-        key = event.target.closest("[data-key]")?.dataset.key;
+        if ((side !== "up" && side !== "down") || !(event.target instanceof Element)) return;
+        key = event.target.closest("[data-key]")?.getAttribute("data-key") ?? undefined;
         if (!key) return;
         rocker.setState({state: side});
         sendMsg({type: "key", seat: activeSeat, key, action: "press"});
@@ -410,7 +434,7 @@
       onRelease: () => {
         rocker.setState({state: "center"});
         if (key) sendMsg({type: "key", seat: activeSeat, key, action: "release"});
-        key = null;
+        key = undefined;
       },
     });
     rocker.setState({state: "center"});
@@ -419,7 +443,7 @@
   // Seat switcher tabs.
   for (const btn of seatButtons) {
     btn.addEventListener("click", () => {
-      const seat = btn.dataset.seat;
+      const seat = btn.getAttribute("data-seat");
       if (!seat || seat === activeSeat) return;
       activeSeat = seat;
       seatButtons.forEach((b) => b.classList.toggle("active", b === btn));

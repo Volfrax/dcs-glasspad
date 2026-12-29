@@ -28,9 +28,15 @@ Every root has exactly one case-sensitive `data-gp-type` below and one nonempty 
 
 Call `window.GlassPad.controls.mount(element, handlers = {})` exactly once per root after inserting its children. No automatic scanning or event delegation occurs. Keep the returned handle for the lifetime of the panel. It has `el` and `setState(patch)`. The existing socket, stream and momentary helpers remain available. Do not bind two input helpers to one element.
 
+The shared [control declarations](../frontend/shared/glasspad.d.ts) describe callback arguments and mounted handles. When changing the API, update the declarations, JSDoc and this contract together. Run the [frontend type check](DEVELOPMENT.md#frontend-type-checking) on hand-written and exported panel scripts.
+
 ```js
-const {mount} = window.GlassPad.controls;
-const test = mount(document.querySelector('[data-gp-id="test"]'), {
+const controls = window.GlassPad.controls;
+const root = document.querySelector('[data-gp-id="test"]');
+if (!controls || !(root instanceof HTMLElement)) {
+  throw new Error("Load controls.js and the TEST button before mounting");
+}
+const test = controls.mount(root, {
   onPress: () => test.setState({state: "down"}),
   onRelease: () => test.setState({state: "up"}),
 });

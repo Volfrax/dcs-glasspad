@@ -58,6 +58,10 @@ When you drop a valid `aircraft/<id>/` package into the repo, it is automaticall
 
 ## Mandatory Verification Checklist
 
+**For every frontend JavaScript or declaration change**, run the [frontend type check](docs/DEVELOPMENT.md#frontend-type-checking) from the repository root, including for edits to a single aircraft. Use `tsc --project jsconfig.json` or the documented equivalent. Require zero diagnostics and report the result. A browser smoke test or `node --check` alone misses type errors.
+
+Keep JSDoc, shared API types in `frontend/shared/glasspad.d.ts`, and aircraft payload types in `aircraft/<id>/frontend/` aligned with the implementation. Fix diagnostics at their source. Do not silence them with `any`, suppression comments, file exclusions, or weaker compiler settings.
+
 Before finishing a new aircraft module or core change, run and confirm:
 
 1. **Discovery & CLI validation:**

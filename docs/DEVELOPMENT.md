@@ -54,6 +54,48 @@ In short:
 3. Reuse `/static/shared/base.css` and `/static/shared/client.js` in `aircraft/<new_id>/frontend/index.html`, connecting to `/aircraft/<new_id>/ws` (and `/aircraft/<new_id>/ws/stream` if using live feed).
 4. Run `python run_server.py --list-aircraft` — the new aircraft is discovered automatically by the server, GUI, `dcs_manager`, and `build.py`.
 
+## Frontend type checking
+
+Run this check from the repository root before submitting changes to frontend JavaScript or declarations. The [project configuration](../jsconfig.json) checks the shared scripts and every aircraft frontend together. A change to a callback in one file can break a caller in another.
+
+With the TypeScript CLI installed, run
+
+```sh
+tsc --project jsconfig.json
+```
+
+If you have npm but no local compiler, `npx --yes --package typescript@6.0.3 tsc --project jsconfig.json` runs the version used to verify this project. It may download the compiler into npm's cache.
+
+On Windows with Node.js and a system-wide VS Code installation, the following PowerShell alternative uses VS Code's bundled checker offline. It reads the same configuration and writes no build output.
+
+```powershell
+$compiler = Get-ChildItem "$env:ProgramFiles\Microsoft VS Code" -Recurse -Filter typescript.js |
+    Where-Object FullName -Like '*\extensions\node_modules\typescript\lib\typescript.js' |
+    Select-Object -First 1
+if (!$compiler) { throw "VS Code's TypeScript compiler was not found." }
+@'
+const ts = require(process.argv[2]);
+const host = { ...ts.sys, getCanonicalFileName: path => path };
+const report = errors => console.error(ts.formatDiagnostics(errors, host));
+const config = ts.getParsedCommandLineOfConfigFile("jsconfig.json", {}, {
+  ...ts.sys, onUnRecoverableConfigFileDiagnostic: error => report([error])
+});
+if (!config) process.exit(1);
+const program = ts.createProgram(config.fileNames, config.options);
+const errors = [...config.errors, ...ts.getPreEmitDiagnostics(program)];
+if (errors.length) report(errors);
+process.exitCode = errors.length ? 1 : 0;
+'@ | node - $compiler.FullName
+```
+
+The check passes with **exit code 0 and zero diagnostics**. Open the repository root in VS Code to get the same project settings while editing. Also exercise the changed controls in a browser. Syntax checks and browser tests alone can miss inconsistent types.
+
+The tablet runs plain JavaScript without a compilation step. Declaration files describe the code to the editor and checker. Never load a `.d.ts` file with a script tag.
+
+- Use JSDoc for function parameters, return values and variables whose type is unclear. For example, use `/** @type {Text | undefined} */` above `let node;` when only some controls create a text node.
+- Keep shared callbacks and browser globals in [glasspad.d.ts](../frontend/shared/glasspad.d.ts). Keep aircraft message types beside the scripts that consume them, as in [telemetry.d.ts](../aircraft/c130j/frontend/telemetry.d.ts). Update them when the backend payload changes. Declarations do not validate incoming JSON at runtime.
+- Check DOM lookup results before accessing element-specific properties. Handle missing optional elements and report missing required elements clearly. Fix the underlying mismatch instead of disabling checking or using `any`.
+
 ## Running from Source
 
 Using the `dcs-web-export` conda environment:

@@ -443,6 +443,8 @@ def get_module() -> MyAircraftModule:
 
 ### Minimal Frontend Template
 
+The root [jsconfig.json](../jsconfig.json) includes new aircraft frontends automatically. Describe the WebSocket fields your code reads with JSDoc. For types used across scripts, follow the [C-130J declaration example](../aircraft/c130j/frontend/telemetry.d.ts) and use aircraft-specific type names to avoid collisions. Keep these declarations in your aircraft folder. Only load executable JavaScript in the page.
+
 `aircraft/<id>/frontend/index.html`:
 ```html
 <!DOCTYPE html>
@@ -475,6 +477,9 @@ def get_module() -> MyAircraftModule:
   const statusEl = document.getElementById("status");
   const displayEl = document.getElementById("display");
   const canvasEl = document.getElementById("live-canvas");
+  if (!statusEl || !displayEl || !(canvasEl instanceof HTMLCanvasElement)) {
+    throw new Error("Missing status, display or live canvas in the panel template");
+  }
   let activeChannel = "main";
 
   const socket = window.GlassPad.createSocket("/aircraft/<id>/ws", {
@@ -482,6 +487,7 @@ def get_module() -> MyAircraftModule:
       statusEl.textContent = "CONNECTED";
       socket.send({ type: "select_channel", channel: activeChannel });
     },
+    /** @param {{type: string, connected?: boolean, aircraft?: string, elements?: {text: string}[]}} msg Display update. */
     onMessage: (msg) => {
       if (msg.type !== "state") return;
       statusEl.textContent = msg.connected ? msg.aircraft || "LIVE" : "WAITING FOR DCS";
@@ -492,7 +498,9 @@ def get_module() -> MyAircraftModule:
     },
   });
 
-  window.GlassPad.bindMomentaryButtons(document.querySelectorAll(".hw-btn"), (btn, action) => {
+  const buttons = Array.from(document.querySelectorAll(".hw-btn"))
+    .filter(el => el instanceof HTMLButtonElement);
+  window.GlassPad.bindMomentaryButtons(buttons, (btn, action) => {
     socket.send({
       type: "cmd",
       dev: Number(btn.dataset.dev),
@@ -523,7 +531,9 @@ python build.py --aircraft <id>      # Bundles only <id>
 Place developer-only scripts (schema builders, default recorders, standalone batch tools) inside `aircraft/<id>/tools/` so they are not bundled into the executable.
 
 ### Verification Checklist
-Run using the project's Python environment (never system default Python or conda `base`):
+Run the [frontend type check](DEVELOPMENT.md#frontend-type-checking) from the repository root with `tsc --project jsconfig.json` or the documented equivalent. Resolve all diagnostics, then test the panel in a browser.
+
+Use the project's Python environment for the Python checks (never system default Python or conda `base`):
 
 1. `python run_server.py --list-aircraft` prints `<id>\t<Display Name>` and exits `0`.
 2. `python -m backend.app --aircraft unknown_id` exits non-zero and lists valid IDs including `<id>`.

@@ -4,7 +4,7 @@
  * viewport PNG streaming (with backpressure), and pointer-capture button wiring.
  */
 
-(() => {
+const glassPadClient = (() => {
   /**
    * Build a WebSocket URL targeting ``path`` on the current page origin.
    * @param {string} [path="/ws"] WebSocket route path.
@@ -17,17 +17,20 @@
 
   /**
    * Create an auto-reconnecting JSON WebSocket client.
+   * @template {object} Message
    * @param {string} path WebSocket endpoint path (e.g. ``"/aircraft/c130j/ws"``).
    * @param {object} [opts] Lifecycle callbacks.
    * @param {() => void} [opts.onOpen] Fired after the connection opens.
-   * @param {(msg: object) => void} [opts.onMessage] Fired for each decoded JSON object.
+   * @param {(msg: Message) => void} [opts.onMessage] Fired for each decoded JSON object.
    * @param {() => void} [opts.onClose] Fired whenever the socket closes.
    * @param {number} [opts.reconnectMs=1500] Delay before reconnecting after drop.
    * @returns {{ connect: () => void, send: (payload: object) => void, close: () => void, isOpen: () => boolean }}
    */
   function createSocket(path, opts = {}) {
     const reconnectMs = opts.reconnectMs ?? 1500;
+    /** @type {WebSocket | null} */
     let ws = null;
+    /** @type {number | null} */
     let timer = null;
     let closedByCaller = false;
 
@@ -69,6 +72,7 @@
       });
     }
 
+    /** @param {object} payload JSON command sent when connected. */
     function send(payload) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(payload));
@@ -101,7 +105,7 @@
    * @param {string} path WebSocket stream path (e.g. ``"/aircraft/c130j/ws/stream"``).
    * @param {HTMLCanvasElement|null} canvasEl Target 2D canvas element.
    * @param {object} [opts] Stream callbacks and options.
-   * @param {() => string} opts.getChannel Returns the active channel/seat name.
+   * @param {() => string} [opts.getChannel] Returns the active channel/seat name.
    * @param {(available: boolean, msg: object) => void} [opts.onStatus] Fired on server status updates.
    * @param {(info: { sizeChanged: boolean, isFirstFrame: boolean }) => void} [opts.onFrameDrawn] Fired after drawing a frame.
    * @param {() => void} [opts.onClose] Fired when the stream closes.
@@ -111,12 +115,16 @@
     const ctx = canvasEl ? canvasEl.getContext("2d") : null;
     const reconnectMs = opts.reconnectMs ?? 1500;
     let enabled = false;
+    /** @type {WebSocket | null} */
     let ws = null;
+    /** @type {number | null} */
     let reconnectTimer = null;
     let decoding = false;
+    /** @type {Blob | null} */
     let pendingBlob = null;
     let hasFrame = false;
 
+    /** @param {Blob} blob Next image received from the viewport stream. */
     async function decodeAndDraw(blob) {
       if (!canvasEl || !ctx) return;
       if (decoding) {
@@ -258,6 +266,7 @@
       }
     }
 
+    /** @param {string} channel Viewport requested from the server. */
     function selectChannel(channel) {
       hasFrame = false;
       pendingBlob = null;
@@ -279,6 +288,7 @@
     for (const btn of elements) {
       let isDown = false;
 
+      /** @param {PointerEvent} ev Pointer that ended the contact. */
       const release = (ev) => {
         if (!isDown) return;
         isDown = false;
@@ -306,10 +316,11 @@
     }
   }
 
-  window.GlassPad = {
+  return {
     getWsUrl,
     createSocket,
     createLiveStream,
     bindMomentaryButtons,
   };
 })();
+window.GlassPad = glassPadClient;

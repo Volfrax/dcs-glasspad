@@ -1,5 +1,5 @@
 /* GlassPad panel runtime. See docs/UI_PRIMITIVES.md for the markup and event contract. */
-(() => {
+const glassPadControls = (() => {
   "use strict";
 
   const contacts = new Set(["button", "rocker", "hat_4", "switch_2", "switch_3", "selector"]);
@@ -14,16 +14,8 @@
   /**
    * Mount once after the skin and any explicit hit targets are in the DOM.
    * @param {HTMLElement} el Control root.
-   * @param {object} [handlers] Aircraft input callbacks.
-   * @param {Function} [handlers.onPress] Initial position and pointer event.
-   * @param {Function} [handlers.onSelect] Position, event and optional switch swipe flag.
-   * @param {Function} [handlers.onRelease] Last position, event and cancellation flag.
-   * @param {Function} [handlers.onDelta] Wheel movement, as described on Wheel.
-   * @param {(direction:number)=>boolean} [handlers.isAtSoftLimit] Block motion in this direction.
-   * @param {(value:number)=>void} [handlers.onLocalValue] Immediate bounded position.
-   * @param {()=>void} [handlers.onInteractStart] Touch or mouse notch.
-   * @param {()=>void} [handlers.onInteractStop] End of wheel movement.
-   * @returns {Wheel|{el:HTMLElement, setState:Function}} Mounted control.
+   * @param {ControlHandlers} [handlers] Aircraft input callbacks.
+   * @returns A wheel or a visual control with synchronous state updates.
    */
   function mount(el, handlers = {}) {
     const d = el.dataset;
@@ -41,7 +33,10 @@
     if (type === "selector" && (!Number.isInteger(count) || count < 2 || (circular && !(sweep > 0 && sweep <= 360)))) {
       throw new RangeError("Invalid selector geometry");
     }
-    let node, lastBrightness;
+    /** @type {Text | undefined} */
+    let node;
+    /** @type {number | undefined} */
+    let lastBrightness;
     if (type === "fixed_display") {
       if (!Number.isInteger(length) || length < 1) throw new RangeError("Invalid display length");
       node = document.createTextNode(el.textContent);
@@ -60,18 +55,18 @@
         const flag = String(brightness > 0);
         if (d.gpLit !== flag) d.gpLit = flag;
         if (brightness !== lastBrightness) {
-          el.style.setProperty("--gp-lit", brightness);
+          el.style.setProperty("--gp-lit", String(brightness));
           lastBrightness = brightness;
         }
       }
       if (value !== undefined) {
-        el.style.setProperty("--gp-value", unit(value));
+        el.style.setProperty("--gp-value", String(unit(value)));
         if (type === "gauge_radial") el.style.setProperty("--gp-angle", start + sweep * unit(value) + "deg");
       }
       if (index !== undefined && String(index) !== d.gpSelected) {
         if (!Number.isInteger(index) || index < -1 || index >= count) throw new RangeError("Invalid detent");
-        d.gpSelected = index;
-        for (const stop of stops) stop.dataset.gpActive = String(index >= 0 && Number(stop.dataset.gpIndex) === index);
+        d.gpSelected = String(index);
+        for (const stop of stops) stop.setAttribute("data-gp-active", String(index >= 0 && Number(stop.getAttribute("data-gp-index")) === index));
         if (index < 0) return;
         el.style.setProperty("--gp-pos", (index + 0.5) * 100 / count + "%");
         el.style.setProperty("--gp-angle", start + sweep * index / (sweep === 360 ? count : count - 1) + "deg");
@@ -91,7 +86,7 @@
   /**
    * Bind one pointer per control. Independent controls can operate concurrently.
    * @param {HTMLElement} el Hit surface.
-   * @param {object} h Input callbacks.
+   * @param {ControlHandlers} h Input callbacks.
    * @param {number} count Detent count.
    * @param {boolean} circular Use polar hit testing.
    * @param {number} start First detent in degrees.
@@ -101,9 +96,15 @@
     const d = el.dataset;
     const type = d.gpType;
     const horizontal = d.gpAxis === "horizontal";
-    const isSwitch = type.startsWith("switch_");
+    const isSwitch = type?.startsWith("switch_");
     const selector = type === "selector";
-    let owner = null, x, y, last, moved, rect;
+    /** @type {number | null} */
+    let owner = null;
+    let x = 0, y = 0, moved = false;
+    /** @type {ContactPosition} */
+    let last;
+    /** @type {DOMRect} */
+    let rect;
 
     /**
      * @param {PointerEvent} ev Pointer in viewport coordinates.
@@ -115,7 +116,7 @@
 
     /**
      * @param {PointerEvent} ev Current sample.
-     * @returns {string|number} Direction or detent index.
+     * @returns {ContactPosition} Direction or detent index.
      */
     function hit(ev) {
       const u = (ev.clientX - rect.left) / rect.width;
@@ -123,7 +124,7 @@
       const axis = horizontal ? u : v;
       if (selector) {
         const stop = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-gp-index]");
-        if (stop && el.contains(stop)) return Number(stop.dataset.gpIndex);
+        if (stop && el.contains(stop)) return Number(stop.getAttribute("data-gp-index"));
         if (!circular) return Math.min(count - 1, Math.floor(unit(axis) * count));
         const angle = (Math.atan2(u - .5, .5 - v) * 180 / Math.PI - start % 360 + 720) % 360;
         if (sweep === 360) return Math.round(angle * count / 360) % count;
@@ -191,12 +192,14 @@
       if (selector || type === "hat_4" || type === "rocker") sample(ev);
     });
     el.addEventListener("pointerup", ev => end(ev, d.gpCancelOutside === "true" && outside(ev)));
-    for (const name of ["pointercancel", "lostpointercapture"]) el.addEventListener(name, ev => end(ev, true));
+    el.addEventListener("pointercancel", ev => end(ev, true));
+    el.addEventListener("lostpointercapture", ev => end(ev, true));
     // Native keyboard and accessibility clicks have no corresponding pointer gesture.
     el.addEventListener("click", ev => {
       if (ev.detail || owner !== null) return;
+      if (!(ev.target instanceof Element)) return;
       const stop = ev.target.closest("[data-gp-index]");
-      if (selector && stop) h.onSelect?.(Number(stop.dataset.gpIndex), ev);
+      if (selector && stop) h.onSelect?.(Number(stop.getAttribute("data-gp-index")), ev);
       if (isSwitch) h.onSelect?.(null, ev, false);
     });
   }
@@ -211,12 +214,7 @@
   class Wheel {
     /**
      * @param {HTMLElement} el Wheel surface with declarative calibration.
-     * @param {object} opts Input callbacks.
-     * @param {(payload: {count?:number, delta?:number, value?:number})=>void} [opts.onDelta] Batched movement.
-     * @param {(dir:number)=>boolean} [opts.isAtSoftLimit] Block a signed direction.
-     * @param {(value:number)=>void} [opts.onLocalValue] Immediate bounded position.
-     * @param {()=>void} [opts.onInteractStart] Touch or mouse notch.
-     * @param {()=>void} [opts.onInteractStop] End of manual and inertial movement.
+     * @param {ControlHandlers} opts Input callbacks.
      */
     constructor(el, opts) {
       this.el = el;
@@ -603,10 +601,11 @@
       if (this.mode === "bounded") {
         const fraction = (this.boundedValue - this.minVal) / (this.maxVal - this.minVal);
         this.el.style.setProperty("--gp-pos", (fraction * 100).toFixed(2) + "%");
-        this.el.style.setProperty("--gp-value", this.boundedValue);
+        this.el.style.setProperty("--gp-value", String(this.boundedValue));
       }
     }
   }
 
-  window.GlassPad.controls = {mount};
+  return {mount};
 })();
+window.GlassPad.controls = glassPadControls;
