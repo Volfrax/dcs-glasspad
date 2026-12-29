@@ -1,8 +1,11 @@
-"""English and Simplified Chinese UI string table for the DCS GlassPad launcher."""
+"""English and Simplified Chinese UI string table for the DCS GlassPad launcher.
+
+Contains only aircraft-agnostic copy. Individual aircraft modules can supply
+overrides via ``AircraftMetadata.mode_info``.
+"""
 
 from __future__ import annotations
 
-# Complete English / Simplified Chinese UI string table.
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "app_title": "DCS GlassPad",
@@ -22,10 +25,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "mode_tag_patched": "Patched",
         "mode_tag_display_export": "Display Export",
         "mode_tag_vanilla": "Vanilla",
-        "sec_setup": "DCS Setup & Module",
+        "sec_setup": "DCS Setup & Aircraft",
         "lbl_saved_games": "Saved Games:",
         "lbl_dcs_dir": "DCS Install:",
-        "lbl_module": "Module:",
+        "lbl_module": "Aircraft:",
         "btn_browse": "Browse…",
         "lbl_detected": "Detected:",
         "state_not_installed": "Not Installed",
@@ -39,15 +42,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "opt_patch": "Game Patch (Exact Highlights)",
         "info_none": (
             "Uses only the standard DCS export script — completely Integrity Check safe and leaves game files untouched.\n"
-            "Some text highlights cannot be read reliably and will show a '?' marker; tap the text in your browser to fix it."
+            "Some display states may require manual adjustment in your browser."
         ),
         "info_display": (
-            "Reads text highlights from small viewport exports added to your screen, IC safe.\n"
-            "A small display will show in the lower-right corner while flying the C-130J, unless using virtual display."
+            "Reads display states from small viewport exports added to your MonitorSetup file (Integrity Check safe).\n"
+            "A small display strip will appear in the lower-right corner unless using Virtual Display."
         ),
         "info_patch": (
-            "Modifies one C-130J cockpit file so exact output state is achieved without adding anything to your screen.\n"
-            "DCS updates will reset the patch (just click Apply again). May not pass Integrity Check in multiplayer."
+            "Applies a reversible patch to one aircraft cockpit file for exact output without adding anything to your screen.\n"
+            "DCS updates will reset the patch (click Apply again). May not pass Integrity Check in multiplayer."
         ),
         "btn_apply": "Apply Mode",
         "btn_refresh": "Refresh Status",
@@ -56,10 +59,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "dlg_ok_title": "Done",
         "err_no_sg": "Please select a valid DCS Saved Games folder first (e.g. Saved Games\\DCS).",
         "err_no_dcs": (
-            "Please select a valid DCS World installation folder with the C-130J module installed."
+            "Please select a valid DCS World installation folder containing the selected aircraft module."
         ),
         "confirm_uninstall": (
-            "Remove all DCS GlassPad scripts, display outputs, and the game patch (if applied)?\n\n"
+            "Remove all DCS GlassPad scripts, display outputs, and game patches (if applied)?\n\n"
             "Your other DCS plugins (SRS, Tacview, etc.) will not be touched."
         ),
         "msg_applied": "Applied mode: {mode}. Restart your DCS mission for changes to take effect.",
@@ -112,10 +115,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "mode_tag_patched": "补丁模式",
         "mode_tag_display_export": "显示器导出",
         "mode_tag_vanilla": "原版模式",
-        "sec_setup": "DCS 配置与模组",
+        "sec_setup": "DCS 配置与机型",
         "lbl_saved_games": "存档目录：",
         "lbl_dcs_dir": "游戏目录：",
-        "lbl_module": "模组：",
+        "lbl_module": "机型：",
         "btn_browse": "浏览…",
         "lbl_detected": "当前检测：",
         "state_not_installed": "未安装",
@@ -129,14 +132,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "opt_patch": "游戏补丁（精确高亮）",
         "info_none": (
             "仅使用标准导出脚本，保持绿盾且不修改任何游戏文件。\n"
-            "部分文字的高亮状态无法可靠读取，会显示“?”标记，需在浏览器中点击文字手动校正。"
+            "部分显示状态可能需要在浏览器中手动校正。"
         ),
         "info_display": (
-            "通过主屏幕右下角的小窗口读取高亮状态，保持绿盾且不影响其他机型。\n"
-            "若不使用虚拟显示器，驾驶 C-130J 时，主屏幕右下角会出现一小块 CDU 画面。"
+            "通过添加到 MonitorSetup 的小窗口读取显示状态，保持绿盾。\n"
+            "若不使用虚拟显示器，主屏幕右下角会出现一小块导出画面。"
         ),
         "info_patch": (
-            "修改一个 C-130J 座舱文件，无需在屏幕上显示小窗口即可 100% 精确同步所有高亮与字号。\n"
+            "对当前机型的一个座舱文件应用可还原补丁，无需在屏幕上显示小窗口即可精确同步状态。\n"
             "游戏更新或修复后会失效（重新点击应用即可），且严格联机服务器可能触发红盾。"
         ),
         "btn_apply": "应用模式",
@@ -146,7 +149,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "dlg_ok_title": "完成",
         "err_no_sg": "请先选择有效的 DCS 存档目录（例如 Saved Games\\DCS）。",
         "err_no_dcs": (
-            "请选择已安装 C-130J 模组的有效 DCS World 游戏目录。"
+            "请选择已安装所选机型的有效 DCS World 游戏目录。"
         ),
         "confirm_uninstall": (
             "确定要卸载所有 DCS GlassPad 脚本、显示输出和游戏补丁吗？\n\n"

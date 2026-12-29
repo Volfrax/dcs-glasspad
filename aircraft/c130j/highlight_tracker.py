@@ -35,9 +35,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from backend.config import VANILLA_DEFAULTS_PATH
-from backend.protocol import format_display_text, parse_patched_guid
-from backend.schema import AlignedItem, CompiledPage, PageMatchResult
+from backend.config import resolve_aircraft_data_file
+from backend.protocol import format_display_text
+from aircraft.c130j.protocol import parse_patched_guid
+from aircraft.c130j.schema import AlignedItem, CompiledPage, PageMatchResult
 
 logger = logging.getLogger(__name__)
 
@@ -604,13 +605,13 @@ class HighlightTracker:
 
         Args:
             vanilla_defaults_path: Optional override path for ``vanilla_defaults.json``;
-                defaults to ``backend.config.VANILLA_DEFAULTS_PATH``.
+                defaults to ``aircraft/c130j/data/vanilla_defaults.json``.
         """
         self._seats: dict[str, SeatHighlightState] = {}
         defaults_path = (
             vanilla_defaults_path
             if vanilla_defaults_path is not None
-            else VANILLA_DEFAULTS_PATH
+            else resolve_aircraft_data_file("c130j", "vanilla_defaults.json")
         )
         self._recorded_defaults: dict[tuple[str, str], int] = load_vanilla_defaults(defaults_path)
 

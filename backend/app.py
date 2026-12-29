@@ -1,4 +1,9 @@
-"""FastAPI server serving the web CNI-MU UI and bridging WebSockets to DCS."""
+"""Aircraft-agnostic FastAPI server hosting registered DCS GlassPad modules.
+
+Loads all aircraft packages discovered under ``aircraft/``, serves each module's
+frontend under ``/aircraft/<id>/``, and serves the active default aircraft on
+``/`` (selectable via ``--aircraft``, ``config.ini``, or live from the GUI).
+"""
 
 from __future__ import annotations
 
@@ -16,19 +21,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import (
-    DEFAULT_MODULE_ID,
-    FRONTEND_DIR,
-    SCHEMA_PATH,
-    SUPPORTED_MODULES,
-    VALID_SEATS,
-    ModuleSpec,
-    RuntimeSettings,
-    load_runtime_settings,
-)
+from backend.config import FRONTEND_DIR, RuntimeSettings, load_runtime_settings
 from backend.dcs_bridge import DcsUdpBridge
-from backend.highlight_tracker import HighlightTracker
-from backend.schema import PageSchemaStore
+from backend.registry import discover_aircraft, list_aircraft, resolve_aircraft_id
 from backend.viewport_stream import ViewportStreamer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -36,77 +31,94 @@ logger = logging.getLogger(__name__)
 
 
 class ClientRegistry:
-    """Tracks connected WebSocket clients and the seat each client is viewing."""
+    """Tracks connected WebSocket clients together with their ``(aircraft_id, channel)``."""
 
     def __init__(self) -> None:
         """Initialize an empty client map."""
-        self._clients: dict[WebSocket, str] = {}
+        self._clients: dict[WebSocket, tuple[str, str]] = {}
 
-    def add(self, ws: WebSocket, seat: str = "pilot") -> None:
+    def add(self, ws: WebSocket, aircraft_id: str, channel: str) -> None:
         """Register a connected WebSocket client."""
-        self._clients[ws] = seat
+        self._clients[ws] = (aircraft_id, channel)
 
-    def set_seat(self, ws: WebSocket, seat: str) -> None:
-        """Switch which seat a connected client is subscribed to."""
-        if ws in self._clients and seat in VALID_SEATS:
-            self._clients[ws] = seat
+    def set_channel(self, ws: WebSocket, aircraft_id: str, channel: str) -> None:
+        """Update the channel subscribed to by a connected client."""
+        if ws in self._clients:
+            self._clients[ws] = (aircraft_id, channel)
 
     def remove(self, ws: WebSocket) -> None:
         """Unregister a disconnected WebSocket client."""
         self._clients.pop(ws, None)
 
-    async def broadcast_seat(self, seat: str, state: dict[str, Any]) -> None:
-        """Push a state update to all clients currently viewing ``seat``."""
-        targets = [ws for ws, s in self._clients.items() if s == seat]
+    async def broadcast_channel(
+        self,
+        aircraft_id: str,
+        channel: str,
+        state: dict[str, Any],
+    ) -> None:
+        """Push a state update to all clients watching ``(aircraft_id, channel)``."""
+        target_key = (aircraft_id, channel)
+        targets = [ws for ws, key in list(self._clients.items()) if key == target_key]
         for ws in targets:
             try:
                 await ws.send_json(state)
             except Exception:
                 self.remove(ws)
 
-    async def broadcast_all(self, state_provider: Callable[[str], dict[str, Any]]) -> None:
-        """Push each client's current seat state (e.g. when live-feed mode toggles)."""
-        cache: dict[str, dict[str, Any]] = {}
-        for ws, seat in list(self._clients.items()):
-            if seat not in cache:
-                cache[seat] = state_provider(seat)
+    async def broadcast_all(
+        self,
+        state_provider: Callable[[str, str], dict[str, Any]],
+    ) -> None:
+        """Push refreshed state snapshots to every connected client."""
+        cache: dict[tuple[str, str], dict[str, Any]] = {}
+        for ws, key in list(self._clients.items()):
+            if key not in cache:
+                cache[key] = state_provider(key[0], key[1])
             try:
-                await ws.send_json(cache[seat])
+                await ws.send_json(cache[key])
             except Exception:
                 self.remove(ws)
 
 
-def _resolve_module_spec(module_id: str) -> ModuleSpec:
-    """Resolve a module ID to its ``ModuleSpec``, falling back to ``DEFAULT_MODULE_ID``.
+def create_app(
+    settings: RuntimeSettings | None = None,
+    *,
+    active_aircraft: str | None = None,
+) -> FastAPI:
+    """Construct and configure the multi-aircraft FastAPI application instance.
 
     Args:
-        module_id: Requested module identifier (e.g. ``"c130j"``).
+        settings: Optional runtime network settings; falls back to ``config.ini``.
+        active_aircraft: Optional aircraft ID served on ``/`` (overrides ``config.ini``).
 
     Returns:
-        Matching ``ModuleSpec`` from ``SUPPORTED_MODULES``.
-    """
-    return SUPPORTED_MODULES.get(module_id, SUPPORTED_MODULES[DEFAULT_MODULE_ID])
+        Configured FastAPI application ready for Uvicorn or ``TestClient``.
 
-
-def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
-    """Construct and configure the FastAPI application instance.
-
-    Args:
-        settings: Optional runtime network settings; falls back to ``config.ini`` or built-ins.
-
-    Returns:
-        Configured FastAPI app ready for Uvicorn or ``TestClient``.
+    Raises:
+        ValueError: If the requested aircraft ID is not registered.
+        RuntimeError: If no aircraft modules exist under ``aircraft/``.
     """
     active_settings = settings if settings is not None else load_runtime_settings()
-    schema = PageSchemaStore(SCHEMA_PATH)
-    tracker = HighlightTracker()
-    bridge = DcsUdpBridge(schema, tracker, settings=active_settings)
-    streamer = ViewportStreamer(active_settings)
+    modules = discover_aircraft()
+    initial_aircraft_id = resolve_aircraft_id(active_aircraft or active_settings.default_aircraft)
+
+    bridge = DcsUdpBridge(modules=modules, settings=active_settings)
+    streamer = ViewportStreamer(active_settings, modules=modules)
     registry = ClientRegistry()
 
     def _augment_state(state: dict[str, Any]) -> dict[str, Any]:
-        """Attach backend-controlled ``live_feed`` flag to outgoing WebSocket state."""
+        """Attach server-controlled ``live_feed`` flag to outgoing WebSocket state."""
         return {**state, "live_feed": bool(app.state.live_feed)}
+
+    def _state_for(aircraft_id: str, channel: str) -> dict[str, Any]:
+        backend = bridge.get_backend(aircraft_id)
+        return _augment_state(
+            backend.get_channel_state(
+                channel,
+                connected=bridge.connected,
+                dcs_aircraft=bridge.dcs_aircraft_name,
+            )
+        )
 
     def _set_live_feed(enabled: bool) -> None:
         """Toggle live viewport feed state and notify connected WebSocket clients."""
@@ -121,7 +133,7 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
             return
 
         def _schedule() -> None:
-            loop.create_task(registry.broadcast_all(lambda seat: _augment_state(bridge.get_seat_state(seat))))
+            loop.create_task(registry.broadcast_all(_state_for))
 
         try:
             running = asyncio.get_running_loop()
@@ -135,6 +147,12 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
             except RuntimeError:
                 pass
 
+    def _set_active_aircraft(aircraft_id: str) -> str:
+        """Switch the default aircraft served on ``/`` (thread-safe)."""
+        resolved = resolve_aircraft_id(aircraft_id)
+        app.state.active_aircraft = resolved
+        return resolved
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         loop = asyncio.get_running_loop()
@@ -142,208 +160,181 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
         await bridge.start()
         streamer.start()
 
-        def _on_seat_update(seat: str, state: dict[str, Any]) -> None:
-            loop.create_task(registry.broadcast_seat(seat, _augment_state(state)))
+        callbacks: dict[str, Callable[[str, dict[str, Any]], None]] = {}
+        for aid in modules:
+            def _make_cb(target_aid: str) -> Callable[[str, dict[str, Any]], None]:
+                def _on_update(channel: str, state: dict[str, Any]) -> None:
+                    loop.create_task(
+                        registry.broadcast_channel(target_aid, channel, _augment_state(state))
+                    )
+                return _on_update
 
-        bridge.subscribe(_on_seat_update)
+            cb = _make_cb(aid)
+            callbacks[aid] = cb
+            bridge.subscribe(aid, cb)
+
         try:
             yield
         finally:
-            bridge.unsubscribe(_on_seat_update)
+            for aid, cb in callbacks.items():
+                bridge.unsubscribe(aid, cb)
             await streamer.stop()
             await bridge.stop()
             app.state.loop = None
 
     app = FastAPI(title="DCS GlassPad", lifespan=lifespan)
-    # Expose components on app.state for inspection, GUI live control, and offline testing.
-    app.state.schema = schema
-    app.state.tracker = tracker
+    app.state.modules = modules
     app.state.bridge = bridge
     app.state.streamer = streamer
     app.state.registry = registry
     app.state.loop = None
     app.state.live_feed = bool(active_settings.display_export_live_feed)
     app.state.set_live_feed = _set_live_feed
-    app.state.active_module = (
-        active_settings.default_module
-        if active_settings.default_module in SUPPORTED_MODULES
-        else DEFAULT_MODULE_ID
-    )
+    app.state.active_aircraft = initial_aircraft_id
+    app.state.set_active_aircraft = _set_active_aircraft
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
-        """Return server status, active module, DCS link state, and loaded schema summary."""
-        return {
+        """Return server status, active aircraft, DCS link state, and backend diagnostics."""
+        aid = app.state.active_aircraft
+        info: dict[str, Any] = {
             "status": "ok",
-            "module": _resolve_module_spec(app.state.active_module).module_id,
+            "aircraft_id": aid,
+            "available_aircraft": sorted(modules),
             "connected": bridge.connected,
-            "aircraft": bridge.aircraft,
-            "export_mode": bridge.export_mode,
-            "display_probe": bridge.display_probe_status,
+            "dcs_aircraft": bridge.dcs_aircraft_name,
             "live_feed": bool(app.state.live_feed),
             "live_feed_status": streamer.status,
-            "schema_pages": len(schema.pages),
+        }
+        info.update(bridge.get_backend(aid).get_health_info())
+        return info
+
+    @app.get("/api/aircraft")
+    async def aircraft_list() -> dict[str, Any]:
+        """Return the active default aircraft and metadata for all registered modules."""
+        return {
+            "active_aircraft": app.state.active_aircraft,
+            "available_aircraft": [
+                {
+                    "aircraft_id": m.metadata.aircraft_id,
+                    "display_name": m.metadata.display_name,
+                    "channels": list(m.metadata.channels),
+                    "default_channel": m.metadata.default_channel,
+                    "supported_modes": list(m.metadata.supported_modes),
+                    "url": f"/aircraft/{m.metadata.aircraft_id}/",
+                }
+                for m in modules.values()
+            ],
         }
 
-    @app.get("/api/viewport/{seat}.png")
-    async def viewport_snapshot(seat: str) -> Response:
-        """Return a single brightness-lifted PNG snapshot of an exported CNI viewport."""
-        if seat not in VALID_SEATS:
-            return JSONResponse({"error": "unknown seat"}, status_code=404)
+    async def _viewport_snapshot_impl(aircraft_id: str, channel: str) -> Response:
+        mod = modules.get(aircraft_id)
+        if mod is None:
+            return JSONResponse({"error": "unknown aircraft"}, status_code=404)
+        if channel not in mod.metadata.channels:
+            return JSONResponse({"error": "unknown channel"}, status_code=404)
         if not app.state.live_feed:
             return JSONResponse({"error": "live feed disabled"}, status_code=404)
-        png = await asyncio.to_thread(streamer.capture_snapshot_png, seat)
+        png = await asyncio.to_thread(streamer.capture_snapshot_png, aircraft_id, channel)
         if png is None:
             return JSONResponse({"error": "viewport unavailable"}, status_code=503)
         return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/module")
-    async def module_info() -> dict[str, Any]:
-        """Return the active module selected on the backend and all supported modules."""
-        spec = _resolve_module_spec(app.state.active_module)
-        return {
-            "module_id": spec.module_id,
-            "display_name": spec.display_name,
-            "available_modules": [
-                {"module_id": m.module_id, "display_name": m.display_name}
-                for m in SUPPORTED_MODULES.values()
-            ],
-        }
+    @app.get("/api/aircraft/{aircraft_id}/viewport/{channel}.png")
+    async def aircraft_viewport_snapshot(aircraft_id: str, channel: str) -> Response:
+        """Return a brightness-lifted PNG snapshot for a specific aircraft channel."""
+        return await _viewport_snapshot_impl(aircraft_id.strip().lower(), channel)
 
-    @app.websocket("/ws")
-    async def websocket_endpoint(ws: WebSocket) -> None:
-        """Handle real-time CNI-MU screen updates, keypresses, and calibrations."""
+    @app.get("/api/viewport/{channel}.png")
+    async def active_viewport_snapshot(channel: str) -> Response:
+        """Return a brightness-lifted PNG snapshot for the active default aircraft."""
+        return await _viewport_snapshot_impl(app.state.active_aircraft, channel)
+
+    async def _handle_control_ws(ws: WebSocket, aircraft_id: str) -> None:
+        mod = modules.get(aircraft_id)
+        if mod is None:
+            await ws.close(code=4404, reason="Unknown aircraft")
+            return
         await ws.accept()
-        active_seat = "pilot"
-        registry.add(ws, active_seat)
-        await ws.send_json(_augment_state(bridge.get_seat_state(active_seat)))
+        backend = bridge.get_backend(aircraft_id)
+        channel = mod.metadata.default_channel
+        registry.add(ws, aircraft_id, channel)
+        await ws.send_json(_state_for(aircraft_id, channel))
 
         try:
             while True:
                 msg = await ws.receive_json()
                 if not isinstance(msg, dict):
                     continue
-                msg_type = msg.get("type")
-
-                if msg_type == "select_seat":
-                    seat = msg.get("seat")
-                    if seat in VALID_SEATS:
-                        active_seat = seat
-                        registry.set_seat(ws, seat)
-                        await ws.send_json(_augment_state(bridge.get_seat_state(seat)))
-
-                elif msg_type == "key":
-                    seat = msg.get("seat", active_seat)
-                    key = str(msg.get("key", ""))
-                    action = str(msg.get("action", "tap"))
-                    if action in ("press", "release"):
-                        bridge.send_key(seat, key, action)
-                    elif action == "tap":
-                        bridge.send_key(seat, key, "press")
-                        await asyncio.sleep(0.06)
-                        bridge.send_key(seat, key, "release")
-
-                elif msg_type == "ap_button":
-                    seat = msg.get("seat", active_seat)
-                    control = str(msg.get("control", ""))
-                    action = str(msg.get("action", "tap"))
-                    if action in ("press", "release"):
-                        bridge.send_ap_button(seat, control, action)
-                    elif action == "tap":
-                        bridge.send_ap_button(seat, control, "press")
-                        if control != "afcs_pitch_ctr":
-                            await asyncio.sleep(0.06)
-                            bridge.send_ap_button(seat, control, "release")
-
-                elif msg_type == "ap_switch":
-                    seat = msg.get("seat", active_seat)
-                    control = str(msg.get("control", ""))
-                    bridge.send_ap_switch(seat, control, msg.get("value"))
-
-                elif msg_type == "ap_wheel":
-                    seat = msg.get("seat", active_seat)
-                    wheel = str(msg.get("wheel", ""))
-                    raw_delta = msg.get("delta", 0.0)
-                    raw_count = msg.get("count", 0)
-                    try:
-                        delta = float(raw_delta or 0.0)
-                    except (TypeError, ValueError):
-                        delta = 0.0
-                    try:
-                        count = int(raw_count or 0)
-                    except (TypeError, ValueError):
-                        count = 0
-                    bridge.send_ap_wheel(seat, wheel, delta=delta, count=count)
-
-                elif msg_type == "calibrate_toggle":
-                    seat = msg.get("seat", active_seat)
-                    page_id = msg.get("page_id")
-                    group_id = msg.get("group_id")
-                    active_option_idx = msg.get("active_option_idx")
-                    active_guid = msg.get("active_guid")
-                    options = msg.get("options") or []
-                    if (
-                        seat in VALID_SEATS
-                        and isinstance(page_id, str)
-                        and isinstance(group_id, str)
-                        and isinstance(active_option_idx, int)
-                        and isinstance(active_guid, str)
-                    ):
-                        tracker.calibrate_toggle(
-                            seat=seat,
-                            page_name=page_id,
-                            group_id=group_id,
-                            active_option_idx=active_option_idx,
-                            active_guid=active_guid,
-                            options=options,
-                        )
-                        updated = bridge.rebuild_seat(seat)
-                        await registry.broadcast_seat(seat, _augment_state(updated))
-
-                elif msg_type == "reset_calibration":
-                    seat = msg.get("seat", active_seat)
-                    page_id = msg.get("page_id")
-                    group_id = msg.get("group_id")
-                    group_guids = msg.get("group_guids")
-                    if seat in VALID_SEATS:
-                        tracker.reset_calibration(
-                            seat=seat,
-                            page_name=page_id if isinstance(page_id, str) else None,
-                            group_id=group_id if isinstance(group_id, str) else None,
-                            group_guids=group_guids if isinstance(group_guids, list) else None,
-                        )
-                        updated = bridge.rebuild_seat(seat)
-                        await registry.broadcast_seat(seat, _augment_state(updated))
-
+                new_channel, direct_state = await backend.handle_ws_message(channel, msg)
+                if new_channel != channel:
+                    channel = new_channel
+                    registry.set_channel(ws, aircraft_id, channel)
+                if direct_state is not None:
+                    await ws.send_json(_augment_state(direct_state))
         except WebSocketDisconnect:
             registry.remove(ws)
         except Exception:
-            logger.exception("WebSocket handler error")
+            logger.exception("WebSocket handler error (aircraft=%s)", aircraft_id)
             registry.remove(ws)
 
-    @app.websocket("/ws/stream")
-    async def viewport_stream_endpoint(ws: WebSocket) -> None:
-        """Stream live brightness-lifted PNG frames of the active seat's exported viewport."""
+    @app.websocket("/aircraft/{aircraft_id}/ws")
+    async def aircraft_ws_endpoint(ws: WebSocket, aircraft_id: str) -> None:
+        """Control and telemetry WebSocket scoped to one aircraft module."""
+        await _handle_control_ws(ws, aircraft_id.strip().lower())
+
+    @app.websocket("/ws")
+    async def default_ws_endpoint(ws: WebSocket) -> None:
+        """Control and telemetry WebSocket for the active default (or ``?aircraft=``) module."""
+        requested = ws.query_params.get("aircraft")
+        target_id = requested.strip().lower() if requested else app.state.active_aircraft
+        await _handle_control_ws(ws, target_id)
+
+    async def _handle_stream_ws(ws: WebSocket, aircraft_id: str) -> None:
+        mod = modules.get(aircraft_id)
+        if mod is None:
+            await ws.close(code=4404, reason="Unknown aircraft")
+            return
         await ws.accept()
-        await streamer.add_client(ws, "pilot")
+        await streamer.add_client(ws, aircraft_id, mod.metadata.default_channel)
         try:
             while True:
                 msg = await ws.receive_json()
                 if not isinstance(msg, dict):
                     continue
-                if msg.get("type") == "select_seat":
-                    seat = msg.get("seat")
-                    if seat in VALID_SEATS:
-                        await streamer.set_client_seat(ws, seat)
+                if msg.get("type") in ("select_channel", "select_seat"):
+                    ch = msg.get("channel") or msg.get("seat")
+                    if isinstance(ch, str):
+                        await streamer.set_client_channel(ws, ch)
         except WebSocketDisconnect:
             pass
         except Exception:
-            logger.debug("Viewport stream WebSocket closed", exc_info=True)
+            logger.debug("Viewport stream WebSocket closed (aircraft=%s)", aircraft_id, exc_info=True)
         finally:
             streamer.remove_client(ws)
 
-    # Serve the tablet/browser frontend directly from the same origin.
-    if FRONTEND_DIR.exists():
+    @app.websocket("/aircraft/{aircraft_id}/ws/stream")
+    async def aircraft_stream_endpoint(ws: WebSocket, aircraft_id: str) -> None:
+        """Binary PNG viewport stream scoped to one aircraft module."""
+        await _handle_stream_ws(ws, aircraft_id.strip().lower())
+
+    @app.websocket("/ws/stream")
+    async def default_stream_endpoint(ws: WebSocket) -> None:
+        """Binary PNG viewport stream for the active default (or ``?aircraft=``) module."""
+        requested = ws.query_params.get("aircraft")
+        target_id = requested.strip().lower() if requested else app.state.active_aircraft
+        await _handle_stream_ws(ws, target_id)
+
+    # Mount per-aircraft static folders before shared root routes.
+    for aid, mod in modules.items():
+        if mod.metadata.frontend_dir.is_dir():
+            app.mount(
+                f"/aircraft/{aid}/static",
+                StaticFiles(directory=str(mod.metadata.frontend_dir)),
+                name=f"aircraft-static-{aid}",
+            )
+
+    if FRONTEND_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
     @app.get("/favicon.ico")
@@ -363,12 +354,24 @@ def create_app(settings: RuntimeSettings | None = None) -> FastAPI:
             return FileResponse(icon_path, media_type="image/png")
         return JSONResponse({"error": "icon not found"}, status_code=404)
 
+    @app.get("/aircraft/{aircraft_id}")
+    @app.get("/aircraft/{aircraft_id}/")
+    async def aircraft_index(aircraft_id: str) -> Response:
+        """Serve the frontend entry page for a specific registered aircraft."""
+        mod = modules.get(aircraft_id.strip().lower())
+        if mod is None:
+            return JSONResponse({"error": "unknown aircraft"}, status_code=404)
+        entry = mod.metadata.frontend_dir / mod.metadata.frontend_entry
+        if not entry.is_file():
+            return JSONResponse({"error": "frontend entry not found"}, status_code=404)
+        return FileResponse(entry, headers={"Cache-Control": "no-store"})
+
     @app.get("/")
     async def index() -> FileResponse:
-        """Serve the web interface corresponding to the backend's active module."""
-        spec = _resolve_module_spec(app.state.active_module)
+        """Serve the web interface for the currently active default aircraft."""
+        mod = modules[app.state.active_aircraft]
         return FileResponse(
-            FRONTEND_DIR / spec.frontend_entry,
+            mod.metadata.frontend_dir / mod.metadata.frontend_entry,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -379,17 +382,8 @@ app = create_app()
 
 
 def _detect_lan_ips() -> list[str]:
-    """Discover non-loopback IPv4 addresses suitable for tablet LAN access.
-
-    Opens a temporary UDP socket (no packets are actually transmitted) to let
-    the OS pick the default outbound network interface, then falls back to
-    hostname resolution to pick up additional LAN adapters.
-
-    Returns:
-        Deduplicated list of local IPv4 address strings (may be empty offline).
-    """
+    """Discover non-loopback IPv4 addresses suitable for tablet LAN access."""
     ips: list[str] = []
-    # Probe default routing interface without sending network traffic.
     for target in (("8.8.8.8", 80), ("10.255.255.255", 1)):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -411,12 +405,8 @@ def _detect_lan_ips() -> list[str]:
     return ips
 
 
-def _print_startup_banner(settings: RuntimeSettings) -> None:
-    """Print human-friendly startup details and URLs for players.
-
-    Args:
-        settings: Active server and DCS UDP configuration.
-    """
+def _print_startup_banner(settings: RuntimeSettings, active_aircraft: str) -> None:
+    """Print human-friendly startup details and URLs for players."""
     print("=" * 60)
     print("  DCS GlassPad Server")
     print("=" * 60)
@@ -425,6 +415,7 @@ def _print_startup_banner(settings: RuntimeSettings) -> None:
     else:
         print("  Config file : (built-in defaults; config.ini not found)")
 
+    print(f"  Aircraft    : {active_aircraft} (available: {', '.join(sorted(discover_aircraft()))})")
     print(f"  Local URL   : http://127.0.0.1:{settings.http_port}")
     if settings.http_host in ("0.0.0.0", "::", ""):
         for ip in _detect_lan_ips():
@@ -461,14 +452,31 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Path to a config.ini file (defaults to config.ini next to the executable).",
     )
+    parser.add_argument(
+        "-a",
+        "--aircraft",
+        "--module",
+        dest="aircraft",
+        type=str,
+        default=None,
+        help="Default aircraft ID to serve on '/' (e.g. c130j).",
+    )
+    parser.add_argument(
+        "--list-aircraft",
+        action="store_true",
+        help="List all discovered aircraft modules and exit.",
+    )
     args = parser.parse_args(argv)
+
+    if args.list_aircraft:
+        for mod in list_aircraft():
+            print(f"{mod.metadata.aircraft_id}\t{mod.metadata.display_name}")
+        return
 
     try:
         settings = load_runtime_settings(args.config)
-        fastapi_app = create_app(settings)
-        _print_startup_banner(settings)
-        # Pass the FastAPI object directly rather than an import string so
-        # PyInstaller --onefile executables start reliably without dynamic module loading.
+        fastapi_app = create_app(settings, active_aircraft=args.aircraft)
+        _print_startup_banner(settings, fastapi_app.state.active_aircraft)
         uvicorn.run(fastapi_app, host=settings.http_host, port=settings.http_port, reload=False)
     except KeyboardInterrupt:
         pass

@@ -136,11 +136,17 @@ local function ensureCommon()
     local modDir = getModuleDir()
     if modDir then
         local sep = modDir:match("[/\\]$") or "\\"
-        local candidate = modDir .. ".." .. sep .. "lib" .. sep .. "common.lua"
-        local ok, loaded = pcall(dofile, candidate)
-        if ok and type(loaded) == "table" then
-            common = loaded
-            return common
+        -- Support both installed DCS layout (../lib/common.lua) and repo layout (../../../lua/lib/common.lua).
+        local candidates = {
+            modDir .. ".." .. sep .. "lib" .. sep .. "common.lua",
+            modDir .. ".." .. sep .. ".." .. sep .. ".." .. sep .. "lua" .. sep .. "lib" .. sep .. "common.lua",
+        }
+        for _, candidate in ipairs(candidates) do
+            local ok, loaded = pcall(dofile, candidate)
+            if ok and type(loaded) == "table" then
+                common = loaded
+                return common
+            end
         end
     end
     error("DCS-GLASSPAD c130j module requires lib/common.lua to be initialized via init(common).")

@@ -1,0 +1,76 @@
+/*
+ * DCS GlassPad — Shared base stylesheet for all aircraft modules.
+ * Loads bundled SIL OFL offline fonts from /static/fonts/, shared cockpit
+ * color/texture tokens, and common utility classes.
+ */
+@font-face {
+  font-family: "B612 Mono";
+  src: url("/static/fonts/B612Mono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "B612 Mono";
+  src: url("/static/fonts/B612Mono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/static/fonts/BarlowCondensed-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/static/fonts/BarlowCondensed-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Jost";
+  src: url("/static/fonts/Jost-Variable.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DSEG7 Classic";
+  src: url("/static/fonts/DSEG7Classic-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  --bg-outer: #0b0d10;
+  --panel-bg: #161a21;
+  --screen-bg: #040a05;
+  --screen-edge: #262c34;
+  --amber: #f5b942;
+  --fail-amber: #ff9d2e;
+  --gray-user: #8c95a3;
+  --key-bg: #20252d;
+  --key-border: #343c48;
+  --key-press: #171b22;
+  --key-text: #e4e9f0;
+  --font-display: "B612 Mono", "Consolas", monospace;
+  --font-seven-seg: "DSEG7 Classic", "B612 Mono", monospace;
+  --font-key-geo: "Jost", "Futura", sans-serif;
+  --font-key-cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --tex-panel-wear: url("/static/textures/panel_metal_weathered.jpg?v=3");
+  --tex-key-grain: url("/static/textures/key_powder_coat.jpg?v=3");
+}
+
+.hidden {
+  display: none !important;
+}

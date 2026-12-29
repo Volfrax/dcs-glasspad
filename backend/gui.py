@@ -29,10 +29,8 @@ from backend.config import (
     APP_ICON_ICO,
     APP_ICON_PNG,
     DEFAULT_CONFIG_PATH,
-    DEFAULT_MODULE_ID,
     DEFAULT_VDD_VIEWPORT_HEIGHT,
     DEFAULT_VDD_VIEWPORT_WIDTH,
-    SUPPORTED_MODULES,
     RuntimeSettings,
     UiPreferences,
     enable_high_dpi,
@@ -46,7 +44,6 @@ from backend.dcs_manager import (
     apply_vdd_graphics_options,
     detect_dcs_install_dirs,
     detect_saved_games_dirs,
-    ensure_vdd_export_screen_guard,
     inspect_dcs_status,
     install_display_export,
     is_vdd_display_export_installed,
@@ -55,6 +52,7 @@ from backend.dcs_manager import (
     uninstall_display_export,
 )
 from backend.i18n import STRINGS
+from backend.registry import get_aircraft, list_aircraft, resolve_aircraft_id
 from backend.vdd_manager import (
     VddStatus,
     disable_vdd_monitor,
@@ -76,7 +74,7 @@ class ServerController:
     def __init__(
         self,
         settings: RuntimeSettings,
-        active_module: str = DEFAULT_MODULE_ID,
+        active_aircraft: str,
         *,
         live_feed: bool = False,
         saved_games_dir: Path | None = None,
@@ -85,12 +83,12 @@ class ServerController:
 
         Args:
             settings: Network host, port, and DCS UDP settings.
-            active_module: Initial module ID determining which web page ``/`` serves.
+            active_aircraft: Initial aircraft ID determining which page ``/`` serves.
             live_feed: Initial live viewport feed toggle state.
             saved_games_dir: Optional DCS Saved Games folder for display probing and streaming.
         """
         self.settings = settings
-        self._active_module = active_module if active_module in SUPPORTED_MODULES else DEFAULT_MODULE_ID
+        self._active_aircraft = resolve_aircraft_id(active_aircraft)
         self._live_feed = bool(live_feed)
         self._saved_games_dir = saved_games_dir
         self._thread: threading.Thread | None = None
@@ -109,37 +107,36 @@ class ServerController:
             app.state.set_live_feed(new_val)
 
     def refresh_saved_games(self, saved_games_dir: Path) -> None:
-        """Update the Saved Games path used by both Display Probe and Live Feed."""
+        """Update the Saved Games path used by aircraft probes and live viewport streaming."""
         self._saved_games_dir = saved_games_dir
         app = self._fastapi_app
         if app is None:
             return
         bridge = getattr(app.state, "bridge", None)
         if bridge is not None:
-            bridge.refresh_display_probe(saved_games_dir)
+            bridge.refresh_saved_games(saved_games_dir)
         streamer = getattr(app.state, "streamer", None)
         if streamer is not None:
             streamer.refresh_config(saved_games_dir)
 
     @property
-    def active_module(self) -> str:
-        """Currently selected module ID served by the FastAPI backend."""
-        return self._active_module
+    def active_aircraft(self) -> str:
+        """Currently selected aircraft ID served by the FastAPI backend."""
+        return self._active_aircraft
 
-    def set_active_module(self, module_id: str) -> None:
-        """Switch the active module served on ``/`` immediately (even while running).
+    def set_active_aircraft(self, aircraft_id: str) -> None:
+        """Switch the active aircraft served on ``/`` immediately (even while running).
 
         Args:
-            module_id: Module identifier from ``SUPPORTED_MODULES``.
+            aircraft_id: Registered aircraft identifier.
 
         Raises:
-            ValueError: If ``module_id`` is not in ``SUPPORTED_MODULES``.
+            ValueError: If ``aircraft_id`` is not registered.
         """
-        if module_id not in SUPPORTED_MODULES:
-            raise ValueError(f"Unsupported module: {module_id!r}")
-        self._active_module = module_id
-        if self._fastapi_app is not None:
-            self._fastapi_app.state.active_module = module_id
+        resolved = resolve_aircraft_id(aircraft_id)
+        self._active_aircraft = resolved
+        if self._fastapi_app is not None and hasattr(self._fastapi_app.state, "set_active_aircraft"):
+            self._fastapi_app.state.set_active_aircraft(resolved)
 
     @property
     def is_running(self) -> bool:
@@ -173,14 +170,13 @@ class ServerController:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
-            self._fastapi_app = create_app(self.settings)
-            self._fastapi_app.state.active_module = self._active_module
+            self._fastapi_app = create_app(self.settings, active_aircraft=self._active_aircraft)
             if hasattr(self._fastapi_app.state, "set_live_feed"):
                 self._fastapi_app.state.set_live_feed(self._live_feed)
             if self._saved_games_dir is not None:
                 bridge = getattr(self._fastapi_app.state, "bridge", None)
                 if bridge is not None:
-                    bridge.refresh_display_probe(self._saved_games_dir)
+                    bridge.refresh_saved_games(self._saved_games_dir)
                 streamer = getattr(self._fastapi_app.state, "streamer", None)
                 if streamer is not None:
                     streamer.refresh_config(self._saved_games_dir)
@@ -235,6 +231,7 @@ class GlassPadLauncherApp:
         root: tk.Tk,
         config_path: Path | None = None,
         *,
+        aircraft_id: str | None = None,
         auto_start: bool = True,
     ) -> None:
         """Build the launcher UI, inspect DCS paths, and optionally start the server.
@@ -242,6 +239,7 @@ class GlassPadLauncherApp:
         Args:
             root: Root ``tk.Tk`` window (created after ``enable_high_dpi()``).
             config_path: Optional explicit ``config.ini`` path.
+            aircraft_id: Optional aircraft ID overriding ``config.ini`` at startup.
             auto_start: When True, starts the FastAPI server immediately on launch.
         """
         self.root = root
@@ -249,10 +247,9 @@ class GlassPadLauncherApp:
         self.settings = load_runtime_settings(config_path)
         self.prefs = load_ui_preferences(self.config_path)
         self.lang = self.prefs.language if self.prefs.language in ("en", "zh") else "en"
-        self._selected_module_id = (
-            self.prefs.selected_module
-            if self.prefs.selected_module in SUPPORTED_MODULES
-            else DEFAULT_MODULE_ID
+        self._aircraft_list = list_aircraft()
+        self._selected_aircraft_id = resolve_aircraft_id(
+            aircraft_id or self.prefs.selected_aircraft or self.settings.default_aircraft
         )
 
         # Compute crisp DPI scaling factors from actual monitor DPI.
@@ -262,7 +259,7 @@ class GlassPadLauncherApp:
 
         self.server = ServerController(
             self.settings,
-            active_module=self._selected_module_id,
+            active_aircraft=self._selected_aircraft_id,
             live_feed=self.prefs.use_virtual_display and self.prefs.live_feed,
         )
 
@@ -284,17 +281,6 @@ class GlassPadLauncherApp:
         self._apply_language()
         self.refresh_status(sync_radio=True)
         self._fit_window_to_content()
-
-        # Upgrade any legacy unguarded VDD MonitorSetup block so DCS launches safely when VDD is off.
-        sg_raw = self.var_sg_dir.get().strip()
-        if sg_raw:
-            try:
-                sg_path = Path(sg_raw)
-                if sg_path.is_dir():
-                    for upgraded in ensure_vdd_export_screen_guard(sg_path):
-                        logger.info("Added screen-size guard to Virtual Display Export -> %s", upgraded)
-            except Exception as exc:
-                logger.warning("Could not upgrade Virtual Display Export guard: %s", exc)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(400, self._poll_server_status)
@@ -324,8 +310,10 @@ class GlassPadLauncherApp:
         return max(1, int(round(base * self.scale)))
 
     def _t(self, key: str, **kwargs: Any) -> str:
-        """Look up a localized UI string for the active language."""
-        template = STRINGS[self.lang].get(key, STRINGS["en"].get(key, key))
+        """Look up a localized UI string, allowing the active aircraft to override copy."""
+        meta = get_aircraft(self._selected_aircraft_id).metadata
+        aircraft_override = meta.mode_info.get(self.lang, {}).get(key)
+        template = aircraft_override or STRINGS[self.lang].get(key, STRINGS["en"].get(key, key))
         return template.format(**kwargs) if kwargs else template
 
     def _ui_font_family(self) -> str:
@@ -366,7 +354,9 @@ class GlassPadLauncherApp:
         """Create Tk control variables for paths, mode selection, and display text."""
         self.var_sg_dir = tk.StringVar()
         self.var_dcs_dir = tk.StringVar()
-        self.var_module = tk.StringVar(value=SUPPORTED_MODULES[self._selected_module_id].display_name)
+        self.var_module = tk.StringVar(
+            value=get_aircraft(self._selected_aircraft_id).metadata.display_name
+        )
         self.var_selected_mode = tk.StringVar(value="none")
         self.var_use_vdd = tk.BooleanVar(value=self.prefs.use_virtual_display)
         self.var_vdd_auto_off = tk.BooleanVar(value=self.prefs.vdd_auto_toggle)
@@ -487,7 +477,7 @@ class GlassPadLauncherApp:
         self.cmb_module = ttk.Combobox(
             self.frm_setup,
             textvariable=self.var_module,
-            values=[m.display_name for m in SUPPORTED_MODULES.values()],
+            values=[m.metadata.display_name for m in self._aircraft_list],
             state="readonly",
         )
         self.cmb_module.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(0, self._px(6)))
@@ -664,7 +654,7 @@ class GlassPadLauncherApp:
     def _discover_paths(self) -> None:
         """Populate Saved Games and DCS World dropdowns using saved prefs + auto-detection."""
         self._sg_candidates = detect_saved_games_dirs()
-        self._dcs_candidates = detect_dcs_install_dirs()
+        self._dcs_candidates = detect_dcs_install_dirs(self._selected_aircraft_id)
 
         sg_values = [str(p) for p in self._sg_candidates]
         dcs_values = [str(p) for p in self._dcs_candidates]
@@ -686,12 +676,12 @@ class GlassPadLauncherApp:
             self.server.refresh_saved_games(Path(sg_raw))
 
     def _persist_prefs(self) -> None:
-        """Save current language, selected module, directories, and VDD options into ``config.ini``."""
+        """Save current language, selected aircraft, directories, and VDD options into ``config.ini``."""
         self.prefs = UiPreferences(
             language=self.lang,
             dcs_install_dir=self.var_dcs_dir.get().strip(),
             dcs_saved_games_dir=self.var_sg_dir.get().strip(),
-            selected_module=self._selected_module_id,
+            selected_aircraft=self._selected_aircraft_id,
             use_virtual_display=bool(self.var_use_vdd.get()),
             vdd_auto_toggle=bool(self.var_vdd_auto_off.get()),
             live_feed=bool(self.var_live_feed.get()),
@@ -855,8 +845,6 @@ class GlassPadLauncherApp:
                 if sg_path is not None and sg_path.is_dir():
                     if restore_vdd_graphics_options(sg_path):
                         lines.append("Restored DCS options.lua resolution.")
-                    for upgraded in ensure_vdd_export_screen_guard(sg_path):
-                        lines.append(f"Added screen-size guard -> {upgraded}")
                 return lines
 
             self._run_background_action(_turn_off, self._t("msg_vdd_off"))
@@ -875,15 +863,19 @@ class GlassPadLauncherApp:
                         fallback_h=placement.primary_height,
                     )
                     lines.append(f"Updated DCS options.lua -> {total_w}x{total_h} borderless")
-                    if is_vdd_display_export_installed(sg_path):
+                    if is_vdd_display_export_installed(sg_path, aircraft_id=self._selected_aircraft_id):
+                        spec = get_aircraft(self._selected_aircraft_id).metadata.display_export
+                        vp_w = spec.default_vdd_width if spec is not None else DEFAULT_VDD_VIEWPORT_WIDTH
+                        vp_h = spec.default_vdd_height if spec is not None else DEFAULT_VDD_VIEWPORT_HEIGHT
                         mon_path = install_display_export(
                             sg_path,
                             dcs_path,
-                            width=DEFAULT_VDD_VIEWPORT_WIDTH,
-                            height=DEFAULT_VDD_VIEWPORT_HEIGHT,
+                            aircraft_id=self._selected_aircraft_id,
+                            width=vp_w,
+                            height=vp_h,
                             vdd_placement=placement,
                         )
-                        lines.append(f"Synced Virtual Display Export -> {mon_path}")
+                        lines.append(f"Synced Virtual Display Export ({self._selected_aircraft_id}) -> {mon_path}")
                 return lines
 
             self._run_background_action(
@@ -959,7 +951,11 @@ class GlassPadLauncherApp:
         sg_path = Path(sg_raw) if sg_raw else None
         dcs_path = Path(dcs_raw) if dcs_raw else None
 
-        status = inspect_dcs_status(sg_path, dcs_path, module_id=self._selected_module_id)
+        status = inspect_dcs_status(sg_path, dcs_path, aircraft_id=self._selected_aircraft_id)
+        supported = set(get_aircraft(self._selected_aircraft_id).metadata.supported_modes)
+        self.rb_none.configure(state="normal" if "none" in supported else "disabled")
+        self.rb_display.configure(state="normal" if "display_export" in supported else "disabled")
+        self.rb_patch.configure(state="normal" if "game_patch" in supported else "disabled")
         try:
             self._vdd_status = inspect_vdd_status()
         except Exception:
@@ -970,25 +966,27 @@ class GlassPadLauncherApp:
         self._update_vdd_widgets()
 
         if sync_radio:
-            if status.active_mode in ("none", "display_export", "game_patch"):
+            if status.active_mode in supported:
                 self.var_selected_mode.set(status.active_mode)
                 if status.active_mode == "display_export" and status.vdd_display_mode:
                     self.var_use_vdd.set(True)
             else:
-                self.var_selected_mode.set("none")
+                self.var_selected_mode.set(next(iter(supported), "none"))
             self._update_mode_info()
         return status
 
     def _on_module_changed(self) -> None:
-        """Update the backend's active module, save prefs, and refresh mode status."""
+        """Update the backend's active aircraft, save prefs, and refresh mode status."""
         chosen_name = self.var_module.get()
         matched_id = next(
-            (m.module_id for m in SUPPORTED_MODULES.values() if m.display_name == chosen_name),
-            DEFAULT_MODULE_ID,
+            (m.metadata.aircraft_id for m in self._aircraft_list if m.metadata.display_name == chosen_name),
+            self._selected_aircraft_id,
         )
-        self._selected_module_id = matched_id
-        self.server.set_active_module(matched_id)
+        self._selected_aircraft_id = matched_id
+        self.server.set_active_aircraft(matched_id)
+        self._discover_paths()
         self._persist_prefs()
+        self._apply_language()
         self.refresh_status(sync_radio=True)
 
     def _on_path_changed(self) -> None:
@@ -1079,7 +1077,7 @@ class GlassPadLauncherApp:
             messagebox.showerror(self._t("dlg_err_title"), self._t("err_no_sg"), parent=self.root)
             return
         if mode == "game_patch":
-            status = inspect_dcs_status(sg_path, dcs_path, module_id=self._selected_module_id)
+            status = inspect_dcs_status(sg_path, dcs_path, aircraft_id=self._selected_aircraft_id)
             if not status.dcs_install_valid:
                 messagebox.showerror(self._t("dlg_err_title"), self._t("err_no_dcs"), parent=self.root)
                 return
@@ -1093,7 +1091,7 @@ class GlassPadLauncherApp:
                 sg_path,
                 dcs_path,
                 self.settings,
-                module_id=self._selected_module_id,
+                aircraft_id=self._selected_aircraft_id,
                 use_vdd=use_vdd,
             ),
             done_msg,
@@ -1167,13 +1165,15 @@ class GlassPadLauncherApp:
 
         bridge = self.server.bridge if running else None
         if bridge is not None and bridge.connected:
-            if bridge.export_mode == "patched":
+            active_backend = bridge.get_backend(self._selected_aircraft_id)
+            export_mode = active_backend.export_mode
+            if export_mode == "patched":
                 mode_tag = self._t("mode_tag_patched")
-            elif bridge.export_mode == "display_export":
+            elif export_mode == "display_export":
                 mode_tag = self._t("mode_tag_display_export")
             else:
                 mode_tag = self._t("mode_tag_vanilla")
-            ac = bridge.aircraft or "C-130J"
+            ac = bridge.dcs_aircraft_name or get_aircraft(self._selected_aircraft_id).metadata.display_name
             self.lbl_dcs_link.configure(
                 text=self._t("dcs_connected", aircraft=ac, mode=mode_tag),
                 foreground="#1a7f37",
@@ -1203,7 +1203,6 @@ class GlassPadLauncherApp:
                         if sg_raw:
                             sg_path = Path(sg_raw)
                             restore_vdd_graphics_options(sg_path)
-                            ensure_vdd_export_screen_guard(sg_path)
         except Exception as exc:
             logger.warning("Cleanup of Virtual Display on exit failed: %s", exc)
         self.server.stop(timeout=3.0)
@@ -1222,15 +1221,21 @@ def _set_windows_app_id(app_id: str = "DCSGlassPad.Launcher.1") -> None:
         pass
 
 
-def launch_gui(config_path: Path | None = None, *, auto_start: bool = True) -> None:
+def launch_gui(
+    config_path: Path | None = None,
+    *,
+    aircraft_id: str | None = None,
+    auto_start: bool = True,
+) -> None:
     """Enable high-DPI mode, create the Tk window, and run the launcher main loop.
 
     Args:
         config_path: Optional explicit ``config.ini`` path.
+        aircraft_id: Optional aircraft ID overriding ``config.ini`` at startup.
         auto_start: When True, automatically starts the FastAPI server on open.
     """
     enable_high_dpi()
     _set_windows_app_id()
     root = tk.Tk()
-    GlassPadLauncherApp(root, config_path=config_path, auto_start=auto_start)
+    GlassPadLauncherApp(root, config_path=config_path, aircraft_id=aircraft_id, auto_start=auto_start)
     root.mainloop()

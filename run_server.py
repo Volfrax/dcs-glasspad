@@ -1,8 +1,8 @@
 """Entry point for DCS GlassPad.
 
 Launches the high-DPI bilingual tkinter GUI by default, while keeping CLI
-flags for headless console mode (``--nogui``) and UAC-elevated patch/unpatch
-helper invocations (``--elevated-patch`` / ``--elevated-unpatch``).
+flags for headless console mode (``--nogui``), aircraft selection
+(``--aircraft`` / ``--list-aircraft``), and UAC-elevated helper invocations.
 """
 
 from __future__ import annotations
@@ -36,16 +36,30 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to config.ini (defaults to config.ini next to the executable).",
     )
     parser.add_argument(
+        "-a",
+        "--aircraft",
+        "--module",
+        dest="aircraft",
+        type=str,
+        default=None,
+        help="Active aircraft ID to select at startup (e.g. c130j).",
+    )
+    parser.add_argument(
+        "--list-aircraft",
+        action="store_true",
+        help="List all discovered aircraft modules and exit.",
+    )
+    parser.add_argument(
         "--elevated-patch",
         type=Path,
         default=None,
-        help="Internal helper: patch the given definitions.lua file and exit.",
+        help="Internal helper: patch the given target file (requires --aircraft) and exit.",
     )
     parser.add_argument(
         "--elevated-unpatch",
         type=Path,
         default=None,
-        help="Internal helper: unpatch the given definitions.lua file and exit.",
+        help="Internal helper: unpatch the given target file (requires --aircraft) and exit.",
     )
     parser.add_argument(
         "--elevated-vdd-install",
@@ -66,16 +80,27 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.list_aircraft:
+        from backend.registry import list_aircraft
+
+        for mod in list_aircraft():
+            print(f"{mod.metadata.aircraft_id}\t{mod.metadata.display_name}")
+        return 0
+
     if args.elevated_patch is not None:
         from backend.dcs_manager import apply_patch_direct
 
-        apply_patch_direct(args.elevated_patch)
+        if not args.aircraft:
+            parser.error("--elevated-patch requires --aircraft <id>.")
+        apply_patch_direct(args.elevated_patch, args.aircraft)
         return 0
 
     if args.elevated_unpatch is not None:
         from backend.dcs_manager import remove_patch_direct
 
-        remove_patch_direct(args.elevated_unpatch)
+        if not args.aircraft:
+            parser.error("--elevated-unpatch requires --aircraft <id>.")
+        remove_patch_direct(args.elevated_unpatch, args.aircraft)
         return 0
 
     if args.elevated_vdd_install is not None:
@@ -98,13 +123,17 @@ def main(argv: list[str] | None = None) -> int:
         from backend.config import enable_high_dpi
 
         enable_high_dpi()
-        console_argv = ["--config", str(args.config)] if args.config is not None else []
+        console_argv: list[str] = []
+        if args.config is not None:
+            console_argv.extend(["--config", str(args.config)])
+        if args.aircraft is not None:
+            console_argv.extend(["--aircraft", args.aircraft])
         console_main(console_argv)
         return 0
 
     from backend.gui import launch_gui
 
-    launch_gui(config_path=args.config, auto_start=True)
+    launch_gui(config_path=args.config, aircraft_id=args.aircraft, auto_start=True)
     return 0
 
 

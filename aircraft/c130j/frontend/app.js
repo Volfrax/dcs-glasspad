@@ -8,7 +8,6 @@
 (() => {
   const screenEl = document.getElementById("cni-screen");
   const liveCanvas = document.getElementById("live-feed-canvas");
-  const liveCtx = liveCanvas ? liveCanvas.getContext("2d") : null;
   const lskRailEl = document.querySelector(".lsk-rail");
   const lskLeftButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_L${n}"]`));
   const lskRightButtons = [1, 2, 3, 4, 5, 6].map((n) => document.querySelector(`[data-key="LSK_R${n}"]`));
@@ -33,31 +32,52 @@
   const ledFail = document.getElementById("led-fail");
   const ledOfst = document.getElementById("led-ofst");
 
-  let ws = null;
-  let reconnectTimer = null;
   let activeSeat = "pilot";
   let latestState = null;
 
-  // Live viewport stream state (binary PNG over /ws/stream).
+  // Live viewport stream state (managed by shared GlassPad.createLiveStream).
   let liveFeedEnabled = false;
   let liveFeedAvailable = false;
   let liveFeedHasFrame = false;
-  let streamWs = null;
-  let streamReconnectTimer = null;
-  let decodingFrame = false;
-  let pendingBlob = null;
   let lastElementsKey = null;
   let lastLskSyncKey = "";
 
-  /**
-   * Build the WebSocket endpoint URL for a path matching the page origin.
-   * @param {string} [path="/ws"] WebSocket route path.
-   * @returns {string} WebSocket URL.
-   */
-  function getWsUrl(path = "/ws") {
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}${path}`;
-  }
+  const liveStream = window.GlassPad.createLiveStream("/aircraft/c130j/ws/stream", liveCanvas, {
+    getChannel: () => activeSeat,
+    onStatus: (available) => {
+      liveFeedAvailable = available;
+      if (!available) liveFeedHasFrame = false;
+      updateLiveCanvasVisibility();
+    },
+    onFrameDrawn: ({ sizeChanged, isFirstFrame }) => {
+      liveFeedAvailable = true;
+      liveFeedHasFrame = true;
+      if (isFirstFrame || sizeChanged) {
+        updateLiveCanvasVisibility(sizeChanged);
+      }
+    },
+    onClose: () => {
+      liveFeedAvailable = false;
+      liveFeedHasFrame = false;
+      lastElementsKey = null;
+      updateLiveCanvasVisibility(true);
+    },
+  });
+
+  const controlSocket = window.GlassPad.createSocket("/aircraft/c130j/ws", {
+    onOpen: () => {
+      updateConnectionUi(true, false, "");
+      sendMsg({ type: "select_seat", seat: activeSeat });
+    },
+    onMessage: (msg) => {
+      if (msg.type === "state") {
+        renderScreen(msg);
+      }
+    },
+    onClose: () => {
+      updateConnectionUi(false, false, "");
+    },
+  });
 
   /**
    * Align left/right LSK buttons with either the vector layout or the exact
@@ -145,154 +165,20 @@
   }
 
   /**
-   * Decode a binary PNG blob and draw it onto the live canvas with backpressure
-   * so slow tablets always display the freshest frame without queueing lag.
-   * @param {Blob} blob Binary PNG frame received from /ws/stream.
-   */
-  async function decodeAndDrawFrame(blob) {
-    if (!liveCanvas || !liveCtx) return;
-    if (decodingFrame) {
-      pendingBlob = blob;
-      return;
-    }
-    decodingFrame = true;
-    try {
-      let drawn = false;
-      let sizeChanged = false;
-      const wasFirstFrame = !liveFeedHasFrame;
-      if (typeof createImageBitmap === "function") {
-        const bmp = await createImageBitmap(blob);
-        try {
-          if (liveCanvas.width !== bmp.width || liveCanvas.height !== bmp.height) {
-            liveCanvas.width = bmp.width;
-            liveCanvas.height = bmp.height;
-            sizeChanged = true;
-          }
-          // Disable smoothing after any canvas resize (resizing resets 2D context state).
-          liveCtx.imageSmoothingEnabled = false;
-          liveCtx.drawImage(bmp, 0, 0);
-          drawn = true;
-        } finally {
-          bmp.close();
-        }
-      } else {
-        const url = URL.createObjectURL(blob);
-        try {
-          const img = new Image();
-          await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = reject;
-            img.src = url;
-          });
-          if (liveCanvas.width !== img.naturalWidth || liveCanvas.height !== img.naturalHeight) {
-            liveCanvas.width = img.naturalWidth;
-            liveCanvas.height = img.naturalHeight;
-            sizeChanged = true;
-          }
-          liveCtx.imageSmoothingEnabled = false;
-          liveCtx.drawImage(img, 0, 0);
-          drawn = true;
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      }
-      if (drawn && liveFeedEnabled) {
-        liveFeedAvailable = true;
-        liveFeedHasFrame = true;
-        if (wasFirstFrame || sizeChanged) {
-          updateLiveCanvasVisibility(sizeChanged);
-        }
-      }
-    } catch (_err) {
-      // Ignore corrupt or interrupted frames; next frame recovers cleanly.
-    } finally {
-      decodingFrame = false;
-      if (pendingBlob && liveFeedEnabled) {
-        const next = pendingBlob;
-        pendingBlob = null;
-        decodeAndDrawFrame(next);
-      } else {
-        pendingBlob = null;
-      }
-    }
-  }
-
-  /**
    * Open the binary PNG WebSocket stream if live feed mode is enabled.
    */
   function startLiveStream() {
-    if (streamReconnectTimer) {
-      clearTimeout(streamReconnectTimer);
-      streamReconnectTimer = null;
-    }
     if (!liveFeedEnabled) return;
-    if (streamWs && (streamWs.readyState === WebSocket.OPEN || streamWs.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
-
-    const sock = new WebSocket(getWsUrl("/ws/stream"));
-    sock.binaryType = "blob";
-    streamWs = sock;
-
-    sock.addEventListener("open", () => {
-      if (streamWs !== sock) return;
-      sock.send(JSON.stringify({ type: "select_seat", seat: activeSeat }));
-    });
-
-    sock.addEventListener("message", (event) => {
-      if (streamWs !== sock) return;
-      if (typeof event.data === "string") {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === "stream_status") {
-            liveFeedAvailable = Boolean(msg.available);
-            if (!liveFeedAvailable) {
-              liveFeedHasFrame = false;
-            }
-            updateLiveCanvasVisibility();
-          }
-        } catch (_err) {
-          // Ignore malformed status packets.
-        }
-      } else if (event.data instanceof Blob) {
-        decodeAndDrawFrame(event.data);
-      }
-    });
-
-    sock.addEventListener("close", () => {
-      if (streamWs !== sock) return;
-      streamWs = null;
-      liveFeedAvailable = false;
-      liveFeedHasFrame = false;
-      pendingBlob = null;
-      lastElementsKey = null;
-      updateLiveCanvasVisibility(true);
-      if (liveFeedEnabled) {
-        streamReconnectTimer = setTimeout(startLiveStream, 1500);
-      }
-    });
-
-    sock.addEventListener("error", () => {
-      if (streamWs === sock) sock.close();
-    });
+    liveStream.start();
   }
 
   /**
    * Close the binary PNG stream and immediately fall back to the vector screen.
    */
   function stopLiveStream() {
-    if (streamReconnectTimer) {
-      clearTimeout(streamReconnectTimer);
-      streamReconnectTimer = null;
-    }
-    pendingBlob = null;
     liveFeedAvailable = false;
     liveFeedHasFrame = false;
-    if (streamWs) {
-      const sock = streamWs;
-      streamWs = null;
-      sock.close();
-    }
+    liveStream.stop();
     updateLiveCanvasVisibility();
   }
 
@@ -301,9 +187,7 @@
    * @param {object} payload Message object to transmit.
    */
   function sendMsg(payload) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
+    controlSocket.send(payload);
   }
 
   /**
@@ -500,74 +384,17 @@
    * Open (or reopen) the WebSocket connection to the FastAPI backend.
    */
   function connect() {
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
-
-    ws = new WebSocket(getWsUrl());
-
-    ws.addEventListener("open", () => {
-      updateConnectionUi(true, false, "");
-      sendMsg({ type: "select_seat", seat: activeSeat });
-    });
-
-    ws.addEventListener("message", (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "state") {
-          renderScreen(msg);
-        }
-      } catch (_err) {
-        // Ignore malformed packets.
-      }
-    });
-
-    ws.addEventListener("close", () => {
-      updateConnectionUi(false, false, "");
-      reconnectTimer = setTimeout(connect, 1500);
-    });
-
-    ws.addEventListener("error", () => {
-      if (ws) ws.close();
-    });
+    controlSocket.connect();
   }
 
   /**
-   * Wire momentary press/release handlers to all hardware buttons.
-   * Uses pointer capture so sliding a finger off a key still sends release.
+   * Wire momentary press/release handlers to all hardware buttons using shared client helpers.
    */
   function bindHardwareKeys() {
     const buttons = document.querySelectorAll("[data-key]");
-    for (const btn of buttons) {
-      const key = btn.dataset.key;
-      let isDown = false;
-
-      const release = (ev) => {
-        if (!isDown) return;
-        isDown = false;
-        btn.classList.remove("pressed");
-        if (ev && btn.hasPointerCapture && btn.hasPointerCapture(ev.pointerId)) {
-          btn.releasePointerCapture(ev.pointerId);
-        }
-        sendMsg({ type: "key", seat: activeSeat, key, action: "release" });
-      };
-
-      btn.addEventListener("pointerdown", (ev) => {
-        ev.preventDefault();
-        if (isDown) return;
-        isDown = true;
-        btn.classList.add("pressed");
-        if (btn.setPointerCapture) {
-          btn.setPointerCapture(ev.pointerId);
-        }
-        sendMsg({ type: "key", seat: activeSeat, key, action: "press" });
-      });
-
-      btn.addEventListener("pointerup", release);
-      btn.addEventListener("pointercancel", release);
-      btn.addEventListener("lostpointercapture", release);
-    }
+    window.GlassPad.bindMomentaryButtons(buttons, (btn, action) => {
+      sendMsg({ type: "key", seat: activeSeat, key: btn.dataset.key, action });
+    });
   }
 
   // Seat switcher tabs.
@@ -579,12 +406,9 @@
       seatButtons.forEach((b) => b.classList.toggle("active", b === btn));
       sendMsg({ type: "select_seat", seat });
       liveFeedHasFrame = false;
-      pendingBlob = null;
       lastElementsKey = null;
       updateLiveCanvasVisibility(true);
-      if (streamWs && streamWs.readyState === WebSocket.OPEN) {
-        streamWs.send(JSON.stringify({ type: "select_seat", seat }));
-      }
+      liveStream.selectChannel(seat);
     });
   }
 

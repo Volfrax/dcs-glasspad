@@ -45,9 +45,9 @@ Usage:
 
 $ErrorActionPreference = 'Stop'
 
-$PatchStartMarker = '-- >>> DCS-GLASSPAD PATCH START >>>'
-$PatchEndMarker   = '-- <<< DCS-GLASSPAD PATCH END <<<'
-$NoEofNlTag       = '-- [dcs-glasspad:no-eof-nl]'
+$PatchStartMarker = '-- >>> DCS-GLASSPAD MODULE:c130j PATCH START >>>'
+$PatchEndMarker   = '-- <<< DCS-GLASSPAD MODULE:c130j PATCH END <<<'
+$NoEofNlTag       = '-- [dcs-glasspad:c130j:no-eof-nl]'
 $RelDefsPath      = 'Mods\aircraft\C130J\Cockpit\Scripts\CNI_MU\definitions.lua'
 $ByteEncoding     = [System.Text.Encoding]::GetEncoding(28591)
 
@@ -55,7 +55,7 @@ $ByteEncoding     = [System.Text.Encoding]::GetEncoding(28591)
 # Globals are guarded with `or` so repeated dofile() calls reset only the
 # per-page sequence counter and never double-wrap CreateElement() or Add().
 $LuaPatchBlock = @'
--- >>> DCS-GLASSPAD PATCH START >>>
+-- >>> DCS-GLASSPAD MODULE:c130j PATCH START >>>
 ---Encodes CNI-MU ceStringPoly font/invert/toggle metadata into standard GUIDs.
 ---Leaves cni_title, cni_scratchpad, element order, and random 80-bit tails intact.
 
@@ -136,7 +136,7 @@ function Add(el)
     end
     return __dcs_glasspad_orig_Add(el)
 end
--- <<< DCS-GLASSPAD PATCH END <<<
+-- <<< DCS-GLASSPAD MODULE:c130j PATCH END <<<
 '@
 
 # Matches the appended patch block plus the single newline separator before it.

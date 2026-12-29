@@ -9,6 +9,7 @@ Currently supports **C-130J-30** (**CNI-MU** and **Autopilot / AFCS** panel).
 - **Bug Reports & Feedback (Issues):** https://github.com/omltcat/dcs-glasspad/issues
 - **Detailed Install Guide:** [docs/INSTALL_EN.md](docs/INSTALL_EN.md)
 - **Developer Docs:** [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- **Adding a New Aircraft (Human & AI Guide):** [docs/ADDING_AIRCRAFT.md](docs/ADDING_AIRCRAFT.md) · [AGENTS.md](AGENTS.md)
 
 ## Quick Start
 
@@ -50,6 +51,7 @@ Licensed under the [GNU AGPL-3.0](LICENSE). The bundled Virtual Display Driver (
 - **问题反馈（Issues）：** https://github.com/omltcat/dcs-glasspad/issues
 - **详细安装指南：** [docs/INSTALL_CN.md](docs/INSTALL_CN.md)
 - **开发者文档：** [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- **添加新机型指南（开发者与 AI 助手）：** [docs/ADDING_AIRCRAFT.md](docs/ADDING_AIRCRAFT.md) · [AGENTS.md](AGENTS.md)
 
 ## 快速开始
 

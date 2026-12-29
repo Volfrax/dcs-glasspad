@@ -1,14 +1,20 @@
-"""DCS World directory detection, export script installer, and mode switcher.
+"""Single point of access for all DCS World files managed by DCS GlassPad.
 
-Pure-Python module (no GUI imports) managing the three CNI-MU export states:
+Aircraft modules under ``aircraft/<id>/`` never read or write external DCS
+files directly. Instead, they supply declarative metadata (``DisplayExportSpec``,
+``GamePatchSpec``, ``lua_dir``, and ``dcs_install_marker``) and this module
+owns all mutations to:
 
-- ``"none"``: Base ``dcs_glasspad_export.lua`` script only (IC-safe, tears down
-  both Display Export and Game Patch). Non-deterministic toggles show ``?``.
-- ``"display_export"``: Base export script plus C-130J-only viewports injected into
-  the active MonitorSetup file. IC-safe; tears down Game Patch.
-- ``"game_patch"``: Base export script plus the reversible, UUID-preserving patch
-  at the end of ``Mods/aircraft/C130J/Cockpit/Scripts/CNI_MU/definitions.lua``
-  (100% compatible with ``tools/patch_dcs_c130j.bat``). Tears down Display Export.
+- ``Saved Games/<DCS>/Scripts/Export.lua`` (single marked hook block)
+- ``Saved Games/<DCS>/Scripts/dcs-glasspad/`` (core runner, config, ``lib/``,
+  and ``modules/*.lua`` collected from registered aircraft)
+- ``Saved Games/<DCS>/Config/MonitorSetup/*.lua`` (single outer GlassPad
+  envelope containing clearly delimited per-module sections so multiple
+  aircraft coexist safely and can be removed independently)
+- ``Saved Games/<DCS>/Config/options.lua`` (Virtual Display resolution backup
+  and restore)
+- Aircraft-specific DCS install patch targets (applied/reverted byte-for-byte
+  using each module's ``GamePatchSpec``)
 """
 
 from __future__ import annotations
@@ -23,16 +29,15 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
-from backend.config import (
-    DEFAULT_MODULE_ID,
-    DEFAULT_VDD_VIEWPORT_HEIGHT,
-    DEFAULT_VDD_VIEWPORT_WIDTH,
-    LUA_DIR,
-    SUPPORTED_MODULES,
-    RuntimeSettings,
+from backend.aircraft_base import (
+    AircraftModule,
+    DisplayLayoutContext,
+    GamePatchSpec,
 )
+from backend.config import LUA_DIR, RuntimeSettings
+from backend.registry import discover_aircraft, get_aircraft, list_aircraft
 from backend.vdd_manager import (
     VddPlacement,
     disable_vdd_monitor,
@@ -42,14 +47,6 @@ from backend.vdd_manager import (
     uninstall_vdd_driver,
 )
 
-# Relative path inside a DCS World installation directory.
-REL_DEFS_PATH = Path("Mods") / "aircraft" / "C130J" / "Cockpit" / "Scripts" / "CNI_MU" / "definitions.lua"
-
-# Exact markers shared with tools/patch_dcs_c130j.bat for full interoperability.
-PATCH_START_MARKER = "-- >>> DCS-GLASSPAD PATCH START >>>"
-PATCH_END_MARKER = "-- <<< DCS-GLASSPAD PATCH END <<<"
-NO_EOF_NL_TAG = "-- [dcs-glasspad:no-eof-nl]"
-
 # Delimiters placed around our hook inside Saved Games\...\Scripts\Export.lua.
 EXPORT_START_MARKER = "-- >>> DCS-GLASSPAD EXPORT START >>>"
 EXPORT_END_MARKER = "-- <<< DCS-GLASSPAD EXPORT END <<<"
@@ -58,15 +55,19 @@ EXPORT_HOOK_LINE = (
 )
 
 EXPORT_SUBDIR = Path("Scripts") / "dcs-glasspad"
-EXPORT_LUA_SUBDIRS = ("lib", "modules")
 MONITOR_SETUP_DIR_REL = Path("Config") / "MonitorSetup"
 
-# Delimiters placed around our viewport block inside the active MonitorSetup Lua file.
+# Outer envelope placed around all GlassPad viewport exports inside MonitorSetup.
 DISPLAY_START_MARKER = "-- >>> DCS-GLASSPAD DISPLAY EXPORT START >>>"
 DISPLAY_END_MARKER = "-- <<< DCS-GLASSPAD DISPLAY EXPORT END <<<"
 DISPLAY_SHADOW_TAG = "-- [dcs-glasspad:shadow-copy]"
 DISPLAY_VDD_TAG = "-- [dcs-glasspad:vdd-mode]"
+DISPLAY_VDD_META_PREFIX = "-- [dcs-glasspad:vdd-rect:"
 VDD_OPTIONS_BACKUP_REL = EXPORT_SUBDIR / "vdd_options_backup.json"
+
+# Per-module delimiters nested inside the outer MonitorSetup envelope.
+MODULE_DISPLAY_START_FMT = "-- >>> DCS-GLASSPAD MODULE:{aircraft_id} START >>>"
+MODULE_DISPLAY_END_FMT = "-- <<< DCS-GLASSPAD MODULE:{aircraft_id} END <<<"
 
 _DISPLAY_BLOCK_RE = re.compile(
     r"(?:\r?\n)?"
@@ -76,6 +77,26 @@ _DISPLAY_BLOCK_RE = re.compile(
     + r"(?:\r?\n)?",
     re.DOTALL,
 )
+
+_MODULE_BLOCK_RE = re.compile(
+    r"-- >>> DCS-GLASSPAD MODULE:([a-z0-9_]+) START >>>\r?\n(.*?)\r?\n-- <<< DCS-GLASSPAD MODULE:\1 END <<<",
+    re.DOTALL,
+)
+
+_VDD_META_RE = re.compile(
+    re.escape(DISPLAY_VDD_META_PREFIX) + r"(-?\d+),(-?\d+),(\d+),(\d+),(\d+),(\d+)," + r"([a-z]+)\]"
+)
+
+_EXPORT_BLOCK_RE = re.compile(
+    r"(?:\r?\n)?"
+    + re.escape(EXPORT_START_MARKER)
+    + r".*?"
+    + re.escape(EXPORT_END_MARKER)
+    + r"(?:\r?\n)?",
+    re.DOTALL,
+)
+
+_MULTI_MONITOR_RE = re.compile(r'\["multiMonitorSetup"\]\s*=\s*"([^"]+)"')
 
 # Stock 1Camera.lua fallback used only if DCS install dir is not provided.
 _FALLBACK_1CAMERA_LUA = """_  = function(p) return p; end;
@@ -97,114 +118,10 @@ Viewports =
 GU_MAIN_VIEWPORT = Viewports.Center
 """
 
-# Exact Lua 5.1 patch block matching tools/patch_dcs_c130j.bat byte-for-byte.
-LUA_PATCH_BLOCK = """-- >>> DCS-GLASSPAD PATCH START >>>
----Encodes CNI-MU ceStringPoly font/invert/toggle metadata into standard GUIDs.
----Leaves cni_title, cni_scratchpad, element order, and random 80-bit tails intact.
-
-__dcs_glasspad_seq = 0
-__dcs_glasspad_str_els = __dcs_glasspad_str_els or setmetatable({}, { __mode = "k" })
-__dcs_glasspad_orig_CreateElement = __dcs_glasspad_orig_CreateElement or CreateElement
-__dcs_glasspad_orig_Add = __dcs_glasspad_orig_Add or Add
-
-local __dcs_glasspad_guid_pat =
-    "^%{?[0-9a-fA-F]+%-[0-9a-fA-F]+%-([0-9a-fA-F]+%-[0-9a-fA-F]+%-[0-9a-fA-F]+)%}?$"
-
----Check whether a ceStringPoly element represents an active toggle variant.
----@param el any DCS ceStringPoly element object
----@param is_large boolean True when the element uses LARGE_FONT_CNI
----@return boolean
-local function __dcs_glasspad_is_toggle_on(el, is_large)
-    local ctrls = el.controllers
-    if type(ctrls) == "table" then
-        for i = 1, #ctrls do
-            local entry = ctrls[i]
-            if type(entry) == "table" and type(entry[1]) == "string" then
-                if entry[1]:sub(-3) == "_on" then
-                    return true
-                end
-            end
-        end
-    end
-    -- add_cni_toggle() parents left_on/right_on (large) and left_off/right_off (small).
-    return el.parent_element ~= nil and is_large
-end
-
----Wrap DCS CreateElement() to track ceStringPoly objects without mutating userdata.
----@param kind string Element class name (e.g. "ceStringPoly", "ceSimple")
----@return any
-function CreateElement(kind)
-    local obj = __dcs_glasspad_orig_CreateElement(kind)
-    if kind == "ceStringPoly" and obj ~= nil then
-        __dcs_glasspad_str_els[obj] = true
-    end
-    return obj
-end
-
----Stamp {C130CA5E-<F><IDX3>-<tail>} onto each ceStringPoly before Add().
----@param el any DCS indicator element object
-local function __dcs_glasspad_stamp_element(el)
-    local seq = __dcs_glasspad_seq
-    __dcs_glasspad_seq = seq + 1
-
-    local name = el.name
-    if type(name) ~= "string" or name == "cni_title" or name == "cni_scratchpad" then
-        return
-    end
-
-    local tail = name:match(__dcs_glasspad_guid_pat)
-    if not tail then
-        return
-    end
-
-    local sd = el.stringdefs
-    local is_large = (sd == LARGE_FONT_CNI)
-        or (type(sd) == "table" and type(sd[1]) == "number" and sd[1] > 0.0052)
-    local is_invert = (el.material == "cni_font_green_invert")
-    local is_on = __dcs_glasspad_is_toggle_on(el, is_large)
-
-    local flags = 0
-    if is_invert then flags = flags + 1 end
-    if is_large then flags = flags + 2 end
-    if is_on then flags = flags + 4 end
-
-    el.name = string.format("{C130CA5E-%X%03X-%s}", flags, seq % 4096, tail)
-end
-
----Wrap DCS Add() safely so unexpected element fields never break cockpit rendering.
----@param el any DCS indicator element object
-function Add(el)
-    if el ~= nil and __dcs_glasspad_str_els[el] then
-        pcall(__dcs_glasspad_stamp_element, el)
-    end
-    return __dcs_glasspad_orig_Add(el)
-end
--- <<< DCS-GLASSPAD PATCH END <<<"""
-
-_PATCH_BLOCK_RE = re.compile(
-    r"(?:\r?\n)?"
-    + re.escape(PATCH_START_MARKER)
-    + r"(?:\r?\n"
-    + re.escape(NO_EOF_NL_TAG)
-    + r")?.*?"
-    + re.escape(PATCH_END_MARKER)
-    + r"(?:\r?\n)?",
-    re.DOTALL,
-)
-
-_EXPORT_BLOCK_RE = re.compile(
-    r"(?:\r?\n)?"
-    + re.escape(EXPORT_START_MARKER)
-    + r".*?"
-    + re.escape(EXPORT_END_MARKER)
-    + r"(?:\r?\n)?",
-    re.DOTALL,
-)
-
 
 @dataclass(frozen=True)
 class DcsInstallStatus:
-    """Snapshot of detected DCS paths and currently installed export/mode state."""
+    """Snapshot of detected DCS paths and installed export/mode state for one aircraft."""
 
     saved_games_dir: Path | None
     dcs_install_dir: Path | None
@@ -260,7 +177,9 @@ def _get_windows_saved_games_root() -> Path | None:
             (ctypes.c_ubyte * 8)(0xB5, 0xB4, 0x2D, 0x72, 0xE5, 0x4E, 0xAA, 0xA4),
         )
         path_ptr = ctypes.c_wchar_p()
-        hr = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(fid), 0, None, ctypes.byref(path_ptr))
+        hr = ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(fid), 0, None, ctypes.byref(path_ptr)
+        )
         if hr == 0 and path_ptr.value:
             resolved = Path(path_ptr.value)
             ctypes.windll.ole32.CoTaskMemFree(path_ptr)
@@ -290,7 +209,6 @@ def detect_saved_games_dirs() -> list[Path]:
     for root in roots:
         for name in ("DCS", "DCS.openbeta", "DCS.release"):
             _add_unique_dir(found, root / name)
-        # Pick up any custom DCS.* variant folder if present.
         try:
             for child in sorted(root.iterdir()):
                 if child.is_dir() and child.name.lower().startswith("dcs."):
@@ -300,14 +218,30 @@ def detect_saved_games_dirs() -> list[Path]:
     return found
 
 
-def detect_dcs_install_dirs() -> list[Path]:
-    """Discover DCS World installation directories (preferring those with C-130J installed).
+def _is_dcs_root(path: Path, marker: Path | None = None) -> bool:
+    """Return True if ``path`` looks like a valid DCS World installation directory."""
+    if marker is not None and (path / marker).is_file():
+        return True
+    return (path / "bin" / "DCS.exe").is_file() or (path / "bin-mt" / "DCS.exe").is_file()
+
+
+def detect_dcs_install_dirs(aircraft_id: str | None = None) -> list[Path]:
+    """Discover DCS World installation directories.
+
+    When ``aircraft_id`` is provided, installs containing that aircraft's
+    ``dcs_install_marker`` are sorted first.
+
+    Args:
+        aircraft_id: Optional registered aircraft ID to prioritize.
 
     Returns:
         Deduplicated list of candidate DCS World root directories.
     """
-    candidates: list[Path] = []
+    marker: Path | None = None
+    if aircraft_id:
+        marker = get_aircraft(aircraft_id).metadata.dcs_install_marker
 
+    candidates: list[Path] = []
     if sys.platform == "win32":
         import winreg
 
@@ -326,7 +260,9 @@ def detect_dcs_install_dirs() -> list[Path]:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
                 steam_path, _ = winreg.QueryValueEx(key, "SteamPath")
                 if steam_path:
-                    _add_unique_dir(candidates, Path(steam_path) / "steamapps" / "common" / "DCSWorld")
+                    _add_unique_dir(
+                        candidates, Path(steam_path) / "steamapps" / "common" / "DCSWorld"
+                    )
         except OSError:
             pass
 
@@ -345,27 +281,38 @@ def detect_dcs_install_dirs() -> list[Path]:
         ):
             _add_unique_dir(candidates, root / rel)
 
-    # Keep dirs that either contain C-130J definitions.lua or bin/DCS.exe.
-    valid = [
-        d for d in candidates
-        if (d / REL_DEFS_PATH).is_file() or (d / "bin" / "DCS.exe").is_file() or (d / "bin-mt" / "DCS.exe").is_file()
-    ]
-    # Sort installs that actually have the C-130J module first.
-    valid.sort(key=lambda d: (0 if (d / REL_DEFS_PATH).is_file() else 1, str(d).lower()))
+    valid = [d for d in candidates if _is_dcs_root(d, marker)]
+    valid.sort(
+        key=lambda d: (
+            0 if (marker is not None and (d / marker).is_file()) else 1,
+            str(d).lower(),
+        )
+    )
     return valid
-
-
-def get_definitions_path(dcs_install_dir: Path | None) -> Path | None:
-    """Return the path to ``CNI_MU/definitions.lua`` inside ``dcs_install_dir`` if present."""
-    if dcs_install_dir is None:
-        return None
-    target = dcs_install_dir / REL_DEFS_PATH
-    return target if target.is_file() else None
 
 
 def short_sha256(path: Path) -> str:
     """Compute the first 12 lowercase hex characters of a file's SHA-256 digest."""
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------------------
+# Generic Game Patch manager (driven by each module's GamePatchSpec)
+# ---------------------------------------------------------------------------
+
+
+def _build_patch_block_re(spec: GamePatchSpec) -> re.Pattern[str]:
+    """Compile a regex matching one aircraft's delimited game patch block."""
+    return re.compile(
+        r"(?:\r?\n)?"
+        + re.escape(spec.start_marker)
+        + r"(?:\r?\n"
+        + re.escape(spec.no_eof_nl_tag)
+        + r")?.*?"
+        + re.escape(spec.end_marker)
+        + r"(?:\r?\n)?",
+        re.DOTALL,
+    )
 
 
 def _read_exact_text(path: Path) -> str:
@@ -378,20 +325,14 @@ def _write_exact_text(path: Path, text: str) -> None:
     path.write_bytes(text.encode("latin-1"))
 
 
-def _remove_patch_text(content: str) -> tuple[str, bool]:
-    """Strip the delimited DCS GlassPad patch block from ``definitions.lua`` text.
-
-    Args:
-        content: Raw ISO-8859-1 text of ``definitions.lua``.
-
-    Returns:
-        Tuple ``(cleaned_text, changed)``.
-    """
-    match = _PATCH_BLOCK_RE.search(content)
+def _remove_patch_text(content: str, spec: GamePatchSpec) -> tuple[str, bool]:
+    """Strip one module's delimited patch block from raw file text."""
+    pattern = _build_patch_block_re(spec)
+    match = pattern.search(content)
     if match is None:
         return content, False
     block = match.group(0)
-    had_no_eof_nl = NO_EOF_NL_TAG in block
+    had_no_eof_nl = spec.no_eof_nl_tag in block
     prefix = content[: match.start()]
     suffix = content[match.end() :]
 
@@ -403,31 +344,16 @@ def _remove_patch_text(content: str) -> tuple[str, bool]:
     return prefix + suffix, True
 
 
-def _add_patch_text(content: str) -> tuple[str, bool]:
-    """Append the UUID-preserving Lua patch block to ``definitions.lua`` text.
-
-    Args:
-        content: Raw ISO-8859-1 text of ``definitions.lua``.
-
-    Returns:
-        Tuple ``(patched_text, changed)``.
-
-    Raises:
-        ValueError: If ``content`` does not resemble C-130J ``CNI_MU/definitions.lua``.
-    """
-    if "function add_cni_el" not in content or "function add_cni_toggle" not in content:
-        raise ValueError(
-            "Target file does not look like DCS C-130J CNI_MU/definitions.lua "
-            "(missing add_cni_el / add_cni_toggle)."
-        )
-
-    base_text, _ = _remove_patch_text(content)
+def _add_patch_text(content: str, spec: GamePatchSpec) -> tuple[str, bool]:
+    """Append one module's reversible Lua patch block to raw file text."""
+    spec.validate_target(content)
+    base_text, _ = _remove_patch_text(content, spec)
     eol = "\r\n" if "\r\n" in base_text else "\n"
     no_eof_nl = not base_text.endswith("\n")
 
-    lines = LUA_PATCH_BLOCK.replace("\r\n", "\n").rstrip("\n").split("\n")
+    lines = spec.lua_block.replace("\r\n", "\n").rstrip("\n").split("\n")
     if no_eof_nl:
-        lines.insert(1, NO_EOF_NL_TAG)
+        lines.insert(1, spec.no_eof_nl_tag)
 
     patch_body = eol.join(lines)
     sep = eol if no_eof_nl else ""
@@ -435,179 +361,237 @@ def _add_patch_text(content: str) -> tuple[str, bool]:
     return new_text, (new_text != content)
 
 
-def is_definitions_patched(defs_path: Path) -> bool:
-    """Return True if ``definitions.lua`` currently contains our patch block."""
-    if not defs_path.is_file():
+def get_patch_target_path(dcs_install_dir: Path | None, aircraft_id: str) -> Path | None:
+    """Return the target game-patch file path for ``aircraft_id`` if present.
+
+    Args:
+        dcs_install_dir: DCS World root directory, or ``None``.
+        aircraft_id: Registered aircraft ID.
+
+    Returns:
+        Absolute path to the patch target file, or ``None`` if unsupported or missing.
+    """
+    spec = get_aircraft(aircraft_id).metadata.game_patch
+    if spec is None or dcs_install_dir is None:
+        return None
+    target = dcs_install_dir / spec.relative_path
+    return target if target.is_file() else None
+
+
+def is_game_patch_installed(dcs_install_dir: Path | None, aircraft_id: str) -> bool:
+    """Return True if ``aircraft_id``'s game patch is currently applied.
+
+    Args:
+        dcs_install_dir: DCS World root directory, or ``None``.
+        aircraft_id: Registered aircraft ID.
+
+    Returns:
+        True when both patch start and end markers exist in the target file.
+    """
+    spec = get_aircraft(aircraft_id).metadata.game_patch
+    target = get_patch_target_path(dcs_install_dir, aircraft_id)
+    if spec is None or target is None:
         return False
-    text = _read_exact_text(defs_path)
-    return PATCH_START_MARKER in text and PATCH_END_MARKER in text
+    text = _read_exact_text(target)
+    return spec.start_marker in text and spec.end_marker in text
 
 
-def apply_patch_direct(defs_path: Path) -> bool:
-    """Patch ``definitions.lua`` directly without elevation (may raise ``PermissionError``).
+def apply_patch_direct(target_path: Path, aircraft_id: str) -> bool:
+    """Apply ``aircraft_id``'s game patch directly without elevation.
 
     Args:
-        defs_path: Absolute path to ``CNI_MU/definitions.lua``.
+        target_path: Absolute path to the target DCS Lua file.
+        aircraft_id: Registered aircraft ID owning the ``GamePatchSpec``.
 
     Returns:
-        True if the file was modified, False if it was already patched identically.
-    """
-    content = _read_exact_text(defs_path)
-    new_content, changed = _add_patch_text(content)
-    if changed:
-        _write_exact_text(defs_path, new_content)
-    return changed
-
-
-def remove_patch_direct(defs_path: Path) -> bool:
-    """Unpatch ``definitions.lua`` directly without elevation (may raise ``PermissionError``).
-
-    Args:
-        defs_path: Absolute path to ``CNI_MU/definitions.lua``.
-
-    Returns:
-        True if the patch block was removed, False if already vanilla.
-    """
-    content = _read_exact_text(defs_path)
-    new_content, changed = _remove_patch_text(content)
-    if changed:
-        _write_exact_text(defs_path, new_content)
-    return changed
-
-
-def _run_elevated_file_op(flag: str, defs_path: Path, expect_patched: bool) -> None:
-    """Invoke our own exe/script via Windows UAC to patch or unpatch a protected DCS folder.
-
-    Args:
-        flag: CLI flag (``"--elevated-patch"`` or ``"--elevated-unpatch"``).
-        defs_path: Target ``definitions.lua`` path.
-        expect_patched: Expected patched state once the elevated helper finishes.
+        True if the file changed, False if it was already patched identically.
 
     Raises:
-        PermissionError: If not on Windows, user cancels UAC, or operation did not take effect.
+        ValueError: If the aircraft has no ``game_patch`` spec or target validation fails.
     """
+    spec = get_aircraft(aircraft_id).metadata.game_patch
+    if spec is None:
+        raise ValueError(f"Aircraft {aircraft_id!r} does not define a game patch.")
+    content = _read_exact_text(target_path)
+    new_content, changed = _add_patch_text(content, spec)
+    if changed:
+        _write_exact_text(target_path, new_content)
+    return changed
+
+
+def remove_patch_direct(target_path: Path, aircraft_id: str) -> bool:
+    """Remove ``aircraft_id``'s game patch directly without elevation.
+
+    Args:
+        target_path: Absolute path to the target DCS Lua file.
+        aircraft_id: Registered aircraft ID owning the ``GamePatchSpec``.
+
+    Returns:
+        True if the patch block was removed, False if already unpatched.
+
+    Raises:
+        ValueError: If the aircraft has no ``game_patch`` spec.
+    """
+    spec = get_aircraft(aircraft_id).metadata.game_patch
+    if spec is None:
+        raise ValueError(f"Aircraft {aircraft_id!r} does not define a game patch.")
+    content = _read_exact_text(target_path)
+    new_content, changed = _remove_patch_text(content, spec)
+    if changed:
+        _write_exact_text(target_path, new_content)
+    return changed
+
+
+def _run_elevated_file_op(
+    flag: str,
+    target_path: Path,
+    aircraft_id: str,
+    expect_patched: bool,
+) -> None:
+    """Invoke our own exe/script via Windows UAC to patch or unpatch a protected DCS folder."""
     if sys.platform != "win32":
-        raise PermissionError(f"Permission denied writing {defs_path}")
+        raise PermissionError(f"Permission denied writing {target_path}")
+
+    spec = get_aircraft(aircraft_id).metadata.game_patch
+    if spec is None:
+        raise ValueError(f"Aircraft {aircraft_id!r} does not define a game patch.")
 
     if getattr(sys, "frozen", False):
         exe = sys.executable
-        params = f'{flag} "{defs_path}"'
+        params = f'{flag} "{target_path}" --aircraft "{aircraft_id}"'
     else:
         entry = Path(__file__).resolve().parent.parent / "run_server.py"
         exe = sys.executable
-        params = f'"{entry}" {flag} "{defs_path}"'
+        params = f'"{entry}" {flag} "{target_path}" --aircraft "{aircraft_id}"'
 
-    # ShellExecuteW returns > 32 on success, <= 32 on error (e.g. 5 / 1223 when cancelled).
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 0)
     if rc <= 32:
         raise PermissionError(
-            "Administrator permission was declined or failed when updating definitions.lua."
+            f"Administrator permission was declined or failed when updating {target_path.name}."
         )
 
-    # Poll briefly until the elevated process completes the file update.
     deadline = time.monotonic() + 15.0
     while time.monotonic() < deadline:
         try:
-            if is_definitions_patched(defs_path) == expect_patched:
+            text = _read_exact_text(target_path)
+            has_patch = spec.start_marker in text and spec.end_marker in text
+            if has_patch == expect_patched:
                 return
         except OSError:
             pass
         time.sleep(0.2)
 
-    raise PermissionError(
-        f"Timed out waiting for elevated update to {defs_path}."
-    )
+    raise PermissionError(f"Timed out waiting for elevated update to {target_path}.")
 
 
-def patch_definitions_file(defs_path: Path) -> bool:
-    """Patch ``definitions.lua``, requesting Windows UAC elevation only if write-protected.
+def patch_aircraft_files(dcs_install_dir: Path, aircraft_id: str) -> bool:
+    """Patch ``aircraft_id``'s target DCS file, requesting UAC only if write-protected.
 
     Args:
-        defs_path: Absolute path to ``CNI_MU/definitions.lua``.
+        dcs_install_dir: DCS World root directory.
+        aircraft_id: Registered aircraft ID.
 
     Returns:
-        True if the file changed, False if it was already patched identically.
+        True if the file was modified, False if already patched.
     """
-    if is_definitions_patched(defs_path):
+    target = get_patch_target_path(dcs_install_dir, aircraft_id)
+    if target is None:
+        raise ValueError(f"Patch target file for {aircraft_id!r} not found under {dcs_install_dir}.")
+    if is_game_patch_installed(dcs_install_dir, aircraft_id):
         return False
     try:
-        return apply_patch_direct(defs_path)
+        return apply_patch_direct(target, aircraft_id)
     except PermissionError:
-        _run_elevated_file_op("--elevated-patch", defs_path, expect_patched=True)
+        _run_elevated_file_op("--elevated-patch", target, aircraft_id, expect_patched=True)
         return True
 
 
-def unpatch_definitions_file(defs_path: Path) -> bool:
-    """Restore ``definitions.lua`` to exact vanilla bytes, elevating only if write-protected.
+def unpatch_aircraft_files(dcs_install_dir: Path | None, aircraft_id: str) -> bool:
+    """Revert ``aircraft_id``'s target DCS file byte-for-byte, elevating only if needed.
 
     Args:
-        defs_path: Absolute path to ``CNI_MU/definitions.lua``.
+        dcs_install_dir: DCS World root directory (or ``None``).
+        aircraft_id: Registered aircraft ID.
 
     Returns:
-        True if the patch was removed, False if it was already unpatched.
+        True if the patch was removed, False if absent or not patched.
     """
-    if not is_definitions_patched(defs_path):
+    if dcs_install_dir is None:
+        return False
+    target = get_patch_target_path(dcs_install_dir, aircraft_id)
+    if target is None or not is_game_patch_installed(dcs_install_dir, aircraft_id):
         return False
     try:
-        return remove_patch_direct(defs_path)
+        return remove_patch_direct(target, aircraft_id)
     except PermissionError:
-        _run_elevated_file_op("--elevated-unpatch", defs_path, expect_patched=False)
+        _run_elevated_file_op("--elevated-unpatch", target, aircraft_id, expect_patched=False)
         return True
+
+
+# ---------------------------------------------------------------------------
+# Export.lua & Saved Games\Scripts\dcs-glasspad\ installer
+# ---------------------------------------------------------------------------
 
 
 def _strip_export_hooks(content: str) -> str:
-    """Remove marked DCS GlassPad blocks and single-line ``dcs_glasspad_export.lua`` hooks.
-
-    Leaves all other lines (SRS, Tacview, WinWing, DCS-ExportScript, etc.) untouched.
-
-    Args:
-        content: Existing ``Export.lua`` text.
-
-    Returns:
-        Cleaned ``Export.lua`` text.
-    """
+    """Remove marked DCS GlassPad blocks and single-line ``dcs_glasspad_export.lua`` hooks."""
     cleaned = _EXPORT_BLOCK_RE.sub("", content)
     lines = cleaned.splitlines(keepends=True)
     kept = [ln for ln in lines if "dcs_glasspad_export.lua" not in ln.lower()]
     return "".join(kept)
 
 
-def _expected_bundled_lua_relpaths() -> list[Path]:
-    """Return relative Lua script paths expected inside ``Scripts/dcs-glasspad/``.
-
-    Includes the global entry script plus every ``*.lua`` file under the bundled
-    ``lib/`` and ``modules/`` directories. Falls back to core paths if those
-    subdirectories are absent.
-    """
-    relpaths: list[Path] = [Path("dcs_glasspad_export.lua")]
-    for sub in EXPORT_LUA_SUBDIRS:
-        sub_dir = LUA_DIR / sub
-        if sub_dir.is_dir():
-            for src in sorted(sub_dir.glob("*.lua")):
-                relpaths.append(Path(sub) / src.name)
-    return relpaths
-
-
-def is_export_installed(saved_games_dir: Path | None) -> tuple[bool, bool]:
-    """Check whether our export script files and ``Export.lua`` hook are installed.
+def _collect_lua_module_sources(aircraft_ids: Sequence[str] | None = None) -> list[Path]:
+    """Gather all ``*.lua`` export scripts from registered aircraft modules.
 
     Args:
-        saved_games_dir: Path to ``Saved Games/DCS`` (or ``DCS.openbeta``).
+        aircraft_ids: Optional subset of aircraft IDs. When omitted, collects
+            scripts from all discovered aircraft modules.
+
+    Returns:
+        Sorted list of source Lua script paths.
+    """
+    modules = (
+        [get_aircraft(aid) for aid in aircraft_ids]
+        if aircraft_ids is not None
+        else list_aircraft()
+    )
+    sources: list[Path] = []
+    for mod in modules:
+        lua_dir = mod.metadata.lua_dir
+        if lua_dir.is_dir():
+            sources.extend(sorted(lua_dir.glob("*.lua")))
+    return sources
+
+
+def is_export_installed(
+    saved_games_dir: Path | None,
+    aircraft_id: str | None = None,
+) -> tuple[bool, bool]:
+    """Check whether core export scripts, module Lua files, and ``Export.lua`` hook exist.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS`` (or variant).
+        aircraft_id: Optional aircraft ID whose Lua script must be present.
 
     Returns:
         Tuple ``(files_present, hook_present)``.
     """
     if saved_games_dir is None or not saved_games_dir.is_dir():
         return False, False
+
     dest_dir = saved_games_dir / EXPORT_SUBDIR
-    expected = _expected_bundled_lua_relpaths()
+    expected: list[Path] = [Path("dcs_glasspad_export.lua")]
+    lib_dir = LUA_DIR / "lib"
+    if lib_dir.is_dir():
+        for src in sorted(lib_dir.glob("*.lua")):
+            expected.append(Path("lib") / src.name)
+
+    module_sources = _collect_lua_module_sources([aircraft_id] if aircraft_id else None)
+    for src in module_sources:
+        expected.append(Path("modules") / src.name)
+
     files_present = all((dest_dir / rel).is_file() for rel in expected)
-    if files_present and not (LUA_DIR / "modules").is_dir():
-        # Guard against missing bundled subdirectories during minimal layouts.
-        modules_dir = dest_dir / "modules"
-        files_present = (dest_dir / "lib" / "common.lua").is_file() and (
-            modules_dir.is_dir() and any(modules_dir.glob("*.lua"))
-        )
 
     export_lua = saved_games_dir / "Scripts" / "Export.lua"
     hook_present = False
@@ -624,14 +608,7 @@ def is_export_installed(saved_games_dir: Path | None) -> tuple[bool, bool]:
 
 
 def _render_lua_config(settings: RuntimeSettings) -> str:
-    """Generate ``dcs_glasspad_config.lua`` synchronized with ``RuntimeSettings``.
-
-    Args:
-        settings: Active server/UDP configuration from ``config.ini``.
-
-    Returns:
-        Lua configuration script text.
-    """
+    """Generate ``dcs_glasspad_config.lua`` synchronized with ``RuntimeSettings``."""
     template_path = LUA_DIR / "dcs_glasspad_config.lua"
     if template_path.is_file():
         text = template_path.read_text(encoding="utf-8", errors="replace")
@@ -652,16 +629,21 @@ def _render_lua_config(settings: RuntimeSettings) -> str:
     )
 
 
-def install_export_scripts(saved_games_dir: Path, settings: RuntimeSettings) -> list[str]:
-    """Install/update our Lua export scripts and add a clean marked hook to ``Export.lua``.
+def install_export_scripts(
+    saved_games_dir: Path,
+    settings: RuntimeSettings,
+    aircraft_ids: Sequence[str] | None = None,
+) -> list[str]:
+    """Install core Lua runner, shared library, and aircraft module Lua scripts.
 
-    Syncs the global runner, config, ``lib/``, and ``modules/`` subdirectories while
-    leaving unrelated files in ``Scripts/dcs-glasspad/`` (such as
+    Leaves unrelated files in ``Scripts/dcs-glasspad/`` (such as
     ``vdd_options_backup.json``) untouched.
 
     Args:
         saved_games_dir: Path to ``Saved Games/DCS``.
         settings: Active UDP port settings to embed in ``dcs_glasspad_config.lua``.
+        aircraft_ids: Optional subset of aircraft IDs whose Lua scripts to install
+            (defaults to all discovered aircraft).
 
     Returns:
         Human-readable list of performed actions.
@@ -677,16 +659,20 @@ def install_export_scripts(saved_games_dir: Path, settings: RuntimeSettings) -> 
     shutil.copy2(src_export, dest_dir / "dcs_glasspad_export.lua")
     (dest_dir / "dcs_glasspad_config.lua").write_text(_render_lua_config(settings), encoding="utf-8")
 
-    # Replace only lib/ and modules/ cleanly so stale scripts are removed without
-    # touching top-level state files like vdd_options_backup.json.
-    for sub in EXPORT_LUA_SUBDIRS:
-        src_sub = LUA_DIR / sub
-        if not src_sub.is_dir():
-            raise FileNotFoundError(f"Bundled export script folder not found: {src_sub}")
-        dest_sub = dest_dir / sub
-        if dest_sub.exists():
-            shutil.rmtree(dest_sub)
-        shutil.copytree(src_sub, dest_sub)
+    src_lib = LUA_DIR / "lib"
+    if not src_lib.is_dir():
+        raise FileNotFoundError(f"Bundled export library folder not found: {src_lib}")
+    dest_lib = dest_dir / "lib"
+    if dest_lib.exists():
+        shutil.rmtree(dest_lib)
+    shutil.copytree(src_lib, dest_lib)
+
+    dest_modules = dest_dir / "modules"
+    if dest_modules.exists():
+        shutil.rmtree(dest_modules)
+    dest_modules.mkdir(parents=True, exist_ok=True)
+    for src_mod in _collect_lua_module_sources(aircraft_ids):
+        shutil.copy2(src_mod, dest_modules / src_mod.name)
 
     actions.append(f"Installed export scripts -> {dest_dir}")
 
@@ -708,16 +694,7 @@ def install_export_scripts(saved_games_dir: Path, settings: RuntimeSettings) -> 
 
 
 def uninstall_export_scripts(saved_games_dir: Path) -> list[str]:
-    """Remove our hook from ``Export.lua`` and delete ``Scripts/dcs-glasspad/``.
-
-    Never deletes ``Export.lua`` itself if other plugins' hooks remain.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS``.
-
-    Returns:
-        Human-readable list of performed actions.
-    """
+    """Remove our hook from ``Export.lua`` and delete ``Scripts/dcs-glasspad/``."""
     actions: list[str] = []
     export_lua = saved_games_dir / "Scripts" / "Export.lua"
     if export_lua.is_file():
@@ -734,18 +711,13 @@ def uninstall_export_scripts(saved_games_dir: Path) -> list[str]:
     return actions
 
 
-_MULTI_MONITOR_RE = re.compile(r'\["multiMonitorSetup"\]\s*=\s*"([^"]+)"')
+# ---------------------------------------------------------------------------
+# MonitorSetup single point of access (per-module delimited sections)
+# ---------------------------------------------------------------------------
 
 
 def get_active_monitor_setup_name(saved_games_dir: Path) -> str:
-    """Read the active ``multiMonitorSetup`` profile name from ``Config/options.lua``.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS`` (or variant).
-
-    Returns:
-        Lowercase/raw MonitorSetup filename stem (defaults to ``"1camera"``).
-    """
+    """Read the active ``multiMonitorSetup`` profile name from ``Config/options.lua``."""
     options_path = saved_games_dir / "Config" / "options.lua"
     if not options_path.is_file():
         return "1camera"
@@ -777,21 +749,7 @@ def resolve_active_monitor_setup_file(
     saved_games_dir: Path,
     dcs_install_dir: Path | None = None,
 ) -> tuple[Path, Path | None]:
-    """Resolve the target MonitorSetup file in ``Saved Games`` for the active profile.
-
-    If the user already has a custom MonitorSetup file in ``Saved Games``, we
-    inject directly into it (and never delete it on uninstall). If the active
-    profile is a built-in DCS preset (like ``1Camera.lua``), we shadow-copy it
-    into ``Saved Games`` so DCS loads it automatically without modifying the
-    DCS installation or requiring manual selection in Settings.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS``.
-        dcs_install_dir: Optional DCS World installation directory.
-
-    Returns:
-        Tuple ``(target_saved_games_path, builtin_source_path_or_none)``.
-    """
+    """Resolve the target MonitorSetup file in ``Saved Games`` for the active profile."""
     profile_stem = get_active_monitor_setup_name(saved_games_dir)
     sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
 
@@ -808,6 +766,396 @@ def resolve_active_monitor_setup_file(
         return sg_mon_dir / "1Camera.lua", None
 
     return sg_mon_dir / f"{profile_stem}.lua", None
+
+
+def _parse_display_export_envelope(
+    text: str,
+) -> tuple[bool, bool, VddPlacement | None, dict[str, str]]:
+    """Extract envelope flags, saved VDD geometry, and per-module blocks from Lua text.
+
+    Returns:
+        Tuple ``(is_shadow, is_vdd, saved_vdd_placement, module_blocks)`` where
+        ``module_blocks`` maps ``aircraft_id`` to the inner Lua lines between its
+        ``MODULE:<id> START`` and ``END`` markers.
+    """
+    match = _DISPLAY_BLOCK_RE.search(text)
+    if match is None:
+        return False, False, None, {}
+
+    block = match.group(0)
+    is_shadow = DISPLAY_SHADOW_TAG in block
+    is_vdd = DISPLAY_VDD_TAG in block
+
+    vdd_placement: VddPlacement | None = None
+    m_vdd = _VDD_META_RE.search(block)
+    if m_vdd is not None:
+        vdd_placement = VddPlacement(
+            x=int(m_vdd.group(1)),
+            y=int(m_vdd.group(2)),
+            width=int(m_vdd.group(3)),
+            height=int(m_vdd.group(4)),
+            primary_width=int(m_vdd.group(5)),
+            primary_height=int(m_vdd.group(6)),
+            edge=m_vdd.group(7),
+        )
+
+    module_blocks: dict[str, str] = {}
+    for m_mod in _MODULE_BLOCK_RE.finditer(block):
+        module_blocks[m_mod.group(1)] = m_mod.group(2)
+    return is_shadow, is_vdd, vdd_placement, module_blocks
+
+
+def _render_module_viewports_lua(
+    module: AircraftModule,
+    ctx: DisplayLayoutContext,
+    eol: str,
+) -> str:
+    """Render one aircraft module's MonitorSetup viewport statements.
+
+    Calls ``spec.render_lua(ctx)`` when provided; otherwise emits clean
+    side-by-side viewport assignments from ``spec.viewports``.
+    """
+    spec = module.metadata.display_export
+    if spec is None or not spec.viewports:
+        raise ValueError(f"Aircraft {module.metadata.aircraft_id!r} does not define display_export viewports.")
+
+    if spec.render_lua is not None:
+        lines = spec.render_lua(ctx)
+        return eol.join(lines)
+
+    count = len(spec.viewports)
+    if ctx.vdd_placement is not None:
+        vp = ctx.vdd_placement
+        pw = int(vp.primary_width)
+        ph = int(vp.primary_height)
+        vx = int(vp.x)
+        vy = int(vp.y)
+        max_each_w = max(60, int(vp.width) // count)
+        cur_x = vx
+        assignments: list[str] = []
+        max_x = pw
+        max_y = ph
+        for item in spec.viewports:
+            w = min(int(item.vdd_width or ctx.vdd_width), max_each_w)
+            h = min(int(item.vdd_height or ctx.vdd_height), max(40, int(vp.height)))
+            assignments.append(f"        {item.lua_name} = {{ x = {cur_x}, y = {vy}, width = {w}, height = {h} }}")
+            cur_x += w
+            max_x = max(max_x, cur_x)
+            max_y = max(max_y, vy + h)
+        lines = [
+            "do",
+            f"    if screen and screen.width and screen.height and screen.width >= {max_x} and screen.height >= {max_y} then",
+            *assignments,
+            "    end",
+            "end",
+        ]
+        return eol.join(lines)
+
+    # Corner-overlay mode: stack viewports horizontally flush with the bottom-right
+    # corner of Viewports.Center (or full screen if Center is absent).
+    widths = [int(item.overlay_width or ctx.overlay_width) for item in spec.viewports]
+    heights = [int(item.overlay_height or ctx.overlay_height) for item in spec.viewports]
+    total_w = sum(widths)
+    lines = [
+        "do",
+        "    local __main = (Viewports and Viewports.Center) or { x = 0, y = 0, width = screen.width, height = screen.height }",
+    ]
+    offset_from_right = total_w
+    for item, w, h in zip(spec.viewports, widths, heights):
+        lines.append(
+            f"    {item.lua_name} = {{ x = __main.x + __main.width - {offset_from_right}, "
+            f"y = __main.y + __main.height - {h}, width = {w}, height = {h} }}"
+        )
+        offset_from_right -= w
+    lines.append("end")
+    return eol.join(lines)
+
+
+def _render_display_export_envelope(
+    *,
+    is_shadow: bool,
+    vdd_placement: VddPlacement | None,
+    module_blocks: dict[str, str],
+    eol: str,
+) -> str:
+    """Assemble the complete outer GlassPad MonitorSetup block containing all active modules."""
+    lines = [DISPLAY_START_MARKER]
+    if is_shadow:
+        lines.append(DISPLAY_SHADOW_TAG)
+    if vdd_placement is not None:
+        lines.append(DISPLAY_VDD_TAG)
+        lines.append(
+            f"{DISPLAY_VDD_META_PREFIX}{int(vdd_placement.x)},{int(vdd_placement.y)},"
+            f"{int(vdd_placement.width)},{int(vdd_placement.height)},"
+            f"{int(vdd_placement.primary_width)},{int(vdd_placement.primary_height)},"
+            f"{vdd_placement.edge}]"
+        )
+        pw = int(vdd_placement.primary_width)
+        ph = int(vdd_placement.primary_height)
+        req_w = max(pw, int(vdd_placement.x) + int(vdd_placement.width))
+        req_h = max(ph, int(vdd_placement.y) + int(vdd_placement.height))
+        # Guard the shared Viewports.Center override so DCS launches safely if VDD is off.
+        lines.extend(
+            [
+                "do",
+                f"    if screen and screen.width and screen.height and screen.width >= {req_w} and screen.height >= {req_h} then",
+                "        Viewports = Viewports or {}",
+                "        Viewports.Center = {",
+                "            x = 0,",
+                "            y = 0,",
+                f"            width = {pw},",
+                f"            height = {ph},",
+                "            viewDx = 0,",
+                "            viewDy = 0,",
+                f"            aspect = {pw} / {ph},",
+                "        }",
+                "        GU_MAIN_VIEWPORT = Viewports.Center",
+                "        UIMainView = Viewports.Center",
+                "    end",
+                "end",
+            ]
+        )
+
+    for aid in sorted(module_blocks):
+        body = module_blocks[aid].strip("\r\n")
+        lines.append(MODULE_DISPLAY_START_FMT.format(aircraft_id=aid))
+        lines.append(body)
+        lines.append(MODULE_DISPLAY_END_FMT.format(aircraft_id=aid))
+
+    lines.append(DISPLAY_END_MARKER)
+    return eol.join(lines) + eol
+
+
+def get_installed_display_export_modules(saved_games_dir: Path | None) -> set[str]:
+    """Return the set of aircraft IDs currently present inside MonitorSetup files."""
+    installed: set[str] = set()
+    if saved_games_dir is None or not saved_games_dir.is_dir():
+        return installed
+    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
+    if not sg_mon_dir.is_dir():
+        return installed
+    try:
+        for child in sg_mon_dir.iterdir():
+            if not (child.is_file() and child.suffix.lower() == ".lua"):
+                continue
+            text = child.read_text(encoding="utf-8", errors="replace")
+            _is_shadow, _is_vdd, _vdd, mods = _parse_display_export_envelope(text)
+            installed.update(mods.keys())
+    except OSError:
+        pass
+    return installed
+
+
+def is_display_export_installed(
+    saved_games_dir: Path | None,
+    aircraft_id: str | None = None,
+) -> bool:
+    """Return True when MonitorSetup contains our Display Export block (optionally for one aircraft)."""
+    modules = get_installed_display_export_modules(saved_games_dir)
+    if aircraft_id is not None:
+        return aircraft_id.strip().lower() in modules
+    return bool(modules)
+
+
+def is_vdd_display_export_installed(
+    saved_games_dir: Path | None,
+    aircraft_id: str | None = None,
+) -> bool:
+    """Return True when a MonitorSetup file has VDD-mode Display Export enabled."""
+    if saved_games_dir is None or not saved_games_dir.is_dir():
+        return False
+    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
+    if not sg_mon_dir.is_dir():
+        return False
+    try:
+        for child in sg_mon_dir.iterdir():
+            if not (child.is_file() and child.suffix.lower() == ".lua"):
+                continue
+            text = child.read_text(encoding="utf-8", errors="replace")
+            _is_shadow, is_vdd, _vdd, mods = _parse_display_export_envelope(text)
+            if not is_vdd:
+                continue
+            if aircraft_id is None or aircraft_id.strip().lower() in mods:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def install_display_export(
+    saved_games_dir: Path,
+    dcs_install_dir: Path | None = None,
+    *,
+    aircraft_id: str,
+    width: int | None = None,
+    height: int | None = None,
+    vdd_placement: VddPlacement | None = None,
+) -> Path:
+    """Insert or update one aircraft's viewport section inside the active MonitorSetup file.
+
+    Preserves sections belonging to any other aircraft modules already present in
+    the MonitorSetup file. If switching between corner-overlay and Virtual Display
+    modes, any other registered modules sharing the file are re-rendered to match
+    the new layout mode so the entire file stays consistent.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS``.
+        dcs_install_dir: Optional DCS World installation directory (used to shadow-copy
+            built-in presets like ``1Camera.lua`` into ``Saved Games``).
+        aircraft_id: Registered aircraft ID whose section is being written.
+        width: Optional width override per exported viewport.
+        height: Optional height override per exported viewport.
+        vdd_placement: Optional active Virtual Display geometry for off-screen mode.
+
+    Returns:
+        Path to the updated (or shadow-copied) MonitorSetup Lua file.
+    """
+    module = get_aircraft(aircraft_id)
+    spec = module.metadata.display_export
+    if spec is None:
+        raise ValueError(f"Aircraft {aircraft_id!r} does not support Display Export.")
+
+    target, builtin_src = resolve_active_monitor_setup_file(saved_games_dir, dcs_install_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    is_shadow = False
+    if target.is_file():
+        base_text = target.read_text(encoding="utf-8", errors="replace")
+        is_shadow, prev_is_vdd, _prev_vdd, existing_mods = _parse_display_export_envelope(base_text)
+    elif builtin_src is not None and builtin_src.is_file():
+        base_text = builtin_src.read_text(encoding="utf-8", errors="replace")
+        is_shadow = True
+        prev_is_vdd = False
+        existing_mods = {}
+    elif target.name.lower() == "1camera.lua":
+        base_text = _FALLBACK_1CAMERA_LUA
+        is_shadow = True
+        prev_is_vdd = False
+        existing_mods = {}
+    else:
+        raise FileNotFoundError(
+            f"Active MonitorSetup file '{target.name}' was not found in Saved Games or DCS install."
+        )
+
+    eol = "\r\n" if "\r\n" in base_text else "\n"
+    new_is_vdd = vdd_placement is not None
+    registered = discover_aircraft()
+
+    # Keep existing modules; re-render other registered modules if the file's VDD mode changed.
+    updated_mods: dict[str, str] = {}
+    for other_id, other_body in existing_mods.items():
+        if other_id == module.metadata.aircraft_id:
+            continue
+        if prev_is_vdd != new_is_vdd and other_id in registered:
+            other_mod = registered[other_id]
+            other_spec = other_mod.metadata.display_export
+            if other_spec is not None:
+                other_ctx = DisplayLayoutContext(
+                    vdd_placement=vdd_placement,
+                    overlay_width=other_spec.default_overlay_width,
+                    overlay_height=other_spec.default_overlay_height,
+                    vdd_width=other_spec.default_vdd_width,
+                    vdd_height=other_spec.default_vdd_height,
+                )
+                updated_mods[other_id] = _render_module_viewports_lua(other_mod, other_ctx, eol)
+                continue
+        updated_mods[other_id] = other_body
+
+    ctx = DisplayLayoutContext(
+        vdd_placement=vdd_placement,
+        overlay_width=int(width if (width is not None and not new_is_vdd) else spec.default_overlay_width),
+        overlay_height=int(height if (height is not None and not new_is_vdd) else spec.default_overlay_height),
+        vdd_width=int(width if (width is not None and new_is_vdd) else spec.default_vdd_width),
+        vdd_height=int(height if (height is not None and new_is_vdd) else spec.default_vdd_height),
+    )
+    updated_mods[module.metadata.aircraft_id] = _render_module_viewports_lua(module, ctx, eol)
+
+    cleaned = _DISPLAY_BLOCK_RE.sub("", base_text)
+    if cleaned and not cleaned.endswith("\n"):
+        cleaned += eol
+    if cleaned.strip():
+        cleaned += eol
+
+    envelope = _render_display_export_envelope(
+        is_shadow=is_shadow,
+        vdd_placement=vdd_placement,
+        module_blocks=updated_mods,
+        eol=eol,
+    )
+    target.write_text(cleaned + envelope, encoding="utf-8")
+    return target
+
+
+def uninstall_display_export(
+    saved_games_dir: Path,
+    *,
+    aircraft_id: str | None = None,
+) -> list[Path]:
+    """Remove GlassPad's MonitorSetup section for one aircraft or all aircraft.
+
+    Args:
+        saved_games_dir: Path to ``Saved Games/DCS``.
+        aircraft_id: When specified, removes only that aircraft's ``MODULE:<id>``
+            section and preserves any other modules sharing the file. When ``None``,
+            removes the entire GlassPad envelope (or deletes shadow copies).
+
+    Returns:
+        List of modified or deleted MonitorSetup file paths.
+    """
+    touched: list[Path] = []
+    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
+    if not sg_mon_dir.is_dir():
+        return touched
+
+    target_id = aircraft_id.strip().lower() if aircraft_id else None
+
+    for child in list(sg_mon_dir.iterdir()):
+        if not (child.is_file() and child.suffix.lower() == ".lua"):
+            continue
+        try:
+            text = child.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        match = _DISPLAY_BLOCK_RE.search(text)
+        if match is None:
+            continue
+
+        is_shadow, _is_vdd, vdd_placement, mods = _parse_display_export_envelope(text)
+        if target_id is not None:
+            if target_id not in mods:
+                continue
+            mods.pop(target_id, None)
+            if mods:
+                eol = "\r\n" if "\r\n" in text else "\n"
+                cleaned = _DISPLAY_BLOCK_RE.sub("", text)
+                if cleaned and not cleaned.endswith("\n"):
+                    cleaned += eol
+                if cleaned.strip():
+                    cleaned += eol
+                new_env = _render_display_export_envelope(
+                    is_shadow=is_shadow,
+                    vdd_placement=vdd_placement,
+                    module_blocks=mods,
+                    eol=eol,
+                )
+                child.write_text(cleaned + new_env, encoding="utf-8")
+                touched.append(child)
+                continue
+
+        # Either removing everything or the last module was just removed.
+        if is_shadow:
+            child.unlink()
+        else:
+            cleaned = _DISPLAY_BLOCK_RE.sub("", text)
+            child.write_text(cleaned, encoding="utf-8")
+        touched.append(child)
+
+    return touched
+
+
+# ---------------------------------------------------------------------------
+# Virtual Display options.lua backup / restore
+# ---------------------------------------------------------------------------
 
 
 def _find_graphics_block_span(text: str) -> tuple[int, int] | None:
@@ -829,14 +1177,7 @@ def _find_graphics_block_span(text: str) -> tuple[int, int] | None:
 
 
 def read_graphics_options(saved_games_dir: Path) -> dict[str, Any]:
-    """Read ``width``, ``height``, and ``fullScreen`` from ``Config/options.lua``.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS`` (or variant).
-
-    Returns:
-        Dict with keys present among ``"width"``, ``"height"``, and ``"fullScreen"``.
-    """
+    """Read ``width``, ``height``, and ``fullScreen`` from ``Config/options.lua``."""
     options_path = saved_games_dir / "Config" / "options.lua"
     if not options_path.is_file():
         return {}
@@ -874,10 +1215,7 @@ def _write_graphics_options(saved_games_dir: Path, updates: dict[str, Any]) -> b
     eol = "\r\n" if "\r\n" in text else "\n"
     new_block = block
     for key, val in updates.items():
-        if isinstance(val, bool):
-            lua_val = "true" if val else "false"
-        else:
-            lua_val = str(int(val))
+        lua_val = ("true" if val else "false") if isinstance(val, bool) else str(int(val))
         pattern = re.compile(rf'(\["{re.escape(key)}"\]\s*=\s*)(?:\d+|true|false)')
         if pattern.search(new_block):
             new_block = pattern.sub(rf"\g<1>{lua_val}", new_block, count=1)
@@ -899,27 +1237,13 @@ def apply_vdd_graphics_options(
     fallback_w: int | None = None,
     fallback_h: int | None = None,
 ) -> bool:
-    """Back up original graphics options (once) and expand DCS canvas to cover VDD.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS``.
-        total_w: Total borderless canvas width covering primary + virtual display.
-        total_h: Total borderless canvas height covering primary + virtual display.
-        fallback_w: Primary monitor width to back up if ``options.lua`` was already
-            expanded before a backup file existed.
-        fallback_h: Primary monitor height to back up if ``options.lua`` was already
-            expanded before a backup file existed.
-
-    Returns:
-        True if ``options.lua`` was modified.
-    """
+    """Back up original graphics options (once) and expand DCS canvas to cover VDD."""
     backup_path = saved_games_dir / VDD_OPTIONS_BACKUP_REL
     if not backup_path.is_file():
         original = read_graphics_options(saved_games_dir)
         if original:
             orig_w = int(original.get("width", 0))
             orig_h = int(original.get("height", 0))
-            # Avoid backing up an already-expanded VDD canvas when no prior backup exists.
             if (
                 fallback_w is not None
                 and fallback_h is not None
@@ -938,14 +1262,7 @@ def apply_vdd_graphics_options(
 
 
 def restore_vdd_graphics_options(saved_games_dir: Path) -> bool:
-    """Restore original ``options.lua`` resolution/fullscreen from backup if present.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS``.
-
-    Returns:
-        True if original settings were restored and the backup was cleaned up.
-    """
+    """Restore original ``options.lua`` resolution/fullscreen from backup if present."""
     backup_path = saved_games_dir / VDD_OPTIONS_BACKUP_REL
     if not backup_path.is_file():
         return False
@@ -960,328 +1277,56 @@ def restore_vdd_graphics_options(saved_games_dir: Path) -> bool:
     return changed
 
 
-def _render_display_export_block(
-    is_shadow: bool,
-    eol: str,
-    width: int = 120,
-    height: int = 80,
-    vdd_placement: VddPlacement | None = None,
-) -> str:
-    """Build the Lua block adding C-130J-only viewports (overlay or off-screen VDD).
-
-    Uses only ``Viewports``, ``screen``, and local arithmetic so it executes cleanly
-    inside DCS's minimal ``optionsUtils.lua`` sandbox.
-
-    Args:
-        is_shadow: True when injected into a shadow-copied built-in preset that
-            should be deleted completely on uninstall.
-        eol: Line ending style (``"\\r\\n"`` or ``"\\n"``) matching the host file.
-        width: Width in pixels for each exported CNI-MU viewport.
-        height: Height in pixels for each exported CNI-MU viewport.
-        vdd_placement: Optional active Virtual Display placement; when set, locks
-            ``Viewports.Center`` to the primary monitor and places full-size CNI
-            viewports inside the off-screen virtual display.
-
-    Returns:
-        Delimited Lua snippet ready to append at EOF.
-    """
-    lines = [DISPLAY_START_MARKER]
-    if is_shadow:
-        lines.append(DISPLAY_SHADOW_TAG)
-    if vdd_placement is not None:
-        lines.append(DISPLAY_VDD_TAG)
-        pw = int(vdd_placement.primary_width)
-        ph = int(vdd_placement.primary_height)
-        vp_w = min(int(width), max(60, int(vdd_placement.width) // 2))
-        vp_h = min(int(height), max(40, int(vdd_placement.height)))
-        vx = int(vdd_placement.x)
-        vy = int(vdd_placement.y)
-        req_w = max(pw, vx + vp_w * 2)
-        req_h = max(ph, vy + vp_h)
-        lines.extend(
-            [
-                "do",
-                f"    if screen and screen.width and screen.height and screen.width >= {req_w} and screen.height >= {req_h} then",
-                "        Viewports = Viewports or {}",
-                "        Viewports.Center = {",
-                "            x = 0,",
-                "            y = 0,",
-                f"            width = {pw},",
-                f"            height = {ph},",
-                "            viewDx = 0,",
-                "            viewDy = 0,",
-                f"            aspect = {pw} / {ph},",
-                "        }",
-                "        GU_MAIN_VIEWPORT = Viewports.Center",
-                "        UIMainView = Viewports.Center",
-                f"        C130J_PILOT_CNI   = {{ x = {vx}, y = {vy}, width = {vp_w}, height = {vp_h} }}",
-                f"        C130J_COPILOT_CNI = {{ x = {vx + vp_w}, y = {vy}, width = {vp_w}, height = {vp_h} }}",
-                "    end",
-                "end",
-                DISPLAY_END_MARKER,
-            ]
-        )
-    else:
-        lines.extend(
-            [
-                "do",
-                "    local __main = (Viewports and Viewports.Center) or { x = 0, y = 0, width = screen.width, height = screen.height }",
-                f"    local __w = {int(width)}",
-                f"    local __h = {int(height)}",
-                "    local __y = __main.y + __main.height - __h",
-                "    C130J_PILOT_CNI   = { x = __main.x + __main.width - (__w * 2), y = __y, width = __w, height = __h }",
-                "    C130J_COPILOT_CNI = { x = __main.x + __main.width - __w,       y = __y, width = __w, height = __h }",
-                "end",
-                DISPLAY_END_MARKER,
-            ]
-        )
-    return eol.join(lines) + eol
+# ---------------------------------------------------------------------------
+# Status inspection, mode switching & full uninstall
+# ---------------------------------------------------------------------------
 
 
-def is_vdd_display_export_installed(saved_games_dir: Path | None) -> bool:
-    """Return True when the installed Display Export block targets a Virtual Display."""
-    if saved_games_dir is None or not saved_games_dir.is_dir():
-        return False
-    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
-    if not sg_mon_dir.is_dir():
-        return False
-    try:
-        for child in sg_mon_dir.iterdir():
-            if not (child.is_file() and child.suffix.lower() == ".lua"):
-                continue
-            text = child.read_text(encoding="utf-8", errors="replace")
-            if DISPLAY_VDD_TAG in text and DISPLAY_START_MARKER in text:
-                return True
-    except OSError:
-        return False
-    return False
-
-
-_CENTER_WH_RE = re.compile(
-    r"Viewports\.Center\s*=\s*\{[^}]*?\bwidth\s*=\s*(\d+)[^}]*?\bheight\s*=\s*(\d+)",
-    re.DOTALL,
-)
-_PILOT_VP_RE = re.compile(
-    r"C130J_PILOT_CNI\s*=\s*\{\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)\s*,\s*width\s*=\s*(\d+)\s*,\s*height\s*=\s*(\d+)\s*\}"
-)
-
-
-def ensure_vdd_export_screen_guard(saved_games_dir: Path | None) -> list[Path]:
-    """Upgrade legacy unguarded VDD MonitorSetup blocks with a runtime screen-size guard.
-
-    Older builds emitted unconditional off-screen viewports that prevent DCS from
-    launching after the Virtual Display is turned off and ``options.lua`` returns
-    to primary resolution. This rewrites only our delimited block in place.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS`` (or ``None``).
-
-    Returns:
-        List of MonitorSetup ``.lua`` file paths that were upgraded.
-    """
-    upgraded: list[Path] = []
-    if saved_games_dir is None or not saved_games_dir.is_dir():
-        return upgraded
-    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
-    if not sg_mon_dir.is_dir():
-        return upgraded
-
-    for child in list(sg_mon_dir.iterdir()):
-        if not (child.is_file() and child.suffix.lower() == ".lua"):
-            continue
-        try:
-            text = child.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        match = _DISPLAY_BLOCK_RE.search(text)
-        if match is None:
-            continue
-        block = match.group(0)
-        if DISPLAY_VDD_TAG not in block or "screen.width >=" in block:
-            continue
-
-        c_match = _CENTER_WH_RE.search(block)
-        p_match = _PILOT_VP_RE.search(block)
-        if c_match is None or p_match is None:
-            continue
-
-        pw = int(c_match.group(1))
-        ph = int(c_match.group(2))
-        vx = int(p_match.group(1))
-        vy = int(p_match.group(2))
-        vp_w = int(p_match.group(3))
-        vp_h = int(p_match.group(4))
-        is_shadow = DISPLAY_SHADOW_TAG in block
-        eol = "\r\n" if "\r\n" in text else "\n"
-
-        synthetic = VddPlacement(
-            x=vx,
-            y=vy,
-            width=vp_w * 2,
-            height=vp_h,
-            primary_width=pw,
-            primary_height=ph,
-            edge="below" if vy >= ph else "right",
-        )
-        new_block = _render_display_export_block(
-            is_shadow=is_shadow,
-            eol=eol,
-            width=vp_w,
-            height=vp_h,
-            vdd_placement=synthetic,
-        )
-        cleaned = _DISPLAY_BLOCK_RE.sub("", text)
-        if cleaned and not cleaned.endswith("\n"):
-            cleaned += eol
-        if cleaned.strip():
-            cleaned += eol
-        child.write_text(cleaned + new_block, encoding="utf-8")
-        upgraded.append(child)
-
-    return upgraded
-
-
-def is_display_export_installed(saved_games_dir: Path | None) -> bool:
-    """Return True when our viewport block is present in any MonitorSetup Lua file."""
-    if saved_games_dir is None or not saved_games_dir.is_dir():
-        return False
-    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
-    if not sg_mon_dir.is_dir():
-        return False
-    try:
-        for child in sg_mon_dir.iterdir():
-            if not (child.is_file() and child.suffix.lower() == ".lua"):
-                continue
-            text = child.read_text(encoding="utf-8", errors="replace")
-            if DISPLAY_START_MARKER in text and DISPLAY_END_MARKER in text:
-                return True
-    except OSError:
-        return False
-    return False
-
-
-def install_display_export(
-    saved_games_dir: Path,
-    dcs_install_dir: Path | None = None,
-    width: int = 120,
-    height: int = 80,
-    vdd_placement: VddPlacement | None = None,
-) -> Path:
-    """Inject C-130J-only viewports (corner overlay or off-screen VDD) into MonitorSetup.
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS``.
-        dcs_install_dir: Optional DCS World installation directory (used to copy
-            built-in presets like ``1Camera.lua`` cleanly into ``Saved Games``).
-        width: Width in pixels for each exported CNI-MU viewport.
-        height: Height in pixels for each exported CNI-MU viewport.
-        vdd_placement: Optional active Virtual Display placement for off-screen mode.
-
-    Returns:
-        Path to the updated (or shadow-copied) MonitorSetup Lua file.
-    """
-    uninstall_display_export(saved_games_dir)
-
-    target, builtin_src = resolve_active_monitor_setup_file(saved_games_dir, dcs_install_dir)
-    target.parent.mkdir(parents=True, exist_ok=True)
-
-    is_shadow = False
-    if target.is_file():
-        base_text = target.read_text(encoding="utf-8", errors="replace")
-    elif builtin_src is not None and builtin_src.is_file():
-        base_text = builtin_src.read_text(encoding="utf-8", errors="replace")
-        is_shadow = True
-    elif target.name.lower() == "1camera.lua":
-        base_text = _FALLBACK_1CAMERA_LUA
-        is_shadow = True
-    else:
-        raise FileNotFoundError(
-            f"Active MonitorSetup file '{target.name}' was not found in Saved Games or DCS install."
-        )
-
-    eol = "\r\n" if "\r\n" in base_text else "\n"
-    cleaned = _DISPLAY_BLOCK_RE.sub("", base_text)
-    if cleaned and not cleaned.endswith("\n"):
-        cleaned += eol
-    if cleaned.strip():
-        cleaned += eol
-
-    block = _render_display_export_block(
-        is_shadow=is_shadow,
-        eol=eol,
-        width=width,
-        height=height,
-        vdd_placement=vdd_placement,
-    )
-    target.write_text(cleaned + block, encoding="utf-8")
-    return target
-
-
-def uninstall_display_export(saved_games_dir: Path) -> list[Path]:
-    """Remove our injected MonitorSetup block (or delete shadow copies).
-
-    Args:
-        saved_games_dir: Path to ``Saved Games/DCS``.
-
-    Returns:
-        List of modified or deleted MonitorSetup file paths.
-    """
-    touched: list[Path] = []
-    sg_mon_dir = saved_games_dir / MONITOR_SETUP_DIR_REL
-    if not sg_mon_dir.is_dir():
-        return touched
-
-    for child in list(sg_mon_dir.iterdir()):
-        if not (child.is_file() and child.suffix.lower() == ".lua"):
-            continue
-        try:
-            text = child.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        match = _DISPLAY_BLOCK_RE.search(text)
-        if match is None:
-            continue
-        if DISPLAY_SHADOW_TAG in match.group(0):
-            child.unlink()
-            touched.append(child)
-        else:
-            cleaned = _DISPLAY_BLOCK_RE.sub("", text)
-            child.write_text(cleaned, encoding="utf-8")
-            touched.append(child)
-    return touched
-
-
-def _validate_module_id(module_id: str) -> str:
-    """Validate that ``module_id`` exists in ``SUPPORTED_MODULES``."""
-    if module_id not in SUPPORTED_MODULES:
-        raise ValueError(f"Unsupported module: {module_id!r}")
-    return module_id
+def _cleanup_vdd_if_unused(saved_games_dir: Path, actions: list[str]) -> None:
+    """Restore ``options.lua`` and turn off VDD only if no remaining module uses VDD."""
+    if is_vdd_display_export_installed(saved_games_dir):
+        return
+    if restore_vdd_graphics_options(saved_games_dir):
+        actions.append("Restored DCS options.lua resolution.")
+    if is_dcs_running():
+        actions.append("Skipped disabling Virtual Display because DCS is still running.")
+    elif disable_vdd_monitor():
+        actions.append("Disabled Virtual Display monitor.")
 
 
 def inspect_dcs_status(
     saved_games_dir: Path | None,
     dcs_install_dir: Path | None,
-    module_id: str = DEFAULT_MODULE_ID,
+    aircraft_id: str,
 ) -> DcsInstallStatus:
-    """Inspect both DCS directories and summarize the currently active mode.
+    """Inspect both DCS directories and summarize active mode for ``aircraft_id``.
 
     Args:
         saved_games_dir: Selected ``Saved Games/DCS`` directory (or ``None``).
         dcs_install_dir: Selected DCS World installation directory (or ``None``).
-        module_id: Target aircraft module ID from ``SUPPORTED_MODULES``.
+        aircraft_id: Registered aircraft ID.
 
     Returns:
         ``DcsInstallStatus`` snapshot describing installed components and mode.
     """
-    _validate_module_id(module_id)
+    module = get_aircraft(aircraft_id)
     sg_valid = saved_games_dir is not None and saved_games_dir.is_dir()
-    defs_path = get_definitions_path(dcs_install_dir)
-    dcs_valid = defs_path is not None
+    dcs_valid = dcs_install_dir is not None and _is_dcs_root(
+        dcs_install_dir, module.metadata.dcs_install_marker
+    )
+    if dcs_valid and module.metadata.dcs_install_marker is not None and dcs_install_dir is not None:
+        dcs_valid = (dcs_install_dir / module.metadata.dcs_install_marker).is_file()
 
-    export_files, export_hook = is_export_installed(saved_games_dir if sg_valid else None)
-    display_on = is_display_export_installed(saved_games_dir if sg_valid else None)
-    vdd_mode = is_vdd_display_export_installed(saved_games_dir if sg_valid else None)
-    patch_on = is_definitions_patched(defs_path) if defs_path is not None else False
+    export_files, export_hook = is_export_installed(
+        saved_games_dir if sg_valid else None, aircraft_id=module.metadata.aircraft_id
+    )
+    display_on = is_display_export_installed(
+        saved_games_dir if sg_valid else None, aircraft_id=module.metadata.aircraft_id
+    )
+    vdd_mode = is_vdd_display_export_installed(
+        saved_games_dir if sg_valid else None, aircraft_id=module.metadata.aircraft_id
+    )
+    patch_on = is_game_patch_installed(dcs_install_dir, module.metadata.aircraft_id)
 
     if display_on and patch_on:
         active_mode = "mixed"
@@ -1313,61 +1358,66 @@ def apply_export_mode(
     saved_games_dir: Path,
     dcs_install_dir: Path | None,
     settings: RuntimeSettings,
-    module_id: str = DEFAULT_MODULE_ID,
+    *,
+    aircraft_id: str,
     use_vdd: bool = False,
 ) -> list[str]:
-    """Switch DCS cleanly to ``none``, ``display_export``, or ``game_patch``.
+    """Switch ``aircraft_id`` cleanly to ``none``, ``display_export``, or ``game_patch``.
 
-    Installs/updates base export scripts first, then tears down incompatible
-    enhancements so the two modes are never left enabled together.
+    Installs/updates shared export scripts first, then modifies only
+    ``aircraft_id``'s MonitorSetup section and game patch target so other
+    aircraft configurations are never clobbered.
 
     Args:
-        mode: Target mode (``"none"``, ``"display_export"``, or ``"game_patch"``).
+        mode: Target mode supported by ``aircraft_id``.
         saved_games_dir: Valid ``Saved Games/DCS`` directory.
-        dcs_install_dir: DCS World install directory (required for ``game_patch``
-            or if unpatching an existing patch).
+        dcs_install_dir: DCS World install directory (required for ``game_patch``).
         settings: Active runtime UDP settings for ``dcs_glasspad_config.lua``.
-        module_id: Target aircraft module ID from ``SUPPORTED_MODULES``.
-        use_vdd: When True in ``display_export`` mode, installs/enables the
-            Virtual Display Driver and exports full-size CNI viewports off-screen.
+        aircraft_id: Registered aircraft ID to configure.
+        use_vdd: When True in ``display_export`` mode, enables the Virtual Display
+            Driver and exports this aircraft's viewports off-screen.
 
     Returns:
         Human-readable list of performed actions.
 
     Raises:
-        ValueError: If ``mode`` or ``module_id`` is invalid or required directories are missing.
-        PermissionError: If patching/unpatching/VDD install fails due to permissions or UAC cancel.
+        ValueError: If ``mode`` is unsupported or required directories are missing.
+        PermissionError: If patching/unpatching/VDD install fails due to permissions.
     """
-    _validate_module_id(module_id)
-    if mode not in ("none", "display_export", "game_patch"):
-        raise ValueError(f"Unsupported export mode: {mode!r}")
+    module = get_aircraft(aircraft_id)
+    aid = module.metadata.aircraft_id
+    if mode not in module.metadata.supported_modes:
+        raise ValueError(
+            f"Mode {mode!r} is not supported by {aid!r} "
+            f"(supported: {', '.join(module.metadata.supported_modes)})."
+        )
     if not saved_games_dir.is_dir():
         raise ValueError(f"Saved Games folder does not exist: {saved_games_dir}")
 
-    defs_path = get_definitions_path(dcs_install_dir)
-    if mode == "game_patch" and defs_path is None:
-        raise ValueError(
-            "Valid DCS World install folder containing C-130J CNI_MU/definitions.lua is required for Game Patch."
-        )
+    if mode == "game_patch":
+        target = get_patch_target_path(dcs_install_dir, aid)
+        if target is None:
+            raise ValueError(
+                f"Valid DCS World install folder containing {module.metadata.display_name} "
+                "is required for Game Patch."
+            )
 
     actions: list[str] = []
     actions.extend(install_export_scripts(saved_games_dir, settings))
 
     if mode == "none":
-        for p in uninstall_display_export(saved_games_dir):
-            actions.append(f"Removed Display Export -> {p}")
-        if restore_vdd_graphics_options(saved_games_dir):
-            actions.append("Restored DCS options.lua resolution.")
-        if is_dcs_running():
-            actions.append("Skipped disabling Virtual Display because DCS is still running.")
-        elif disable_vdd_monitor():
-            actions.append("Disabled Virtual Display monitor.")
-        if defs_path is not None and unpatch_definitions_file(defs_path):
-            actions.append(f"Removed Game Patch -> {defs_path}")
+        for p in uninstall_display_export(saved_games_dir, aircraft_id=aid):
+            actions.append(f"Removed Display Export ({aid}) -> {p}")
+        _cleanup_vdd_if_unused(saved_games_dir, actions)
+        if unpatch_aircraft_files(dcs_install_dir, aid):
+            actions.append(f"Removed Game Patch ({aid})")
 
     elif mode == "display_export":
-        if defs_path is not None and unpatch_definitions_file(defs_path):
-            actions.append(f"Removed Game Patch -> {defs_path}")
+        spec = module.metadata.display_export
+        if spec is None:
+            raise ValueError(f"Aircraft {aid!r} has no display_export spec.")
+        if unpatch_aircraft_files(dcs_install_dir, aid):
+            actions.append(f"Removed Game Patch ({aid})")
         if use_vdd:
             actions.extend(install_vdd_driver(strip_height=settings.vdd_strip_height))
             placement = enable_vdd_monitor(strip_height=settings.vdd_strip_height)
@@ -1388,40 +1438,32 @@ def apply_export_mode(
             mon_path = install_display_export(
                 saved_games_dir,
                 dcs_install_dir,
-                width=DEFAULT_VDD_VIEWPORT_WIDTH,
-                height=DEFAULT_VDD_VIEWPORT_HEIGHT,
+                aircraft_id=aid,
+                width=spec.default_vdd_width,
+                height=spec.default_vdd_height,
                 vdd_placement=placement,
             )
-            actions.append(f"Installed Virtual Display Export -> {mon_path}")
+            actions.append(f"Installed Virtual Display Export ({aid}) -> {mon_path}")
         else:
-            if restore_vdd_graphics_options(saved_games_dir):
-                actions.append("Restored DCS options.lua resolution.")
-            if is_dcs_running():
-                actions.append("Skipped disabling Virtual Display because DCS is still running.")
-            elif disable_vdd_monitor():
-                actions.append("Disabled Virtual Display monitor.")
             mon_path = install_display_export(
                 saved_games_dir,
                 dcs_install_dir,
+                aircraft_id=aid,
                 width=settings.display_export_width,
                 height=settings.display_export_height,
             )
-            actions.append(f"Installed Display Export -> {mon_path}")
+            actions.append(f"Installed Display Export ({aid}) -> {mon_path}")
+            _cleanup_vdd_if_unused(saved_games_dir, actions)
 
     elif mode == "game_patch":
-        for p in uninstall_display_export(saved_games_dir):
-            actions.append(f"Removed Display Export -> {p}")
-        if restore_vdd_graphics_options(saved_games_dir):
-            actions.append("Restored DCS options.lua resolution.")
-        if is_dcs_running():
-            actions.append("Skipped disabling Virtual Display because DCS is still running.")
-        elif disable_vdd_monitor():
-            actions.append("Disabled Virtual Display monitor.")
-        assert defs_path is not None
-        if patch_definitions_file(defs_path):
-            actions.append(f"Applied Game Patch -> {defs_path}")
+        for p in uninstall_display_export(saved_games_dir, aircraft_id=aid):
+            actions.append(f"Removed Display Export ({aid}) -> {p}")
+        _cleanup_vdd_if_unused(saved_games_dir, actions)
+        assert dcs_install_dir is not None
+        if patch_aircraft_files(dcs_install_dir, aid):
+            actions.append(f"Applied Game Patch ({aid})")
         else:
-            actions.append(f"Game Patch already active -> {defs_path}")
+            actions.append(f"Game Patch already active ({aid})")
 
     return actions
 
@@ -1432,7 +1474,7 @@ def uninstall_all(
     *,
     remove_vdd_driver: bool = False,
 ) -> list[str]:
-    """Remove Display Export, Game Patch, export scripts, and ``Export.lua`` hook.
+    """Remove all GlassPad exports, MonitorSetup sections, scripts, and game patches.
 
     Args:
         saved_games_dir: ``Saved Games/DCS`` directory (if selected).
@@ -1444,7 +1486,7 @@ def uninstall_all(
     """
     actions: list[str] = []
     if saved_games_dir is not None and saved_games_dir.is_dir():
-        for p in uninstall_display_export(saved_games_dir):
+        for p in uninstall_display_export(saved_games_dir, aircraft_id=None):
             actions.append(f"Removed Display Export -> {p}")
         if restore_vdd_graphics_options(saved_games_dir):
             actions.append("Restored DCS options.lua resolution.")
@@ -1460,9 +1502,11 @@ def uninstall_all(
         if remove_vdd_driver:
             actions.extend(uninstall_vdd_driver())
 
-    defs_path = get_definitions_path(dcs_install_dir)
-    if defs_path is not None and unpatch_definitions_file(defs_path):
-        actions.append(f"Removed Game Patch -> {defs_path}")
+    if dcs_install_dir is not None:
+        for mod in list_aircraft():
+            aid = mod.metadata.aircraft_id
+            if mod.metadata.game_patch is not None and unpatch_aircraft_files(dcs_install_dir, aid):
+                actions.append(f"Removed Game Patch ({aid})")
 
     if not actions:
         actions.append("Nothing installed to remove.")

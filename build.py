@@ -35,13 +35,11 @@ REQUIRED_FILES = (
     PROJECT_ROOT / "config.ini",
     PROJECT_ROOT / "assets" / "logo.svg",
     PROJECT_ROOT / "assets" / "logo_transparent.svg",
-    PROJECT_ROOT / "data" / "cni_pages.json",
-    PROJECT_ROOT / "data" / "vanilla_defaults.json",
-    PROJECT_ROOT / "frontend" / "index.html",
+    PROJECT_ROOT / "frontend" / "shared" / "base.css",
+    PROJECT_ROOT / "frontend" / "shared" / "client.js",
     PROJECT_ROOT / "lua" / "dcs_glasspad_export.lua",
     PROJECT_ROOT / "lua" / "dcs_glasspad_config.lua",
     PROJECT_ROOT / "lua" / "lib" / "common.lua",
-    PROJECT_ROOT / "lua" / "modules" / "c130j.lua",
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.cat",
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.dll",
     PROJECT_ROOT / "drivers" / "vdd" / "MttVDD.inf",
@@ -53,8 +51,9 @@ REQUIRED_FILES = (
     PROJECT_ROOT / "docs" / "INSTALL_CN.md",
 )
 
-# Uvicorn, WebSockets, and backend modules loaded dynamically at runtime.
-HIDDEN_IMPORTS = (
+# Uvicorn and WebSocket modules loaded dynamically at runtime.
+# backend.* and aircraft.<id>.* submodules are discovered automatically below.
+BASE_HIDDEN_IMPORTS = (
     "uvicorn.logging",
     "uvicorn.loops",
     "uvicorn.loops.auto",
@@ -75,19 +74,69 @@ HIDDEN_IMPORTS = (
     "websockets.legacy.server",
     "websockets.asyncio",
     "websockets.asyncio.server",
-    "backend.app",
-    "backend.config",
-    "backend.dcs_bridge",
-    "backend.dcs_manager",
-    "backend.display_probe",
-    "backend.gui",
-    "backend.i18n",
-    "backend.highlight_tracker",
-    "backend.protocol",
-    "backend.schema",
-    "backend.vdd_manager",
-    "backend.viewport_stream",
 )
+
+
+def discover_aircraft_ids(selected: list[str] | None = None) -> list[str]:
+    """Discover aircraft package directories under ``aircraft/``.
+
+    Args:
+        selected: Optional explicit subset of aircraft IDs from ``--aircraft``.
+
+    Returns:
+        Sorted list of validated aircraft package directory names.
+
+    Raises:
+        FileNotFoundError: If an explicitly requested aircraft directory is missing.
+        RuntimeError: If no aircraft modules exist at all.
+    """
+    aircraft_root = PROJECT_ROOT / "aircraft"
+    if not aircraft_root.is_dir():
+        raise RuntimeError(f"Aircraft directory not found: {aircraft_root}")
+
+    available = sorted(
+        child.name
+        for child in aircraft_root.iterdir()
+        if child.is_dir()
+        and child.name.isidentifier()
+        and not child.name.startswith("_")
+        and (child / "__init__.py").is_file()
+    )
+    if not available:
+        raise RuntimeError(f"No aircraft modules found under {aircraft_root}")
+
+    if not selected:
+        return available
+
+    requested: list[str] = []
+    for raw in selected:
+        aid = raw.strip().lower()
+        if aid not in available:
+            raise FileNotFoundError(
+                f"Requested aircraft {raw!r} not found. Available: {', '.join(available)}"
+            )
+        if aid not in requested:
+            requested.append(aid)
+    return requested
+
+
+def collect_hidden_imports(aircraft_ids: list[str]) -> list[str]:
+    """Collect dynamic imports for Uvicorn, WebSockets, ``backend.*``, and selected aircraft."""
+    imports = list(BASE_HIDDEN_IMPORTS)
+    backend_dir = PROJECT_ROOT / "backend"
+    for py_file in sorted(backend_dir.glob("*.py")):
+        if py_file.stem != "__init__":
+            imports.append(f"backend.{py_file.stem}")
+
+    imports.append("aircraft")
+    for aid in aircraft_ids:
+        pkg_dir = PROJECT_ROOT / "aircraft" / aid
+        imports.append(f"aircraft.{aid}")
+        for py_file in sorted(pkg_dir.glob("*.py")):
+            if py_file.stem != "__init__":
+                imports.append(f"aircraft.{aid}.{py_file.stem}")
+
+    return imports
 
 # Build-time or non-Windows modules that are not needed inside the server exe.
 EXCLUDED_MODULES = (
@@ -409,8 +458,14 @@ def generate_icons(home_svg_path: Path, transparent_svg_path: Path) -> None:
     )
 
 
-def validate_inputs() -> None:
-    """Confirm PyInstaller is installed and all required project assets exist.
+def validate_inputs(aircraft_ids: list[str] | None = None) -> list[str]:
+    """Confirm PyInstaller is installed and all core + aircraft assets exist.
+
+    Args:
+        aircraft_ids: Optional explicit list of aircraft IDs to bundle.
+
+    Returns:
+        Validated list of aircraft IDs to include in the release.
 
     Raises:
         RuntimeError: If PyInstaller cannot be imported in the active interpreter.
@@ -424,19 +479,30 @@ def validate_inputs() -> None:
             f"Install it with: {sys.executable} -m pip install pyinstaller"
         ) from exc
 
+    resolved_ids = discover_aircraft_ids(aircraft_ids)
     missing = [path for path in REQUIRED_FILES if not path.exists()]
+    for aid in resolved_ids:
+        pkg_dir = PROJECT_ROOT / "aircraft" / aid
+        for req in (pkg_dir / "__init__.py", pkg_dir / "frontend", pkg_dir / "lua"):
+            if not req.exists():
+                missing.append(req)
+        if not list((pkg_dir / "lua").glob("*.lua")):
+            missing.append(pkg_dir / "lua" / "*.lua")
+
     if missing:
         formatted = "\n  - ".join(str(p) for p in missing)
         raise FileNotFoundError(f"Missing required build inputs:\n  - {formatted}")
+    return resolved_ids
 
 
-def run_pyinstaller(name: str, work_root: Path, clean: bool) -> Path:
+def run_pyinstaller(name: str, work_root: Path, clean: bool, aircraft_ids: list[str]) -> Path:
     """Build the single-file executable with PyInstaller.
 
     Args:
         name: Base executable filename (without ``.exe`` on Windows).
         work_root: Temporary directory for PyInstaller spec, work, and dist output.
         clean: Whether to pass ``--clean`` to wipe PyInstaller's cache first.
+        aircraft_ids: Aircraft module IDs to bundle inside the executable.
 
     Returns:
         Path to the generated executable binary.
@@ -473,17 +539,19 @@ def run_pyinstaller(name: str, work_root: Path, clean: bool) -> Path:
         "--add-data",
         f"{PROJECT_ROOT / 'frontend'}{sep}frontend",
         "--add-data",
-        f"{PROJECT_ROOT / 'data' / 'cni_pages.json'}{sep}data",
-        "--add-data",
-        f"{PROJECT_ROOT / 'data' / 'vanilla_defaults.json'}{sep}data",
-        "--add-data",
         f"{PROJECT_ROOT / 'lua'}{sep}lua",
         "--add-data",
         f"{PROJECT_ROOT / 'drivers' / 'vdd'}{sep}drivers/vdd",
     ]
+    for aid in aircraft_ids:
+        pkg_dir = PROJECT_ROOT / "aircraft" / aid
+        for sub in ("data", "frontend", "lua"):
+            sub_dir = pkg_dir / sub
+            if sub_dir.is_dir():
+                cmd.extend(["--add-data", f"{sub_dir}{sep}aircraft/{aid}/{sub}"])
     if clean:
         cmd.append("--clean")
-    for mod in HIDDEN_IMPORTS:
+    for mod in collect_hidden_imports(aircraft_ids):
         cmd.extend(["--hidden-import", mod])
     for mod in EXCLUDED_MODULES:
         cmd.extend(["--exclude-module", mod])
@@ -510,12 +578,13 @@ def run_pyinstaller(name: str, work_root: Path, clean: bool) -> Path:
     return exe_path
 
 
-def assemble_release(exe_path: Path, release_dir: Path) -> None:
+def assemble_release(exe_path: Path, release_dir: Path, aircraft_ids: list[str]) -> None:
     """Populate the release directory with the exe, configs, Lua scripts, and guides.
 
     Args:
         exe_path: Path to the freshly built PyInstaller executable.
         release_dir: Target folder (recreated cleanly before copying).
+        aircraft_ids: Aircraft module IDs whose Lua export scripts are copied.
     """
     if release_dir.exists():
         shutil.rmtree(release_dir)
@@ -530,8 +599,15 @@ def assemble_release(exe_path: Path, release_dir: Path) -> None:
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_EN.md", release_dir / "INSTALL_EN.md")
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_CN.md", release_dir / "INSTALL_CN.md")
 
-    # Copy the entire lua/ tree (runner, config, lib/, and modules/).
+    # Copy the shared lua/ runner + lib/ and gather modules/*.lua from each bundled aircraft.
     shutil.copytree(PROJECT_ROOT / "lua", scripts_dir, dirs_exist_ok=True)
+    modules_dest = scripts_dir / "modules"
+    modules_dest.mkdir(parents=True, exist_ok=True)
+    for aid in aircraft_ids:
+        src_lua_dir = PROJECT_ROOT / "aircraft" / aid / "lua"
+        if src_lua_dir.is_dir():
+            for lua_file in sorted(src_lua_dir.glob("*.lua")):
+                shutil.copy2(lua_file, modules_dest / lua_file.name)
 
     vdd_dest = release_dir / "drivers" / "vdd"
     vdd_dest.mkdir(parents=True, exist_ok=True)
@@ -632,6 +708,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Regenerate Windows, favicon, and iPad/PWA icons from assets/logo.svg without building the exe.",
     )
+    parser.add_argument(
+        "--aircraft",
+        action="append",
+        default=None,
+        help="Bundle only the specified aircraft ID (repeatable; defaults to all under aircraft/).",
+    )
     return parser.parse_args(argv)
 
 
@@ -656,15 +738,20 @@ def main(argv: list[str] | None = None) -> int:
             generate_icons(logo_svg, logo_transparent_svg)
             return 0
 
-        validate_inputs()
+        aircraft_ids = validate_inputs(args.aircraft)
         generate_icons(logo_svg, logo_transparent_svg)
         work_root = PROJECT_ROOT / "build"
         output_dir = args.output_dir.resolve()
         release_dir = output_dir / args.name
         zip_path = None if args.no_zip else output_dir / f"{args.name}.zip"
 
-        exe_path = run_pyinstaller(name=args.name, work_root=work_root, clean=not args.no_clean)
-        assemble_release(exe_path=exe_path, release_dir=release_dir)
+        exe_path = run_pyinstaller(
+            name=args.name,
+            work_root=work_root,
+            clean=not args.no_clean,
+            aircraft_ids=aircraft_ids,
+        )
+        assemble_release(exe_path=exe_path, release_dir=release_dir, aircraft_ids=aircraft_ids)
         if zip_path is not None:
             create_zip_archive(release_dir=release_dir, zip_path=zip_path)
 
