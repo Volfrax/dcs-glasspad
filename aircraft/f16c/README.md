@@ -1,64 +1,96 @@
 # F-16C Block 50 — Volfrax (experimental)
 
-A community-contributed F-16C Block 50 touch panel for DCS GlassPad.
+A community-contributed **F-16C Block 50** touch panel for DCS GlassPad. It turns a tablet or another browser into a supplementary set of F-16C cockpit controls while DCS is running.
 
 **Created by Volfrax and ChatGPT (AI-assisted).**
 
-> **Status — work in progress.** The MFD and EHSI pictures in this module are **obtained by display capture, not produced by a final or native cockpit-texture path**. DCS exports three instruments through a dedicated MonitorSetup profile; Windows Graphics Capture reads only those three exported tiles from the DCS window and the browser displays them. The implementation is being shared as an experimental contribution for review and testing. Real-device Safari, live RWR angles and some DCS controls still need verification.
+> [!IMPORTANT]
+> **Status — work in progress / not the final result.** The **MFD and EHSI pictures are obtained by display capture**: DCS exports three instruments through a dedicated MonitorSetup profile; Windows Graphics Capture reads those three exported tiles from the DCS window and the browser displays them. This is an experimental, interim display-capture path, **not** a final result or a native cockpit-texture implementation. Real-device Safari, live RWR angles and some DCS controls still need verification.
 
-## What is included
+## Preview / 效果图
 
-- A complete `aircraft/f16c/` plugin: F-16C control commands, the DED page-position map, a Lua exporter, the frontend and a `DisplayExportSpec` extension.
-- MFD LEFT, MFD RIGHT and EHSI video from DCS's own viewports. No DCS game files or cockpit scripts are modified. A free edge around the DCS render window is required; no physical second screen or virtual display driver is required.
-- An optional display-export layout for F-16C: the DCS window is made large enough to hold a 3 × 1 instrument strip just outside the occupied desktop, and only those tiles are copied to PNG frames at a target of 30 FPS. Mouse, keyboard and DCS renderer hot paths are not patched. ReShade and VDD are not required or used.
-- Touch controls for the ICP/comm/nav panel, dual MFD bezels, RWR/EWS and fuel panel, plus the wing/centre selector. Tap a detent or drag a switch; short keys keep a 130 ms minimum press. The original F-16C fonts are retained.
-- Three looks on the same fixed-aspect canvas: classic (default), `?style=glasspad` and `?style=clean`. The clean style needs no texture assets.
-- DED fields derived from the local F-16C page definitions (25 × 5 grid, 95 page definitions at the time of writing). Unknown fields display `!`; custom/updated DCS pages may need the table regenerated.
+All images below are **rendered previews using simulated telemetry and placeholder instrument images**, to show the panel layout and the three visual styles. They are not live-flight screenshots. In use, the MFD and EHSI glass is filled by DCS's display-export feed.
 
-### Known limitations
+### Default classic panel
 
-- **Experimental video path.** MFD/EHSI quality is the quality of the DCS display export captured from the window; this is not the final native frame source or the final quality. The development work toward a screen-free/raw-texture output is separate from this PR.
-- **RWR is simplified.** It shows target type/status and bearing only when DCS makes the data available. It first reads `LoGetTWSInfo`; if that is unavailable, it can read populated `RWR_CONTACT` parameters only for matching slots and only when symbols and counts agree. Otherwise it labels contacts `NO BRG` or `UNPAIRED` instead of inventing a direction. The exact F-16 bearing availability and sign convention still need flight verification.
-- Some cockpit controls (for example BRT, CONT and FLIR) may not be modelled by DCS itself. The 30 FPS target has been exercised with synthetic streams in Edge; physical iPad Safari, a long real flight, multiplayer Integrity Check and other GPUs are not yet validated.
-- The DED map and the classic hardware image are derived/contributed assets; see [Credits and assets](#credits-and-assets).
+![Classic F-16C panel — main view](docs/preview/classic-main.png)
+
+### Expand ICP / DED
+
+Tap the bracket button in the lower-right corner of the ICP area (visible in the main view). It enlarges the ICP and DED together, exposes the four thumbwheels and auxiliary switches, and keeps RWR and fuel at the right. Tap the upper-right bracket button to return.
+
+![Classic F-16C panel — expanded ICP and DED](docs/preview/classic-expanded-icp.png)
+
+### Other styles
+
+| Upstream GlassPad palette — add `?style=glasspad` | No textures — add `?style=clean` |
+|---|---|
+| ![GlassPad-palette F-16C panel](docs/preview/glasspad-main.png) | ![Clean F-16C panel](docs/preview/clean-main.png) |
+
+An expanded ICP preview in the GlassPad palette is also available at [glasspad-expanded-icp.png](docs/preview/glasspad-expanded-icp.png).
+
+## What it does
+
+- **Touch controls for the F-16C forward controls:** ICP/COMM/NAV keys and four-way Data Control Switch, both MFD bezels (20 OSB touch targets per side), warning/arm switches, RWR/EWS area, fuel panel and EHSI mode key.
+- **Cockpit feedback in the browser:** DED text, switch positions, fuel readings/needles and a simplified RWR are drawn from DCS export data. MFD LEFT, MFD RIGHT and EHSI are shown as live video from DCS's own viewports.
+- **Fixed-ratio, one-glance layout:** the canvas is always 1200 × 834 logical units (2400 × 1668 backing pixels) scaled uniformly to fit the browser. Buttons stay aligned with the drawn panel at any aspect ratio.
+- **Three looks:** classic (default), upstream GlassPad palette via `?style=glasspad`, and clean via `?style=clean`.
+- **No DCS installation patch:** it uses Saved Games export scripts and a dedicated MonitorSetup profile owned by `backend/dcs_manager.py`. It does not use ReShade, process injection or VDD, and never edits `Cockpit/Scripts` files.
+
+### Panel map and basic use
+
+| Area | What it is for | How to use it |
+|---|---|---|
+| Top row | ROLL / PITCH and MASTER ARM / LASER ARM switches | Tap a detent label or drag vertically. A short flick advances one detent. Switches show the read-back position; the arm position is amber. |
+| Top centre | DED (25 × 5 character display) | Tap the up/down DED arrows below the keypad, or the ICP keys. Unresolved fields show `!`; tiny/dynamic pages depend on the bundled page-position table. |
+| Left and right | MFD LEFT and MFD RIGHT | Each has 20 OSB touch zones around the glass. Presses are momentary and turn grey while held. **Double-tap the glass** to enlarge that MFD; double-tap again to restore. |
+| Centre | ICP keypad and Data Control Switch | Tap a key, or tap/flick the four-way switch (UP / DOWN / RTN / SEQ). For a flick, hold inside the centre, move in a cardinal direction and release. Moving away cancels. The bracket key opens the expanded ICP/DED view. |
+| Centre, expanded | ICP thumbwheels, WX/FLIR, DRIFT C/O, GAIN and WARN RESET | Slide vertically on SYM, BRT, DEPR or CONT to turn; release to coast. Touch again to brake, or pause briefly before lifting for a precise stop. Tapping above/below the wheel's midpoint or using the mouse wheel steps by 5%. Travel stops at both ends, on exit and on disconnect. Tap the DRIFT C/O or GAIN legends, or drag their levers; WARN RESET is momentary. DCS may not model every control's cockpit effect. |
+| Bottom left | RWR (simplified) | Shows bearing-positioned contacts when DCS provides them. Threat letters/numbers are attached only when the observed names/counts agree; otherwise the panel uses `NO BRG` or `UNPAIRED` and never invents a direction. See [RWR limitations](#rwr-limitations). |
+| Bottom centre | EHSI and `M` key | The EHSI glass is live display-export video. `M` sends the cockpit EHSI mode-button press/release. |
+| Bottom right | Fuel total, needles and selector | Total fuel stays visible. Red `A/L` is the wide/long aft-left needle; white `F/R` is the narrow/short forward-right needle (fixed colours); `EXT WING` and `EXT CTR` operate the cockpit fuel selector. |
+
+Buttons are resolved by **name** in `commands.py`; the browser cannot send arbitrary DCS device or command IDs. Momentary keys are released on disconnect, page hide, blur and pointer cancellation so a button does not stay stuck.
 
 ## Requirements
 
 - Windows 10/11 x64 and DCS World with the F-16C module.
-- Python 3.12 x64 with the repository requirements (`pip install -r requirements.txt`, including `windows-capture`).
-- An F-16C display export needs a free edge around the primary display and DCS accepting a window larger than it. If all four edges are occupied, controls still work but video is unavailable.
+- Python 3.12 x64. Install the repository requirements, including the Windows-only `windows-capture==2.0.1` binding.
+- For video, DCS must accept a window larger than the primary display and at least one edge of the primary must be unoccupied. If all four edges are occupied, controls and telemetry still work but MFD/EHSI video is unavailable.
+- A modern browser with Canvas, WebSocket and hardware-accelerated image decoding. Chrome/Edge and iPad Safari are the intended targets; final iPad Safari validation is still pending.
 
-## Running
+## Running and enabling video
 
 From the repository root:
 
 ```powershell
+pip install -r requirements.txt
 python run_server.py --aircraft f16c
 ```
 
-With DCS closed, choose **F-16C Block 50 - Volfrax** and **Display Export**, then apply. The launcher's **Check displays** button reports the proposed off-desktop strip. Start GlassPad before DCS and keep `config.ini`'s `[aircraft] default = f16c`. Leave the single-monitor `1camera` profile intact: a separate `glasspad_f16c.lua` MonitorSetup profile is created, and the previous graphics options are restored when mode **None** is applied. Restore the F-16C dedicated profile before changing another module's display export.
+1. **Close DCS.** In the launcher select **F-16C Block 50 - Volfrax** and first make sure DCS uses its normal single-screen `1camera` preset. The **Check displays** button shows the detected primary display and proposed export edge.
+2. Choose **Display Export** and apply. GlassPad writes a separate `Config/MonitorSetup/glasspad_f16c.lua` profile and the `Scripts/dcs-glasspad/modules/f16c.lua` exporter, after saving the previous `width`, `height`, `fullScreen` and `multiMonitorSetup` values. Other aircraft profiles are untouched. Alternatively choose **None** for controls/DED only.
+3. **Start GlassPad before DCS.** Start DCS and enter an F-16C single-player mission. The video path reads the DCS window with Windows Graphics Capture; bring DCS back into focus to fly.
+4. On the same private LAN open `http://<PC-IP>:8130/aircraft/f16c/` (or `/` when F-16C is the active default). Append `?style=glasspad` or `?style=clean` to change the look.
+5. To stop, close DCS first. Select **None** and apply to remove the dedicated profile and restore the four backed-up graphics options. Before applying another aircraft's display export, restore this F-16C profile first.
 
-Open `http://<PC-LAN-IP>:8130/aircraft/f16c/` (or the active `/` when it is the default aircraft). This is a private-LAN controller; do not expose it to the internet. `?style=glasspad` selects the upstream palette and `?style=clean` removes textures. A hardware-accelerated browser is recommended.
+The browser is a trusted-LAN controller only. Do not port-forward it or expose it to the internet. Changing monitors? Close DCS, reopen GlassPad and check/apply display export again.
 
-## How it works / host additions
+### Display-capture path (what is and is not final)
 
-The aircraft directory follows the normal GlassPad plugin contract (`AircraftModule` / `AircraftBackend`). In addition, this PR proposes generic hooks for modules that want to own their video source and display-profile layout. There is no F-16-specific code in `backend/`:
+- `display.py` plans a free primary edge (right, left, below or above), with three tiles of `min(512, width/3, height/3)` pixels. The DCS window is resized to the combined canvas (for example 3040 × 1440 on a 2560 × 1440 primary) and the three exported squares sit just beyond the occupied desktop.
+- `windows-capture` maps the DCS window and `display.py` copies **only** those three tiles. The full desktop is never sent to the browser. Frames travel over a separate pull-paced `/aircraft/f16c/ws/stream` WebSocket. The target comes from `[display_export] live_feed_fps` (1–60; upstream default 15, tested here at 30) and there is no backlog. Add `[display_export]` → `live_feed_fps = 30` to `config.ini` to use the tested setting.
+- The image therefore has the display-export path's quality and timing, including possible black bezel/margins and capture latency. **It is an interim workaround being shared for review, not the final rendering result.**
 
-- `backend/dcs_manager.py`: a module can declare `DisplayExportSpec` with `edge_plan`, `edge_script`, `describe`, and `legacy_script` callbacks. The manager owns all MonitorSetup/options writes, backs up the four changed options, uses module-scoped profiles/markers, and keeps other aircraft's profiles intact.
-- `backend/app.py`: optional backend callbacks `set_selected`, `require_match`, `release_client`, and `stream_window` let a module maintain its window only when selected, gate commands to matching telemetry, release stuck controls on disconnect, and provide its own pull-paced stream.
-- `backend/gui.py`: shows a module-provided display diagnostic button for such modules and avoids VDD shutdown handling when the module does not use VDD.
-- `requirements.txt`: adds the optional Windows-only capture binding. The C-130J path and its stock VDD/live-feed path are unchanged.
+## RWR limitations
 
-The F-16 display code lives in `aircraft/f16c/display.py`; controls are resolved by name in `aircraft/f16c/commands.py` rather than accepting raw device IDs. The Lua module is read-only: it only reports cockpit indications/parameters and never updates DCS files.
+The RWR is a simplified drawing, not a pixel-accurate ALR-56. It reads TWS bearings when DCS provides them; otherwise it tries only a read-only fallback for populated `RWR_CONTACT` cockpit parameters and pairs labels only when symbols/counts agree. When no valid angle exists, it shows `NO BRG` or `UNPAIRED`. Live F-16C angle availability and sign convention still need flight validation. Do not rely on it as a tactical instrument.
 
-## Validation snapshot
+## Credits, assets and licence
 
-Before this PR was opened, the branch was exercised with synthetic DCS Lua/UDP input, a synthetic three-tile video feed and headless Edge. Tests covered 27 viewport sizes, 40 MFD OSBs, 11 detents, touch/mouse drags, DED text regions, display-profile round-trip/enable/disable in temporary DCS directories, and an approximately 30 FPS simulated stream. The upstream strict JavaScript type check is run on the final PR tree. These are **simulation results only**; they are not a claim that DCS or an iPad has passed final acceptance.
+- **Authors:** Volfrax and ChatGPT (AI-assisted design, implementation and review). Contributed under the repository's **AGPL-3.0** license.
+- `frontend/hardware.png`: supplied and authorised by Volfrax for public redistribution with this contribution under AGPL-3.0 (confirmed before the PR was opened). The classic paint uses only unlabelled hardware shapes from it; no live aircraft values are taken from the reference image.
+- Shared powder-coat/metal textures, fonts, plugin conventions and the C-130J reference module come from upstream DCS GlassPad. DED positions and F-16C command/argument mappings are derived from the locally installed DCS F-16C definitions; they can change with DCS versions.
+- Screenshot files under `docs/preview/` are previews generated from this branch with simulated data; they are not DCS flight captures.
 
-## Credits and assets
-
-- **Authors:** Volfrax and ChatGPT (AI-assisted implementation and review). Contributed under the repository's **AGPL-3.0** license.
-- `frontend/hardware.png`: supplied/authorised by Volfrax for inclusion and redistribution under the project's AGPL-3.0 license (confirmed by Volfrax before this PR was opened). The classic paint uses only unlabelled hardware shapes from that image; all live instrument values are drawn from data/video.
-- Shared powder-coat/metal textures, fonts, layout constraints and plugin conventions come from the upstream project. DED positions and F-16 command/argument mappings are derived from the locally installed DCS F-16C cockpit definitions; review them against the DCS version you use.
-
-This module is not affiliated with or endorsed by Eagle Dynamics. See the repository [LICENSE](../../LICENSE).
+This module is not affiliated with or endorsed by Eagle Dynamics. See the repository [LICENSE](../../LICENSE). For the host-side additions and validation snapshot, see the pull request description and [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md).
