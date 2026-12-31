@@ -1,0 +1,296 @@
+/*
+ * DCS GlassPad — Layered `rocker` primitive (`[data-gp-type="rocker"].gp-layered`).
+ * Skins declare visual tokens instead of rewriting 3D tilt or feathered shadow rules:
+ *   --gp-radius            Outer corner radius (default 0)
+ *   --gp-cap-bg            Flat solid cap background color (default #8c9296)
+ *   --gp-cap-tex-size      Tiled texture size (default 240px 240px)
+ *   --gp-cap-blend         Blend mode combining color + texture (default multiply)
+ *   (Set `background-image: url(...)` directly on `.gp-layer-face` in your skin so
+ *    relative URLs resolve against the skin stylesheet instead of this shared file.)
+ *   --gp-bevel-top / -left / -right / -bottom  Outer bevel borders (default 0)
+ *   --gp-tilt              Half-angle tilt in degrees (default 12deg)
+ *   --gp-tilt-perspective  Split rocker perspective distance (default 360cqh / 360cqw)
+ *   --gp-rest-shadow       Subtle shadow alpha on upper/leading half at rest (default 0.06)
+ *   --gp-press-shadow      Maximum shadow alpha at the pressed end (default 0.16)
+ *   --gp-shadow-feather    Fade across the face (100%) or into a split seam (10%)
+ */
+
+/* Both geometries share the cap finish. Only a single face has four outer edges. */
+:where([data-gp-type="rocker"].gp-layered > .gp-layer-face) {
+  border-radius: var(--gp-radius, 0);
+  border-top: var(--gp-bevel-top, 0);
+  border-bottom: var(--gp-bevel-bottom, 0);
+}
+
+:where(
+  [data-gp-type="rocker"].gp-layered > .gp-layer-face,
+  [data-gp-type="rocker"].gp-layered > :is(.gp-half-a, .gp-half-b) > .gp-layer-face
+) {
+  background-color: var(--gp-cap-bg, #8c9296);
+  background-size: var(--gp-cap-tex-size, 240px 240px);
+  background-blend-mode: var(--gp-cap-blend, multiply);
+  border-left: var(--gp-bevel-left, 0);
+  border-right: var(--gp-bevel-right, 0);
+  overflow: hidden;
+}
+
+:where([data-gp-type="rocker"].gp-layered > .gp-half-a > .gp-layer-face) {
+  border-radius: var(--gp-radius, 0) var(--gp-radius, 0) 0 0;
+  border-top: var(--gp-bevel-top, 0);
+  border-bottom: 0;
+}
+
+:where([data-gp-type="rocker"].gp-layered > .gp-half-b > .gp-layer-face) {
+  border-radius: 0 0 var(--gp-radius, 0) var(--gp-radius, 0);
+  border-top: 0;
+  border-bottom: var(--gp-bevel-bottom, 0);
+}
+
+:where([data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"] > .gp-half-a > .gp-layer-face) {
+  border-radius: var(--gp-radius, 0) 0 0 var(--gp-radius, 0);
+  border-top: var(--gp-bevel-top, 0);
+  border-bottom: var(--gp-bevel-bottom, 0);
+  border-right: 0;
+}
+
+:where([data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"] > .gp-half-b > .gp-layer-face) {
+  border-radius: 0 var(--gp-radius, 0) var(--gp-radius, 0) 0;
+  border-top: var(--gp-bevel-top, 0);
+  border-bottom: var(--gp-bevel-bottom, 0);
+  border-left: 0;
+}
+
+/* Uniform shadow layer feathered only over the last few pixels at the 50% crease. */
+:where([data-gp-type="rocker"].gp-layered > :is(.gp-half-a, .gp-half-b) > .gp-layer-face)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: none;
+}
+
+[data-gp-type="rocker"].gp-layered > .gp-layer-bg {
+  z-index: 1;
+}
+
+[data-gp-type="rocker"].gp-layered > .gp-layer-face {
+  z-index: 2;
+  transform-origin: center center;
+  transition: transform 55ms ease-out, filter 55ms ease-out;
+}
+
+[data-gp-type="rocker"].gp-layered > :is(.gp-half-a, .gp-half-b) {
+  z-index: 2;
+  transition: --gp-half-lift 55ms ease-out, filter 55ms ease-out;
+}
+
+[data-gp-type="rocker"].gp-layered > :is(.gp-half-a, .gp-half-b) > .gp-layer-face {
+  z-index: 1;
+  transition: filter 55ms ease-out;
+}
+
+[data-gp-type="rocker"].gp-layered > :is(.gp-half-a, .gp-half-b) > .gp-layer-content {
+  z-index: 2;
+}
+
+/* Stationary per-state overrides. Hidden until the matching state is active. */
+[data-gp-type="rocker"].gp-layered > :is(.gp-layer-up, .gp-layer-down, .gp-layer-left, .gp-layer-right) {
+  z-index: 3;
+  opacity: 0;
+}
+
+[data-gp-type="rocker"].gp-layered > .gp-layer-content {
+  z-index: 4;
+  transform-origin: center center;
+  transition: transform 55ms ease-out;
+}
+
+[data-gp-type="rocker"].gp-layered > .gp-layer-overlay {
+  z-index: 5;
+}
+
+/* A flat face tapers in perspective while both ends stay on the socket.
+   Animate the taper itself so the length also stays fixed during travel. */
+@property --gp-flat-taper {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+[data-gp-type="rocker"].gp-layered > :is(.gp-layer-face, .gp-layer-content) {
+  --gp-flat-strength: calc(tan(var(--gp-tilt, 12deg)) / (2 * var(--gp-flat-distance, 3.6)));
+  --gp-flat-span: calc(1 - var(--gp-flat-taper) * var(--gp-flat-taper));
+  transition: --gp-flat-taper 55ms ease-out;
+  /* For normalized y from -1 to 1, projection gives (y + k)/(1 + ky).
+     Both endpoints map to themselves. Only the transverse width changes. */
+  transform: translateY(calc(50% * var(--gp-flat-taper))) perspective(100cqh)
+    matrix3d(1,0,0,0, 0,var(--gp-flat-span),calc(-2 * var(--gp-flat-taper)),0, 0,0,1,0, 0,0,0,1);
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"] > :is(.gp-layer-face, .gp-layer-content) {
+  transform: translateX(calc(50% * var(--gp-flat-taper))) perspective(100cqw)
+    matrix3d(var(--gp-flat-span),0,calc(-2 * var(--gp-flat-taper)),0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+}
+
+:where(.gp-layered[data-gp-type="rocker"]:is([data-gp-state="up"], [data-gp-state="left"]) > :is(.gp-layer-face, .gp-layer-content)) {
+  --gp-flat-taper: calc(-1 * var(--gp-flat-strength));
+}
+
+:where(.gp-layered[data-gp-type="rocker"]:is([data-gp-state="down"], [data-gp-state="right"]) > :is(.gp-layer-face, .gp-layer-content)) {
+  --gp-flat-taper: var(--gp-flat-strength);
+}
+
+
+:where(.gp-layered[data-gp-type="rocker"][data-gp-state="up"] > .gp-layer-face) { --gp-shade-angle: 180deg; }
+:where(.gp-layered[data-gp-type="rocker"][data-gp-state="down"] > .gp-layer-face) { --gp-shade-angle: 0deg; }
+:where(.gp-layered[data-gp-type="rocker"][data-gp-state="left"] > .gp-layer-face) { --gp-shade-angle: 90deg; }
+:where(.gp-layered[data-gp-type="rocker"][data-gp-state="right"] > .gp-layer-face) { --gp-shade-angle: 270deg; }
+
+:where(.gp-layered[data-gp-type="rocker"]:is(
+  [data-gp-state="up"], [data-gp-state="down"], [data-gp-state="left"], [data-gp-state="right"]
+) > .gp-layer-face)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    var(--gp-shade-angle),
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) calc(50% - var(--gp-shadow-feather, 100%) / 2),
+    transparent calc(50% + var(--gp-shadow-feather, 100%) / 2)
+  );
+}
+
+/* ---------- 2-Half V-Kinked Rocker (Vertical default) ---------- */
+/* 1px seam overlap prevents sub-pixel 3D gaps from revealing the dark socket. */
+[data-gp-type="rocker"].gp-layered > .gp-half-a {
+  inset: 0 0 calc(50% - 1px) 0;
+  transform-origin: center calc(100% - 1px);
+}
+
+[data-gp-type="rocker"].gp-layered > .gp-half-b {
+  inset: 50% 0 0 0;
+  transform-origin: center top;
+}
+
+/* Keep the hinge fixed and preserve the old depth at the raised edge.
+   At that edge perspective divides by (1 - depth / distance). Scaling
+   the travel axis by that same factor cancels only the length change.
+   tan(atan2(a, b)) gives a unitless ratio for two CSS lengths. */
+@property --gp-half-lift {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+:where(.gp-layered[data-gp-type="rocker"] > :is(.gp-half-a, .gp-half-b)) {
+  --gp-distance: var(--gp-tilt-perspective, 360cqh);
+  --gp-half-length: 50cqh;
+  --gp-span: calc(1 - var(--gp-half-lift) * tan(atan2(var(--gp-half-length), var(--gp-distance))));
+  --gp-depth: calc(var(--gp-hinge-side) * var(--gp-half-lift));
+  transform: perspective(var(--gp-distance))
+    matrix3d(1,0,0,0, 0,var(--gp-span),var(--gp-depth),0, 0,0,1,0, 0,0,0,1);
+}
+
+:where(.gp-layered[data-gp-type="rocker"][data-gp-axis="horizontal"] > :is(.gp-half-a, .gp-half-b)) {
+  --gp-distance: var(--gp-tilt-perspective, 360cqw);
+  --gp-half-length: 50cqw;
+  transform: perspective(var(--gp-distance))
+    matrix3d(var(--gp-span),0,var(--gp-depth),0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+}
+
+:where(.gp-layered[data-gp-type="rocker"] > .gp-half-a) { --gp-hinge-side: -1; }
+:where(.gp-layered[data-gp-type="rocker"] > .gp-half-b) { --gp-hinge-side: 1; }
+
+:where(.gp-layered[data-gp-type="rocker"][data-gp-state="center"] > :is(.gp-half-a, .gp-half-b)) {
+  --gp-half-lift: sin(var(--gp-tilt, 12deg));
+}
+
+/* The pressed half lies flush at zero lift. The other sees twice the angle. */
+:where(
+  .gp-layered[data-gp-type="rocker"]:is([data-gp-state="up"], [data-gp-state="left"]) > .gp-half-b,
+  .gp-layered[data-gp-type="rocker"]:is([data-gp-state="down"], [data-gp-state="right"]) > .gp-half-a
+) {
+  --gp-half-lift: sin(calc(2 * var(--gp-tilt, 12deg)));
+}
+
+
+/* Feathered vertical shadow overlay: upper half keeps subtle downward-facing shadow on center & down. */
+[data-gp-type="rocker"].gp-layered:is([data-gp-state="center"], [data-gp-state="down"]) > .gp-half-a > .gp-layer-face::after {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, var(--gp-rest-shadow, 0.06)) 0%,
+    rgba(0, 0, 0, var(--gp-rest-shadow, 0.06)) calc(100% - var(--gp-shadow-feather, 10%)),
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-state="up"] > .gp-half-a > .gp-layer-face::after {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) 0%,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) calc(100% - var(--gp-shadow-feather, 10%)),
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-state="down"] > .gp-half-b > .gp-layer-face::after {
+  background: linear-gradient(
+    0deg,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) 0%,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) calc(100% - var(--gp-shadow-feather, 10%)),
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* ---------- 2-Half V-Kinked Rocker (Horizontal) ---------- */
+[data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"] > .gp-half-a {
+  inset: 0 calc(50% - 1px) 0 0;
+  transform-origin: calc(100% - 1px) center;
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"] > .gp-half-b {
+  inset: 0 0 0 50%;
+  transform-origin: left center;
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"]:is([data-gp-state="center"], [data-gp-state="right"]) > .gp-half-a > .gp-layer-face::after {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, var(--gp-rest-shadow, 0.06)) 0%,
+    rgba(0, 0, 0, var(--gp-rest-shadow, 0.06)) calc(100% - var(--gp-shadow-feather, 10%)),
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"][data-gp-state="left"] > .gp-half-a > .gp-layer-face::after {
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) 0%,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) calc(100% - var(--gp-shadow-feather, 10%)),
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-axis="horizontal"][data-gp-state="right"] > .gp-half-b > .gp-layer-face::after {
+  background: linear-gradient(
+    270deg,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) 0%,
+    rgba(0, 0, 0, var(--gp-press-shadow, 0.16)) calc(100% - var(--gp-shadow-feather, 10%)),
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* ---------- Stationary State Overrides ---------- */
+[data-gp-type="rocker"].gp-layered[data-gp-state="up"]:has(> .gp-layer-up) > :is(.gp-layer-face, .gp-half-a, .gp-half-b),
+[data-gp-type="rocker"].gp-layered[data-gp-state="down"]:has(> .gp-layer-down) > :is(.gp-layer-face, .gp-half-a, .gp-half-b),
+[data-gp-type="rocker"].gp-layered[data-gp-state="left"]:has(> .gp-layer-left) > :is(.gp-layer-face, .gp-half-a, .gp-half-b),
+[data-gp-type="rocker"].gp-layered[data-gp-state="right"]:has(> .gp-layer-right) > :is(.gp-layer-face, .gp-half-a, .gp-half-b) {
+  opacity: 0;
+}
+
+[data-gp-type="rocker"].gp-layered[data-gp-state="up"] > .gp-layer-up,
+[data-gp-type="rocker"].gp-layered[data-gp-state="down"] > .gp-layer-down,
+[data-gp-type="rocker"].gp-layered[data-gp-state="left"] > .gp-layer-left,
+[data-gp-type="rocker"].gp-layered[data-gp-state="right"] > .gp-layer-right {
+  opacity: 1;
+}

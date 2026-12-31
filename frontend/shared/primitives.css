@@ -1,0 +1,11 @@
+/*
+ * DCS GlassPad — Shared primitive stylesheet entry point.
+ * Each primitive lives in its own file under ./primitives/ for clean maintenance.
+ */
+@import "./primitives/base.css?v=2";
+@import "./primitives/illumination.css?v=2";
+@import "./primitives/button.css?v=2";
+@import "./primitives/rocker.css";
+@import "./primitives/switch.css";
+@import "./primitives/markings.css";
+@import "./primitives/screen.css";

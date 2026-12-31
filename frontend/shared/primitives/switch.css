@@ -1,0 +1,14 @@
+/* The base stays visible. Only the shaft matching the reported position is drawn. */
+:where(.gp-layered[data-gp-type="switch"] > .gp-layer-shaft) {
+  display: none;
+}
+
+:where(
+  .gp-layered[data-gp-type="switch"][data-gp-state="up"] > .gp-layer-shaft[data-gp-position="up"],
+  .gp-layered[data-gp-type="switch"][data-gp-state="center"] > .gp-layer-shaft[data-gp-position="center"],
+  .gp-layered[data-gp-type="switch"][data-gp-state="down"] > .gp-layer-shaft[data-gp-position="down"],
+  .gp-layered[data-gp-type="switch"][data-gp-state="left"] > .gp-layer-shaft[data-gp-position="left"],
+  .gp-layered[data-gp-type="switch"][data-gp-state="right"] > .gp-layer-shaft[data-gp-position="right"]
+) {
+  display: block;
+}

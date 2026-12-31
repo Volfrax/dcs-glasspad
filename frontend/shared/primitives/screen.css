@@ -1,0 +1,43 @@
+/* The root is the visible glass. Keep the bezel outside this isolated stack. */
+:where(.gp-layered[data-gp-type="screen"]) {
+  isolation: isolate;
+  overflow: hidden;
+  cursor: default;
+  background-color: var(--gp-screen-bg, #000);
+}
+
+/* Explicit sizes also cover replaced elements such as canvas and video. */
+:where(.gp-layered[data-gp-type="screen"] > :is(.gp-layer-bg, .gp-layer-media, .gp-layer-content, .gp-layer-overlay)) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+:where(.gp-layered[data-gp-type="screen"] > .gp-layer-bg) {
+  z-index: 0;
+  mix-blend-mode: var(--gp-bg-blend, normal);
+}
+
+:where(.gp-layered[data-gp-type="screen"] > .gp-layer-media) {
+  z-index: 1;
+  pointer-events: none;
+  object-fit: var(--gp-screen-fit, fill);
+  mix-blend-mode: var(--gp-media-blend, normal);
+  filter: var(--gp-media-filter, none);
+}
+
+:where(.gp-layered[data-gp-type="screen"] > .gp-layer-content) {
+  z-index: 2;
+  pointer-events: auto;
+  mix-blend-mode: var(--gp-content-blend, normal);
+  filter: var(--gp-content-filter, none);
+}
+
+:where(.gp-layered[data-gp-type="screen"] > .gp-layer-overlay) {
+  z-index: 3;
+  pointer-events: none;
+  mix-blend-mode: var(--gp-overlay-blend, normal);
+  filter: var(--gp-overlay-filter, none);
+}

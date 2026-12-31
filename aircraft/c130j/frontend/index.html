@@ -15,7 +15,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=3" />
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="stylesheet" href="/static/shared/base.css?v=1" />
-  <link rel="stylesheet" href="/static/shared/controls.css?v=1" />
+  <link rel="stylesheet" href="/static/shared/primitives.css?v=1" />
   <link rel="stylesheet" href="/aircraft/c130j/static/styles.css?v=44" />
 </head>
 <body>
@@ -223,12 +223,12 @@
                 </div>
                 <!-- <div class="ap-micro-lbl afcs-eng-lbl">ENGAGE</div> -->
                 <div class="afcs-flaps-row">
-                  <button class="afcs-eng-btn" id="afcs-eng-p" data-afcs-eng="pilot" data-gp-type="switch_2" data-gp-id="eng-pilot" type="button" aria-label="Pilot AFCS Engage">
+                  <button class="afcs-eng-btn" id="afcs-eng-p" data-afcs-eng="pilot" data-gp-type="switch" data-gp-id="eng-pilot" type="button" aria-label="Pilot AFCS Engage">
                     <span class="flap-socket">
                       <span class="flap-paddle"><span class="flap-edge"></span></span>
                     </span>
                   </button>
-                  <button class="afcs-eng-btn" id="afcs-eng-cp" data-afcs-eng="copilot" data-gp-type="switch_2" data-gp-id="eng-copilot" type="button" aria-label="Copilot AFCS Engage">
+                  <button class="afcs-eng-btn" id="afcs-eng-cp" data-afcs-eng="copilot" data-gp-type="switch" data-gp-id="eng-copilot" type="button" aria-label="Copilot AFCS Engage">
                     <span class="flap-socket">
                       <span class="flap-paddle"><span class="flap-edge"></span></span>
                     </span>
@@ -448,8 +448,6 @@
   </div>
 
   <script src="/static/shared/client.js?v=1"></script>
-  <script src="/static/shared/controls.js?v=1"></script>
-  <script src="/aircraft/c130j/static/ap_panel.js?v=11"></script>
-  <script src="/aircraft/c130j/static/app.js?v=13"></script>
+  <script type="module" src="/aircraft/c130j/static/app.js?v=14"></script>
 </body>
 </html>

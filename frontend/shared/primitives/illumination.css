@@ -1,0 +1,33 @@
+/* A passive lens and a movable cap share the same surface finish. */
+:where(:is([data-gp-type="button"], [data-gp-type="lamp"]).gp-layered > .gp-layer-face) {
+  border-radius: var(--gp-radius, 0);
+  background-color: var(--gp-cap-bg, #2a2d30);
+  background-size: var(--gp-cap-tex-size, 240px 240px);
+  background-blend-mode: var(--gp-cap-blend, multiply);
+  border-top: var(--gp-bevel-top, 0);
+  border-left: var(--gp-bevel-left, 0);
+  border-right: var(--gp-bevel-right, 0);
+  border-bottom: var(--gp-bevel-bottom, 0);
+  box-shadow: var(--gp-shadow-up, none);
+}
+
+/* The generic layer layout makes faces clickable. A lamp never owns input. */
+:where([data-gp-type="lamp"].gp-layered) {
+  cursor: default;
+}
+:where([data-gp-type="lamp"].gp-layered > .gp-layer-face) {
+  pointer-events: none;
+}
+
+/* Fade the text, lens and spill together with the shared .gp-lit opacity.
+   Existing SVG skins can still fade individual children instead. */
+:where(.gp-layered:is([data-gp-type="button"], [data-gp-type="lamp"])
+  > .gp-layer-content > .gp-layer-illuminated.gp-lit) {
+  color: var(--gp-light-color, inherit);
+  background-color: var(--gp-light-bg, transparent);
+  text-shadow: var(--gp-text-glow, none);
+  /* Keep the wrapper transparent for silhouettes. Clip only the child artwork. */
+  filter: var(--gp-shape-glow, none);
+  box-shadow: var(--gp-outer-glow, none);
+  border-radius: var(--gp-radius, 0);
+}

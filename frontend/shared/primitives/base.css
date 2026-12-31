@@ -1,0 +1,92 @@
+/*
+ * DCS GlassPad — Shared base rules for standardized UI primitives.
+ * Loaded first via frontend/shared/primitives.css. Keep aircraft-agnostic.
+ */
+
+/* Input surfaces own their gestures. Screens can still host interactive overlays. */
+:is([data-gp-type="button"], [data-gp-type="rocker"], [data-gp-type="switch"],
+    [data-gp-type="hat_4"], [data-gp-type="selector"],
+    [data-gp-type="scroll_wheel"], [data-gp-type="continuous_dial"]) {
+  touch-action: none;
+  /* The control supplies its own feedback. Suppress Safari's dark tap overlay. */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:is([data-gp-type="lamp"], [data-gp-type="fixed_display"], [data-gp-type="static_artwork"],
+    [data-gp-type="gauge_radial"], [data-gp-type="gauge_linear"]) {
+  pointer-events: none;
+}
+
+/*
+ * Wrapped in :where() so base defaults have (0,0,0) specificity and skins cleanly
+ * override inset, padding, borders, or background without fighting the core.
+ */
+:where(.gp-layered) {
+  /* Let the artwork paint the entire button, including during native activation. */
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  container-type: size;
+  padding: 0;
+  border: 0;
+  border-radius: var(--gp-radius, 0);
+  background: transparent;
+  overflow: visible;
+  outline-offset: 2px;
+  cursor: pointer;
+}
+
+:where(.gp-layered:focus-visible) {
+  outline: 2px solid #7dd3fc;
+}
+
+:where(
+  .gp-layered > :is(
+    .gp-layer-bg,
+    .gp-layer-up,
+    .gp-layer-down,
+    .gp-layer-left,
+    .gp-layer-right,
+    .gp-layer-content,
+    .gp-layer-overlay
+  ),
+  .gp-layered > :is(.gp-half-a, .gp-half-b) > .gp-layer-content,
+  .gp-layered .gp-layer-content > :is(
+    .gp-layer-markings,
+    .gp-layer-illuminated
+  )
+) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Dynamic cap faces and rocker halves accept pointer events (bubbling to root)
+   so 3D-projected/enlarged outer edges remain clickable across the full visual. */
+:where(
+  .gp-layered > :is(.gp-layer-face, .gp-half-a, .gp-half-b),
+  .gp-layered > :is(.gp-half-a, .gp-half-b) > .gp-layer-face
+) {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+
+/* Shared sizing for standalone full-control SVG/image layer files. */
+:where(.gp-layered .gp-svg-layer) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* Shared illumination fade driven by the root's --gp-lit (0..1) property. */
+:where(.gp-layered .gp-lit) {
+  opacity: var(--gp-lit, 0);
+  transition: opacity 45ms linear;
+}
