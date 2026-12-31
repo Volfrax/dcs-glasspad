@@ -12,6 +12,7 @@ from backend.dcs_manager import prepare_reshade
 
 class Ownership(unittest.TestCase):
     def setUp(self):
+        """Create a fresh fake bin tree with a test-only host hash."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
@@ -27,6 +28,14 @@ class Ownership(unittest.TestCase):
         self.enterContext(patch.object(m, "is_dcs_running", return_value=False))
 
     def apply(self, install=True):
+        """Exercise the same preview and deferred action as the desktop window.
+
+        Args:
+            install: Select installation or receipt-based removal.
+
+        Returns:
+            Log messages from the completed operation.
+        """
         return prepare_reshade(self.root, install)[1]()
 
     def test_private(self):

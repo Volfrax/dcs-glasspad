@@ -14,6 +14,8 @@ ADD = "GlassPad.addon64"
 DLL = "dxgi.dll"
 INI = "ReShade.ini"
 DEFAULT = b"[GENERAL]\r\nNoReloadOnInit=1\r\nNoEffectCache=1\r\n\r\n[OVERLAY]\r\nTutorialProgress=4\r\nShowFPS=0\r\nShowClock=0\r\nShowFrameTime=0\r\nShowPresetName=0\r\nShowPresetTransitionMessage=0\r\nShowScreenshotMessage=0\r\n"
+# The add-on varies by toolchain. Store its actual digest in the receipt.
+# The runtime and default INI have fixed digests independent of the build.
 HASH = {
     DLL: "df86e94e6ed75c8cc19866a33064ca6467e6122f8bcdb595f8d234241540852b",
     ADD: None,
@@ -22,11 +24,32 @@ HASH = {
 
 
 def digest(path):
+    """Read the current file contents before trusting an ownership claim.
+
+    Args:
+        path: Local file to check.
+
+    Returns:
+        Lowercase SHA-256 hex digest.
+
+    Raises:
+        OSError: The file cannot be read.
+    """
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def create(path, data):
+    """Create one new file exclusively and flush it before verification.
+
+    Args:
+        path: Destination that must not already exist.
+        data: Complete file contents.
+
+    Raises:
+        FileExistsError: Another installer or user already owns the path.
+        OSError: Writing failed. A partial new file is removed if possible.
+    """
     with path.open("xb") as f:
         try:
             f.write(data)
@@ -39,6 +62,15 @@ def create(path, data):
 
 
 def check_root(folder):
+    """Check the installation boundary again before any managed change.
+
+    Args:
+        folder: Absolute local bin or bin-mt path containing DCS.exe.
+
+    Raises:
+        ValueError: The folder is invalid or redirected.
+        RuntimeError: DCS is running.
+    """
     if (
         not folder.is_absolute()
         or folder.name.lower() not in ("bin", "bin-mt")
@@ -52,6 +84,17 @@ def check_root(folder):
 
 
 def addon_dir(folder):
+    """Honor a local ReShade add-on directory without editing user settings.
+
+    Args:
+        folder: Validated directory containing the graphics runtime.
+
+    Returns:
+        Existing add-on directory, defaulting to the runtime directory.
+
+    Raises:
+        ValueError: The INI cannot be trusted or the path leaves the install tree.
+    """
     path = folder / INI
     if not path.exists():
         return folder
@@ -72,6 +115,18 @@ def addon_dir(folder):
 
 
 def plan(folder):
+    """Resolve a non-destructive installation plan without writing files.
+
+    Args:
+        folder: Validated game binary directory.
+
+    Returns:
+        New paths in write order. A new runtime goes last so its add-on and
+        configuration are present before the host can load it.
+
+    Raises:
+        ValueError: Existing graphics components are ambiguous or incompatible.
+    """
     if (folder / MARK).exists():
         raise ValueError("已有 GlassPad 安装记录，请先卸载")
     hosts = [f for f in (folder / DLL, folder / "d3d11.dll") if f.exists()]
@@ -104,6 +159,18 @@ def plan(folder):
 
 
 def record(folder):
+    """Validate the receipt as untrusted input before planning removal.
+
+    Args:
+        folder: Validated game binary directory.
+
+    Returns:
+        Ordered paths and the digest of the locally built add-on. Only known
+        file names and layouts produced by the installer are accepted.
+
+    Raises:
+        ValueError: The receipt is missing, malformed or refers to unexpected files.
+    """
     mark = folder / MARK
     if not mark.is_file() or mark.resolve() != mark or mark.stat().st_size > 8192:
         raise ValueError("缺少有效的 GlassPad 安装记录")
@@ -141,8 +208,18 @@ def record(folder):
 
 
 def shared_reason(folder, paths):
-    """Only remove a pristine private runtime. A custom configuration may
-    load content outside bin, so retain the entire runtime if it changed.
+    """Check whether removing the runtime could affect other content.
+
+    Args:
+        folder: Game binary directory.
+        paths: Files listed in a validated receipt.
+
+    Returns:
+        An explanation when the runtime must stay, or an empty string if private.
+        Changed settings may reference files outside the local directory.
+
+    Raises:
+        OSError: The caller must retain the runtime if inventory fails.
     """
     if folder / DLL not in paths:
         return "ReShade 原本已安装"
@@ -187,7 +264,18 @@ def shared_reason(folder, paths):
 
 
 def removal_plan(folder, addon_only=False):
-    """Return files to remove and why any shared components will stay."""
+    """Restrict deletion to verified files and preserve shared installations.
+
+    Args:
+        folder: Game binary directory.
+        addon_only: Always retain the graphics runtime and its configuration.
+
+    Returns:
+        Paths to remove, retention reason and expected add-on digest.
+
+    Raises:
+        ValueError: The receipt is invalid or the add-on has been replaced.
+    """
     paths, addon_hash = record(folder)
     addon = paths[0]
     if addon.exists() and (not addon.is_file() or digest(addon) != addon_hash):
@@ -202,7 +290,22 @@ def removal_plan(folder, addon_only=False):
 
 
 def manage(folder, action, expected=None):
-    """Recheck ownership after confirmation and roll back incomplete writes."""
+    """Apply the confirmed operation, rechecking ownership on the worker thread.
+
+    Args:
+        folder: Game binary directory chosen through dcs_manager.
+        action: install, remove or remove-addon.
+        expected: Optional ordered paths from the confirmation dialog.
+
+    Returns:
+        Log messages explaining any retained runtime.
+
+    Raises:
+        ValueError: A conflict, changed plan or hash mismatch prevented completion.
+        RuntimeError: DCS started before the operation.
+        OSError: A file could not be read or written. Installation attempts to
+            roll back only the files successfully created by this invocation.
+    """
     if action not in ("install", "remove", "remove-addon"):
         raise ValueError("未知操作")
     check_root(folder)
@@ -242,6 +345,7 @@ def manage(folder, action, expected=None):
             "files": [str(x.relative_to(folder)) for x in paths],
         }
     ).encode()
+    # Claim the receipt exclusively so concurrent installs fail before writing.
     create(mark, receipt)
     done = []
     try:
@@ -251,6 +355,7 @@ def manage(folder, action, expected=None):
             if digest(path) != (addon_hash if path.name == ADD else HASH[path.name]):
                 raise ValueError("写入校验失败")
     except BaseException:
+        # Preserve any file another writer replaced during the failed job.
         for path in reversed(done):
             if digest(path) == (addon_hash if path.name == ADD else HASH[path.name]):
                 path.unlink()

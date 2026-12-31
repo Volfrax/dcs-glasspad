@@ -544,6 +544,8 @@ def run_pyinstaller(name: str, work_root: Path, clean: bool, aircraft_ids: list[
         "--add-data",
         f"{PROJECT_ROOT / 'drivers' / 'vdd'}{sep}drivers/vdd",
     ]
+    # Bundle only the named components. Presets, logs and development
+    # executables from the build machine must stay out of releases.
     payload = PROJECT_ROOT / "assets" / "reshade"
     if (payload / "GlassPad.addon64").is_file():
         import importlib.util

@@ -1514,7 +1514,20 @@ def uninstall_all(
 
 
 def prepare_reshade(root: Path, install: bool):
-    """Return a confirmation preview and a deferred action for the selected DCS root."""
+    """Plan an optional, installation-wide capture change for the launcher.
+
+    Args:
+        root: Selected DCS installation root, not the Saved Games directory.
+        install: True to add capture, False to remove recorded components.
+
+    Returns:
+        Preview text and a deferred worker that checks the plan again before writing.
+
+    Raises:
+        ValueError: The binary directory or ownership cannot be resolved safely.
+        RuntimeError: DCS is running.
+        OSError: Existing files cannot be inspected.
+    """
     from backend import reshade_manager as manager
 
     folders = [root / name for name in ("bin", "bin-mt") if (root / name / "DCS.exe").is_file()]

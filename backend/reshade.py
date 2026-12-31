@@ -11,6 +11,16 @@ API = ct.WinDLL("kernel32", use_last_error=True)
 
 
 def bind(name, result, *args):
+    """Declare a Windows API signature, preserving pointer width on x64.
+
+    Args:
+        name: Kernel32 export.
+        result: ctypes return type.
+        *args: ctypes parameter types in declaration order.
+
+    Returns:
+        Typed function bound to Kernel32.
+    """
     fn = getattr(API, name)
     fn.argtypes = args
     fn.restype = result
@@ -24,6 +34,9 @@ view = bind(
 unmap = bind("UnmapViewOfFile", wt.BOOL, ct.c_void_p)
 close = bind("CloseHandle", wt.BOOL, wt.HANDLE)
 ticks = bind("GetTickCount", wt.DWORD)
+# ABI v3 mirrors native/reshade/capture.cpp. Header offsets below count
+# 32-bit words. Candidate records begin at byte 128 after eight reserved words.
+# Each slot occupies its maximum stride even when the actual image is smaller.
 BASE = 16384
 STRIDE = 2048 * 2048 * 8
 MAGIC = 0x47503233
@@ -32,11 +45,18 @@ ENTRY = struct.Struct("<4I64s")
 
 
 class Unavailable(Exception):
-    pass
+    """An instrument cannot be trusted this tick. Clear it and retry."""
 
 
 def _float_table(bits):
-    """Precompute the original half-float conversion for every channel code."""
+    """Decode one unsigned R11G11B10_FLOAT channel via half-float bit layout.
+
+    Args:
+        bits: Channel width, 10 for blue or 11 for red and green.
+
+    Returns:
+        Lookup table of clipped eight-bit intensities.
+    """
     codes = np.arange(1 << bits, dtype="<u2")
     values = (codes << (15 - bits)).view("<f2").astype(np.float32)
     return (np.nan_to_num(values).clip(0, 1) * 255).astype(np.uint8)
@@ -46,7 +66,20 @@ _BLUE, _RG = _float_table(10), _float_table(11)
 
 
 def unpack(raw, n, fmt):
-    """Convert DXGI byte layout to top-down BGRA. Alpha is ignored by GlassPad."""
+    """Convert one tightly packed plane from the producer into display pixels.
+
+    Args:
+        raw: Snapshot bytes with GPU row padding already removed.
+        n: Width and height in pixels.
+        fmt: Numeric DXGI format from the same batch.
+
+    Returns:
+        Top-down uint8 BGRA array of shape (n, n, 4). The encoder ignores alpha.
+
+    Raises:
+        Unavailable: The format is outside the supported DX11 set.
+        ValueError: The supplied byte count does not match the dimensions.
+    """
     if fmt == 10:
         floats = np.frombuffer(raw, "<f2").reshape(n, n, 4).astype(np.float32)
         np.nan_to_num(floats, copy=False)
@@ -82,6 +115,15 @@ class Reader:
     """One consumer per PID. Select active IDs in panel order, then poll read()."""
 
     def __init__(self, pid):
+        """Attach to an existing map without opening the DCS process.
+
+        Args:
+            pid: Local process ID of the DX11 host.
+
+        Raises:
+            OSError: The named map is absent or inaccessible.
+            Unavailable: The signature or ABI version differs.
+        """
         self.selection = ()
         self.key = f"Local\\GlassPad-DX11-v3-{int(pid)}"
         h = open_map(6, False, self.key)
@@ -100,6 +142,18 @@ class Reader:
         self.pulse()
 
     def word(self, i, value=None):
+        """Read or write one 32-bit field in the versioned header.
+
+        Args:
+            i: Zero-based word offset in the first 96 bytes.
+            value: Optional write, restricted by convention to heartbeat and selection.
+
+        Returns:
+            Current unsigned field value.
+
+        Raises:
+            Unavailable: The mapping is closed or the field is outside the header.
+        """
         if not self.base or not 0 <= i < 24:
             raise Unavailable("Invalid header access")
         cell = ct.c_uint32.from_address(self.base + 4 * i)
@@ -108,9 +162,11 @@ class Reader:
         return cell.value
 
     def pulse(self):
+        """Refresh the 1.5-second producer lease using the shared Windows tick clock."""
         self.word(3, ticks())
 
     def close(self):
+        """Release the local mapping view. Repeated calls are harmless."""
         if self.base:
             unmap(self.base)
             self.base = None
@@ -122,6 +178,15 @@ class Reader:
         self.close()
 
     def catalog(self):
+        """Snapshot metadata only, retrying if a present overlaps the copy.
+
+        Returns:
+            Header words and sorted rows of ID, side, format, packed age and label.
+            InstrumentSource splits the packed field before calling aircraft code.
+
+        Raises:
+            Unavailable: The producer closed or no stable snapshot was obtained.
+        """
         self.pulse()
         for _ in range(8):
             seq = self.word(2)
@@ -142,6 +207,15 @@ class Reader:
         raise Unavailable("Busy")
 
     def select(self, ids):
+        """Publish one ordered selection using the consumer generation counter.
+
+        Args:
+            ids: One to three distinct IDs from the current catalog.
+
+        Raises:
+            ValueError: The selection is invalid or no longer active.
+            Unavailable: The catalog could not be sampled.
+        """
         if (
             len(ids) not in (1, 2, 3)
             or len(set(ids)) != len(ids)
@@ -152,6 +226,8 @@ class Reader:
             raise ValueError("Inactive selection")
         self.pulse()
         ids = list(ids) + [0xFFFFFFFF] * (3 - len(ids))
+        # Use an odd generation while updating the three slots. The producer
+        # accepts an even generation only if stable throughout its read.
         config = ((self.word(22) + 2) & 0xFFFFFFFE) or 2
         self.word(22, config - 1)
         for i, v in enumerate(ids):
@@ -161,6 +237,14 @@ class Reader:
         self.last = None
 
     def read(self):
+        """Copy a complete batch only when the requested generation has arrived.
+
+        Returns:
+            Ordered BGRA arrays, or None if no new stable batch is available.
+
+        Raises:
+            Unavailable: No selection, stale frame, source loss or mismatched metadata.
+        """
         if not self.selection:
             raise Unavailable("No selection")
         self.pulse()
@@ -171,8 +255,11 @@ class Reader:
                 continue
             if hd[0] != MAGIC:
                 raise Unavailable("Producer closed")
+            # Word 22 is our request, 23 the generation behind the pixels.
+            # A zero stamp (16) or any missing/unsupported slot (21) invalidates all.
             if hd[22] != hd[23] or hd[22] % 2 or not hd[16] or hd[21]:
                 raise Unavailable("Waiting for matched render targets")
+            # GetTickCount wraps at 32 bits. Subtract before applying the mask.
             if (ticks() - hd[16]) & 0xFFFFFFFF > 350:
                 raise Unavailable("Texture timeout")
             if self.last == hd[19]:
@@ -188,6 +275,8 @@ class Reader:
                 or hd[4 : 4 + count] != selected
             ):
                 raise Unavailable("Invalid instrument header")
+            # Validate sizes before reading mapped memory. DXGI format 10
+            # needs eight bytes per pixel. Other supported formats use four.
             raw = [
                 ct.string_at(
                     self.base + BASE + i * STRIDE,
@@ -195,6 +284,8 @@ class Reader:
                 )
                 for i, n in enumerate(sizes)
             ]
+            # A present or selection change during the copy invalidates the
+            # snapshot. Remember its serial (19) only after both checks pass.
             if hd[2] != self.word(2) or hd[22] != self.word(22):
                 continue
             self.last = hd[19]
@@ -219,10 +310,18 @@ class InstrumentSource:
         self.ids = ()
 
     def close(self):
+        """Release the local mapping view. Repeated calls are harmless."""
         self.reader.close()
 
     def poll(self):
-        """Return fresh BGRA tiles, None between frames or raise Unavailable on loss."""
+        """Check the aircraft selection against the current catalog on each tick.
+
+        Returns:
+            Validated BGRA arrays, or None during a selection change or between frames.
+
+        Raises:
+            Unavailable: No unique match, rejected image, stale data or source loss.
+        """
         header, entries = self.reader.catalog()
         rows = [
             (i, side, fmt, packed & 65535, packed >> 16, name)
@@ -246,7 +345,14 @@ class InstrumentSource:
         return images
 
     def poll_png(self):
-        """Encode each accepted tile at its native resolution for an aircraft stream."""
+        """Encode accepted tiles independently at their original sizes.
+
+        Returns:
+            Ordered PNG byte strings, or None when poll has no fresh batch.
+
+        Raises:
+            Unavailable: The reader or the aircraft rejected the batch.
+        """
         from backend.viewport_stream import encode_bgra_to_png
 
         images = self.poll()

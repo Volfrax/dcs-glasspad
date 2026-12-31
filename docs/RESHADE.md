@@ -31,21 +31,23 @@ Use the repository Python environment on Windows (tested with 3.12), Visual Stud
 ~~~bat
 python -m pip install numpy
 set "RESHADE_SDK_INCLUDE=C:\path\to\reshade\include"
-native\reshade\build.cmd test
+native\reshade\build.cmd
 python -m unittest native.reshade.test_install
 ~~~
 
-The build writes GlassPad.addon64 and the optional InstrumentTest.exe into assets/reshade. Supply the unmodified **x64 full add-on** runtime from [ReShade](https://reshade.me/) as assets/reshade/dxgi.dll for clean installs and smoke tests. The supported 6.9.1 DLL has SHA-256
+The build writes GlassPad.addon64 into assets/reshade. Supply the unmodified **x64 full add-on** runtime from [ReShade](https://reshade.me/) as assets/reshade/dxgi.dll for clean installs. The supported 6.9.1 DLL has SHA-256
 `df86e94e6ed75c8cc19866a33064ca6467e6122f8bcdb595f8d234241540852b`.
 A different version needs compatibility testing before its hash can be accepted. Keep the included ReShade license with distributions. No runtime binaries are committed.
 
-Run `python -m native.reshade.smoke` in a clean test payload directory containing those three files. It runs a separate DX11 fixture, checks the colors and order of one, two and three PNG outputs against a fourth distractor, and exits. It never starts DCS. Use the normal build.py workflow with upstream prerequisites for a release. Only the add-on and optional DLL go into the executable. An add-on-only build requires an existing compatible host.
+The unit tests use temporary directories and a synthetic host digest. For a separate GPU check use a local DX11 test host with four distinct colors on named square targets. Request one, two and three tiles in a different order than creation. Check each output color, ensure the fourth target is excluded and verify that a missing target invalidates the batch. Keep host-specific test programs outside the repository.
+
+Use the normal build.py workflow with upstream prerequisites for a release. Only the add-on and optional DLL go into the executable. An add-on-only build requires an existing compatible host.
 
 ## Aircraft integration
 
 Create **one** InstrumentSource per local DCS PID on a capture worker. Share the result among clients. The native producer uses public ReShade events, a local PID-specific mapping, a three-batch staging ring and nonblocking GPU reads. A fresh heartbeat activates capture. After 1.5 seconds without polling it idles. Budget for a 96 MiB pixel mapping plus GPU resources. Poll around 30 Hz and drop old frames rather than queuing work.
 
-Example for the **fixture only**, with names supplied by the test application
+Example for a **hypothetical test host** with two named targets
 
 ~~~python
 from backend.reshade import InstrumentSource, Unavailable
@@ -83,4 +85,4 @@ The caller provides the PID, loop, timing and aircraft stream functions. Import 
 - Rows carry transient ID, side in pixels, DXGI format, age in presents, MSAA sample count and optional debug name. Up to 128 recent square targets of 128–2048 pixels are listed. Only supported formats can be read.
 - Choose one to three distinct live IDs in panel order. Return None when ambiguous. Never persist IDs across missions or assume debug names exist. A module must verify page identity and ordering on real hardware. Check mission restart, slot changes, power loss, MSAA, duplicate candidates and late attachment.
 - poll() returns top-down NumPy BGRA arrays. Ignore alpha. poll_png() uses the existing GlassPad encoder for each native size. Frame age over 350 ms, mismatches or rejected validation raise Unavailable. Do not silently substitute a desktop capture.
-- The fixture proves transport only. This branch contains no F-16C, F/A-18C or C-130J target mappings and makes no performance or multiplayer guarantees.
+- A synthetic GPU test verifies transport only. This branch contains no F-16C, F/A-18C or C-130J target mappings and makes no performance or multiplayer guarantees.

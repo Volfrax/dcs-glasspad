@@ -1079,7 +1079,11 @@ class GlassPadLauncherApp:
             messagebox.showinfo(self._t("dlg_ok_title"), done_msg, parent=self.root)
 
     def _reshade(self, install: bool) -> None:
-        """Confirm the exact optional files independent of the aircraft export mode."""
+        """Ask about the exact file list before handing work to the background thread.
+
+        Args:
+            install: True for installation, False for receipt-based removal.
+        """
         if self._busy:
             return
         title = self._t("rs_add" if install else "rs_remove")

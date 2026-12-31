@@ -1,5 +1,11 @@
 // GlassPad DX11 instruments. Only consumes public ReShade add-on events.
-// No draw interception, shader replacements, game files or desktop captures.
+// ReShade loads this DLL as GlassPad.addon64 in the DX11 host. Rendering stays
+// with the host. The add-on observes public view events and copies only the
+// textures requested by one local GlassPad worker (backend/reshade.py).
+//
+// Lifecycle: start -> viewCreated/bound -> present -> reset/stop.
+// Within present: choose -> consume an earlier batch -> produce the next batch.
+// Aircraft-specific matching, validation and image encoding run in Python.
 #define NOMINMAX
 #include <array>
 #include <atomic>
@@ -22,25 +28,33 @@ using Tex = ComPtr<ID3D11Texture2D>;
 
 static constexpr U side = 2048, stride = side * side * 8, channels = 3, limit = 128;
 static constexpr U magic = 0x47503233;
+// Shared ABI v3. Change the version and Python structs together if offsets change.
+// IDs identify a view lifetime, not a persistent cockpit display. A recycled
+// native handle receives a new ID. The optional debug name can be empty.
 struct Candidate
 {
-    U id, size, format, age;
+    U id, size, format;
+    U age; // high 16 bits: MSAA sample count, low 16 bits: presents since last bind
     char name[64];
 };
 struct Header
 {
     U signature, version;
-    volatile LONG seq;
-    volatile U heartbeat;
-    volatile U wanted[3];
-    U actual[3], sizes[3], formats[3];
-    U stamp, count, presented, copied, dropped, flags;
-    volatile U config;
-    U applied;
+    volatile LONG seq; // odd during a producer update, even for a readable snapshot
+    volatile U heartbeat; // consumer GetTickCount(), milliseconds modulo 2^32
+    volatile U wanted[3]; // consumer-selected IDs in output order, UINT32_MAX pads unused slots
+    U actual[3], sizes[3], formats[3]; // published IDs, side lengths and DXGI formats
+    U stamp, count; // last complete batch time and number of catalog entries
+    U presented, copied, dropped; // counters, copied also serves as frame serial
+    U flags; // slot i missing/ambiguous at bit i, unsupported format at bit 3+i
+    volatile U config; // consumer changes wanted between odd and even generations
+    U applied; // configuration of the last complete batch
     U reserved[8];
     Candidate list[limit];
 };
 static_assert(sizeof(Candidate) == 80 && offsetof(Header, list) == 128);
+// Pixel planes begin at base + slot * stride. Each holds tightly packed rows
+// for up to 2048 squared pixels, with eight bytes per pixel in RGBA16F.
 static constexpr U base = 16384;
 static_assert(sizeof(Header) <= base);
 static HANDLE mapping;
@@ -51,6 +65,8 @@ static std::atomic_bool armed{false};
 static api::device *owner;
 static api::swapchain *primary;
 static U frame;
+// The catalog owns a COM reference only while collecting a selected view.
+// The gate protects the catalog across view, bind and presentation callbacks.
 struct Entry
 {
     Candidate info = {};
@@ -62,6 +78,8 @@ struct Entry
 };
 static std::unordered_map<uint64_t, Entry> catalog;
 static U requested[3] = {}, generation = 0;
+// A ring entry owns GPU staging resources until a later present can read them.
+// All active channels in the entry belong to the same selection generation.
 struct Batch
 {
     Tex staging[3], resolved[3];
@@ -73,6 +91,8 @@ struct Batch
 static Batch ring[3];
 static Clock::time_point nextCopy{};
 
+// Create a session-local map for this process and first DX11 device only.
+// Reject collisions so an existing mapping cannot supply an unexpected layout.
 static void start(api::device *device)
 {
     if (device->get_api() != api::device_api::d3d11 || owner)
@@ -102,6 +122,8 @@ static void start(api::device *device)
     out->signature = magic;
 }
 
+// Retire pending work on swapchain loss or heartbeat expiry. Keep the map
+// open so a later reader can request a new selection on the same device.
 static void reset(api::swapchain *chain, bool)
 {
     if (chain != primary)
@@ -127,6 +149,8 @@ static void reset(api::swapchain *chain, bool)
         out->stamp = 0;
 }
 
+// Invalidate the signature before releasing the producer view. Other processes
+// may still hold a mapped view and must recognize that the source has gone.
 static void stop(api::device *device)
 {
     if (device != owner)
@@ -141,6 +165,7 @@ static void stop(api::device *device)
     mapping = nullptr;
 }
 
+// Keep this allowlist in step with unpack() in backend/reshade.py.
 static bool supported(DXGI_FORMAT f)
 {
     switch (f)
@@ -163,6 +188,7 @@ static bool supported(DXGI_FORMAT f)
     }
 }
 
+// Read the optional DX11 debug label. A missing label is valid input.
 static void identify(Entry &e, ID3D11Resource *r)
 {
     UINT len = sizeof(e.info.name) - 1;
@@ -172,6 +198,8 @@ static void identify(Entry &e, ID3D11Resource *r)
         e.info.name[0] = 0;
 }
 
+// Record eligible square render-target views without copying pixels. For MSAA
+// the view can specify the typed format required to resolve a typeless resource.
 static void viewCreated(api::device *dev, api::resource res, api::resource_usage usage,
                         const api::resource_view_desc &desc, api::resource_view view)
 {
@@ -206,6 +234,8 @@ static void viewCreated(api::device *dev, api::resource res, api::resource_usage
     catalog.emplace(view.handle, std::move(e));
 }
 
+// Forget the view before DX11 can reuse its handle. Release retained COM
+// references outside the catalog lock to avoid reentrant destruction.
 static void viewGone(api::device *dev, api::resource_view view)
 {
     if (dev != owner)
@@ -221,6 +251,8 @@ static void viewGone(api::device *dev, api::resource_view view)
 
 // Acquire a live reference only while the application is actually binding the
 // view. Release at Present. Never retain a raw texture pointer between frames.
+// Remember which views were actually used. Acquire a texture reference only
+// for selected slots, and retry debug names that arrived after view creation.
 static void bound(api::command_list *cmd, U count, const api::resource_view *views, api::resource_view)
 {
     if (!armed.load(std::memory_order_relaxed) || !count || !views || cmd->get_device() != owner)
@@ -248,6 +280,9 @@ static void bound(api::command_list *cmd, U count, const api::resource_view *vie
     }
 }
 
+// Snapshot a stable reader request and publish recently bound candidates.
+// A changed selection invalidates the old timestamp. Capture starts on the next
+// bind so discarded textures cannot leak into a different output slot.
 static void choose(std::array<Tex, 3> &input, U *ids)
 {
     std::array<Tex, 3> discard;
@@ -316,6 +351,9 @@ static void choose(std::array<Tex, 3> &input, U *ids)
     }
 }
 
+// Try mapping every active staging texture without waiting on the GPU. If
+// one is busy, unmap the others and retry later. Publish pixels and metadata
+// only as a complete set. RowPitch can include padding that Python never sees.
 static void consume(ID3D11DeviceContext *ctx, Batch &b)
 {
     if (b.gen != generation || Clock::now() - b.when > std::chrono::milliseconds(250))
@@ -365,6 +403,8 @@ static void consume(ID3D11DeviceContext *ctx, Batch &b)
         ctx->Unmap(b.staging[i].Get(), 0);
 }
 
+// Queue GPU copies into a free batch. Reuse matching staging textures and
+// resolve multisampled views into single-sample resources before readback.
 static void produce(ID3D11DeviceContext *ctx, Batch &b, std::array<Tex, 3> &src, U *ids)
 {
     b.count = src[2] ? 3 : src[1] ? 2 : 1;
@@ -436,6 +476,9 @@ static void produce(ID3D11DeviceContext *ctx, Batch &b, std::array<Tex, 3> &src,
     b.pending = true;
 }
 
+// Drive capture from the primary swapchain while the reader is polling.
+// The odd/even sequence brackets both the catalog and payload writes so a
+// reader racing this callback can discard its partial snapshot and retry.
 static void present(api::command_queue *q, api::swapchain *chain, const api::rect *, const api::rect *, U,
                     const api::rect *)
 {
@@ -509,6 +552,8 @@ static void present(api::command_queue *q, api::swapchain *chain, const api::rec
 
 extern "C" __declspec(dllexport) const char *NAME = "GlassPad DX11";
 extern "C" __declspec(dllexport) const char *DESCRIPTION = "Instrument texture source for GlassPad.";
+// Register callbacks only. ReShade owns the event lifecycle. Device setup
+// and GPU work happen in those callbacks, outside loader initialization.
 BOOL WINAPI DllMain(HINSTANCE mod, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)
