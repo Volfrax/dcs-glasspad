@@ -1511,3 +1511,23 @@ def uninstall_all(
     if not actions:
         actions.append("Nothing installed to remove.")
     return actions
+
+
+def prepare_reshade(root: Path, install: bool):
+    """Return a confirmation preview and a deferred action for the selected DCS root."""
+    from backend import reshade_manager as manager
+
+    folders = [root / name for name in ("bin", "bin-mt") if (root / name / "DCS.exe").is_file()]
+    if len(folders) != 1:
+        raise ValueError("Select a DCS directory with exactly one active bin or bin-mt folder.")
+    folder = folders[0]
+    manager.check_root(folder)
+    reason = ""
+    if install:
+        paths = manager.plan(folder)
+    else:
+        paths, reason, _ = manager.removal_plan(folder)
+    preview = "\n".join(str(p) for p in [*paths, folder / manager.MARK])
+    if reason:
+        preview += "\nReShade retained / 保留 ReShade — " + reason
+    return preview, lambda: manager.manage(folder, "install" if install else "remove", paths)

@@ -45,6 +45,7 @@ from backend.dcs_manager import (
     detect_dcs_install_dirs,
     detect_saved_games_dirs,
     inspect_dcs_status,
+    prepare_reshade,
     install_display_export,
     is_vdd_display_export_installed,
     restore_vdd_graphics_options,
@@ -559,8 +560,17 @@ class GlassPadLauncherApp:
         self.btn_vdd_remove = ttk.Button(vdd_btns, command=self._on_remove_vdd)
         self.btn_vdd_remove.grid(row=0, column=1, sticky="e", padx=(self._px(6), 0))
 
+        rs = ttk.Frame(self.frm_setup)
+        rs.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(0, gap))
+        rs.columnconfigure(0, weight=1)
+        ttk.Label(rs, text="ReShade · DX11").grid(row=0, column=0, sticky="w")
+        self.rs_add = ttk.Button(rs, command=lambda: self._reshade(True))
+        self.rs_add.grid(row=0, column=1)
+        self.rs_remove = ttk.Button(rs, command=lambda: self._reshade(False))
+        self.rs_remove.grid(row=0, column=2, padx=(gap, 0))
+
         btn_row = ttk.Frame(self.frm_setup)
-        btn_row.grid(row=9, column=0, columnspan=3, sticky="ew")
+        btn_row.grid(row=10, column=0, columnspan=3, sticky="ew")
         btn_row.columnconfigure(2, weight=1)
 
         self.btn_apply = ttk.Button(btn_row, style="Accent.TButton", command=self._on_apply_mode)
@@ -733,6 +743,8 @@ class GlassPadLauncherApp:
         self.chk_live_feed.configure(text=self._t("chk_live_feed"))
         self.btn_apply.configure(text=self._t("btn_apply"))
         self.btn_refresh.configure(text=self._t("btn_refresh"))
+        self.rs_add.configure(text=self._t("rs_add"))
+        self.rs_remove.configure(text=self._t("rs_remove"))
         self.btn_uninstall.configure(text=self._t("btn_uninstall"))
 
         self._update_detected_label()
@@ -1021,7 +1033,10 @@ class GlassPadLauncherApp:
         """Enable or disable setup action buttons while a file operation runs."""
         self._busy = busy
         state = "disabled" if busy else "normal"
-        for btn in (self.btn_apply, self.btn_refresh, self.btn_uninstall, self.btn_browse_sg, self.btn_browse_dcs):
+        for btn in (
+            self.rs_add, self.rs_remove, self.btn_apply, self.btn_refresh,
+            self.btn_uninstall, self.btn_browse_sg, self.btn_browse_dcs,
+        ):
             btn.configure(state=state)
         if hasattr(self, "btn_vdd_toggle"):
             self._update_vdd_widgets()
@@ -1062,6 +1077,19 @@ class GlassPadLauncherApp:
         elif done_msg:
             logger.info("%s", done_msg)
             messagebox.showinfo(self._t("dlg_ok_title"), done_msg, parent=self.root)
+
+    def _reshade(self, install: bool) -> None:
+        """Confirm the exact optional files independent of the aircraft export mode."""
+        if self._busy:
+            return
+        title = self._t("rs_add" if install else "rs_remove")
+        try:
+            preview, work = prepare_reshade(Path(self.var_dcs_dir.get().strip()), install)
+        except (ValueError, OSError, RuntimeError) as exc:
+            messagebox.showerror(title, str(exc), parent=self.root)
+            return
+        if messagebox.askyesno(title, self._t("rs_confirm") + "\n\n" + preview, parent=self.root):
+            self._run_background_action(work, self._t("rs_done"))
 
     def _on_apply_mode(self) -> None:
         """Validate paths and apply the selected export/highlight mode."""
