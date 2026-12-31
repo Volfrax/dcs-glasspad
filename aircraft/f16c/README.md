@@ -37,6 +37,14 @@ An expanded ICP preview in the GlassPad palette is also available at [glasspad-e
 - **Three looks:** classic (default), upstream GlassPad palette via `?style=glasspad`, and clean via `?style=clean`.
 - **No DCS installation patch:** it uses Saved Games export scripts and a dedicated MonitorSetup profile owned by `backend/dcs_manager.py`. It does not use ReShade, process injection or VDD, and never edits `Cockpit/Scripts` files.
 
+### Shared controls and artwork
+
+Every touch zone is mounted through GlassPad’s [primitive library](../../docs/UI_PRIMITIVES.md). The canvas retains the existing panel geometry, legends and instrument rendering. Shared buttons and rockers handle press and release. The switches use shared gestures with optimistic feedback, the DCS four-way switch uses the hat primitive, and all four thumbwheels use the bounded wheel engine. Tap a switch label to select a specific position or swipe the shaft one detent. The two fuel keys send a latched selection. The bracket and double-tap gestures change the local view only.
+
+The light-grey ICP rocker skin and metal toggle SVG layers come from [the upstream examples](../_examples/frontend/). The module ships its own copies because the reference package is excluded from aircraft releases. The weathered panel and powder-coated caps continue to use the shared textures. See [control visuals](../../docs/UI_PRIMITIVE_VISUALS.md) for the layer conventions.
+
+所有触控区均通过 GlassPad 统一控件库挂载。保留原来的布局、键帽和字体，摇键和金属拨杆使用上游示例素材。点文字可直接选档，滑动杆身一次切换一档。滚轮可滑动，也可轻点上半部或下半部微调。放大和返回只改变本地视图。
+
 ### Panel map and basic use
 
 | Area | What it is for | How to use it |

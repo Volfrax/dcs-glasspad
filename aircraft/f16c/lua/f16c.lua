@@ -7,14 +7,20 @@ local args = {
     left = 613, right = 614, ten = 730, one = 731, hundreds = 732,
 }
 
+---@param name string DCS aircraft identifier
+---@return boolean
 function M.matches(name)
     return name == "F-16C_50" or name == "F-16C"
 end
 
+---Drop the previous mission's timing and cockpit parameter handles.
 function M.reset()
     lastPoll, paramSlots, paramCheck = nil, nil, nil
 end
 
+---@param common table Shared export helpers
+---@param index integer DCS indicator number
+---@return table[]
 local function indication(common, index)
     if type(list_indication) ~= "function" then return {} end
     local ok, raw = pcall(list_indication, index)
@@ -38,6 +44,8 @@ local function indication(common, index)
 end
 
 -- Never assume list_indication order is the order of the TWS emitters.
+---@param x unknown
+---@return boolean
 local function finite(x)
     return type(x) == "number" and x == x and math.abs(x) < math.huge
 end
@@ -56,6 +64,8 @@ local codes = {
     ["ZSU-23-4 Shilka"]="A", ["Patriot str"]="P",
 }
 
+---@param unit string|table|nil
+---@return string|nil
 local function codeFor(unit)
     if type(unit) == "string" then return codes[unit] end
     if type(unit) ~= "table" or type(LoGetNameByType) ~= "function" then return end
@@ -64,6 +74,11 @@ local function codeFor(unit)
     if ok then return codes[name] end
 end
 
+---@param out table[]
+---@param az number Bearing in radians
+---@param power number|nil
+---@param signal string|number|nil
+---@param unit string|table|nil
 local function addContact(out, az, power, signal, unit)
     if not finite(az) or math.abs(az) > 2 * math.pi + 0.001 then return end
     out[#out+1] = {az=az, code=codeFor(unit), power=finite(power) and power or nil,
@@ -73,6 +88,8 @@ end
 -- Some cockpit implementations expose their RWR through named parameters.
 -- get_param_handle may create a missing parameter. Bind only listed names,
 -- and only when we can check that the contact is actually active.
+---@param now number Model time in seconds
+---@return table[]|nil
 local function cockpitContacts(now)
     if type(list_cockpit_params) ~= "function" or type(get_param_handle) ~= "function" then return end
     if not paramSlots and (not paramCheck or now < paramCheck or now-paramCheck >= 15) then
@@ -112,6 +129,9 @@ local function cockpitContacts(now)
     return out
 end
 
+---@param now number Model time in seconds
+---@return table[]|nil contacts
+---@return string source
 local function threats(now)
     local available = false
     if type(LoGetTWSInfo) == "function" then
@@ -131,6 +151,8 @@ local function threats(now)
     return nil, (available or paramSlots) and "empty" or "unavailable"
 end
 
+---@param c table Shared export helpers
+---@param state table Receives the displayed labels and mode
 local function readRwr(c, state)
     for _, index in ipairs({17, 13}) do
         local slots = {}
@@ -150,6 +172,9 @@ local function readRwr(c, state)
     end
 end
 
+---@param ctx table Export bridge context
+---@param now number Model time in seconds
+---@param own table Current player aircraft
 local function collect(ctx, now, own)
     if lastPoll and now >= lastPoll and now - lastPoll < 0.15 then return end
     lastPoll = now
@@ -166,6 +191,9 @@ local function collect(ctx, now, own)
 end
 
 ---Read indicators only while the aircraft is available.
+---@param ctx table Export bridge context
+---@param now number Model time in seconds
+---@param own table|nil Current player aircraft if available
 function M.poll(ctx, now, own)
     if own and M.matches(own.Name) then pcall(collect, ctx, now, own) end
 end

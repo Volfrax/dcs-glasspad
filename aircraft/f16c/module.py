@@ -136,6 +136,16 @@ class Panel(AircraftBackend):
                 "module": "f16c", "channel": "pilot", "native_strip": EDGE_SUPPORT}
 
     async def handle_ws_message(self, channel, msg):
+        """Route pilot input while the last telemetry sample is fresh.
+
+        Args:
+            channel: Current seat, always pilot for this module.
+            msg: Decoded control or seat selection from the shared socket.
+
+        Returns:
+            Current channel and optional state reply. Each connection tracks
+            its own held keys so one tablet cannot release another tablet's keys.
+        """
         if msg.get("type") == "select_channel" and msg.get("channel") == "pilot":
             return channel, self.get_channel_state(channel, connected=time.monotonic()-self.last_packet < self.timeout,
                                                    dcs_aircraft=self.payload.get("aircraft"))
@@ -148,7 +158,11 @@ class Panel(AircraftBackend):
         return channel, None
 
     def release_client(self, connected):
-        """A transport loss must not leave an OSB or ICP key depressed."""
+        """Clear the departing client's outstanding presses.
+
+        Args:
+            connected: Whether the bridge can still deliver releases to DCS.
+        """
         held = self.held.pop(asyncio.current_task(), ())
         if connected:
             for key in held:

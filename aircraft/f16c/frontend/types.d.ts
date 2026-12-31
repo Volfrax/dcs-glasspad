@@ -85,15 +85,15 @@ interface F16KeyOptions {
 
 /** Extra hit-target metadata spread into the rectangle recorded by zone(). */
 interface F16ZoneOptions {
-  sw?: number;
-  idx?: number;
+  detent?: [F16Lever, number];
+  shaft?: F16Lever;
+  rocker?: [string, string];
   pad?: boolean;
-  lever?: string[];
-  wheel?: import("./panel.js").ThumbWheel;
+  wheel?: F16WheelId;
   screen?: number;
 }
 
-/** One screen-space hit rectangle recorded by zone() and matched by lookup(). */
+/** One screen-space hit rectangle recorded by zone() and mounted over the canvas. */
 interface F16Hit extends F16ZoneOptions {
   id: string;
   x: number;
@@ -105,24 +105,7 @@ interface F16Hit extends F16ZoneOptions {
 /** Direction reported by the ICP dobber pad. */
 type F16PadDir = "UP" | "DOWN" | "RTN" | "SEQ" | "";
 
-/** A hit target currently owned by one pointer. */
-interface F16Contact extends F16Hit {
-  p: [number, number];
-  releaseButton?: (cancelled: boolean) => void;
-  value?: number | null;
-  latched?: number;
-  cx?: number;
-  cy?: number;
-  dir?: F16PadDir;
-  relative?: boolean;
-  lock?: F16PadDir;
-}
-
-/** A pending switch selection cleared after telemetry confirms it or after timeout. */
-interface F16SwitchRequest {
-  index: number;
-  failed: boolean;
-}
+type F16Lever = "roll" | "pitch" | "master" | "laser" | "gain" | "drift";
 
 /** Last tap used for double-tap MFD focus. */
 interface F16LastTap {

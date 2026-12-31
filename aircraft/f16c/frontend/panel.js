@@ -1,4 +1,5 @@
-import {buttonHandlers} from "/static/shared/primitives/button.js";
+import { hatHit } from "/static/shared/primitives/hat.js";
+import { mount, mountDefault, sync } from "/static/shared/primitives.js";
 const canvasEl = document.querySelector("canvas");
 if (!(canvasEl instanceof HTMLCanvasElement))
   throw new Error("F-16C panel canvas is missing");
@@ -37,14 +38,10 @@ let timeout = undefined;
 let lastTap = null;
 /** @type {["roll", "pitch", "master", "laser"]} */
 const switchKeys = ["roll", "pitch", "master", "laser"];
-/** @type {(number | null)[]} */
-const pending = [null, null, null, null];
-/** @type {Map<number, F16SwitchRequest>} */
-const requested = new Map();
 /** @type {Map<string, number>} */
 const pulseTimers = new Map();
-/** @type {Map<number, F16Contact>} */
-const pressed = new Map();
+/** @type {Set<string>} */
+const pressed = new Set();
 /** @type {Map<string, number>} */
 const flashes = new Map();
 /** @type {F16Hit[]} */
@@ -394,59 +391,6 @@ function key(id, x, y, w, h, label = "", opt = {}) {
   if (label) txt(cx, cy + (push ? 1 : 0), label, font, on ? A : W, w - 9);
 }
 /**
- * @param {number} x
- * @param {number} y
- * @param {number} amount
- * @param {string} col
- */
-function toggle(x, y, amount, col) {
-  const ty = y + amount;
-  if (atlas) {
-    g.save();
-    g.translate(x, y);
-    if (amount < 0) g.scale(1, -1);
-    g.beginPath();
-    g.arc(0, 0, 20, 0, Math.PI * 2);
-    g.clip();
-    detail(50, 108, 40, 20, -20, -20, 40, 20);
-    g.scale(1, -1);
-    detail(50, 108, 40, 20, -20, -20, 40, 20);
-    g.restore();
-    if (amount) {
-      g.save();
-      g.translate(x, y);
-      if (amount < 0) g.scale(1, -1);
-      g.beginPath();
-      g.roundRect(-9, -4, 18, Math.abs(amount) + 12, 9);
-      g.clip();
-      detail(61, 124, 17, 39, -9, -4, 18, Math.abs(amount) + 12);
-      g.restore();
-    } else {
-      g.save();
-      g.beginPath();
-      g.arc(x, y, 10, 0, 2 * Math.PI);
-      g.clip();
-      detail(237, 108, 20, 20, x - 10, y - 10, 20, 20);
-      g.restore();
-    }
-    return;
-  }
-  circ(x, y + 2, 21, "#0e0e0e", "#555655");
-  circ(x, y, 18.7, "#9b9b95", "#151616", 1.3);
-  circ(x, y, 16, "#484c4e", "#242425");
-  circ(x, y, 13, "#141315", "#423d39", 1.4);
-  circ(x, y, 10, "#505357");
-  if (amount) {
-    line(x + 2, y, x + 2, ty + 2, "#09090a", 14);
-    line(x, y, x, ty, "#888780", 11);
-    line(x - 2, y, x - 2, ty, "#d5d1c7", 3.5);
-  }
-  circ(x, ty + 1, 10.5, "#151515");
-  circ(x, ty, 9.5, "#a6a9a8", col, 1.25);
-  circ(x, ty, 6.5, "#71777a", "#53595a", 0.8);
-}
-
-/**
  * @param {string} id
  * @param {number} x
  * @param {number} y
@@ -467,9 +411,7 @@ function zone(id, x, y, w, h, opt = {}) {
 }
 /** @param {string} id */
 function down(id) {
-  return (
-    flashes.has(id) || Array.from(pressed.values()).some((p) => p.id === id)
-  );
+  return flashes.has(id) || pressed.has(id);
 }
 /**
  * @param {number} x
@@ -491,31 +433,6 @@ function tri(x, y, up, c = W, r = 7) {
 }
 /**
  * @param {number} x
- * @param {number} y
- * @param {number} amount
- * @param {string} col
- */
-function handle(x, y, amount, col) {
-  if (!clean) return toggle(x, y, amount * 0.84, col);
-  const ty = y + amount;
-  rect(x - 13, y - 51, 26, 102, "#10161b", 13, "#47545f");
-  rect(x - 6, y - 45, 12, 90, "#04080b", 6, "#242e34");
-  circ(x, y, 20, "#1b232c", "#51606b", 1.2);
-  circ(x, y, 16, "#060a0d", "#080c10", 1.5);
-  circ(x, y, 12, "#343f49", "#77848d");
-  if (amount) {
-    line(x, y, x, ty, "#06090d", 18);
-    line(x, y, x, ty, "#657684", 12);
-    line(x - 3, y, x - 3, ty, "#a9b9c1", 3);
-  }
-  rect(x - 17, ty - 12, 34, 27, "#050708", 6, "#080b0e");
-  rect(x - 17, ty - 13, 34, 25, "#83929b", 5, "#c5d1d9");
-  for (const a of [-6, 6]) line(x - 10, ty + a, x + 10, ty + a, "#475764", 1.7);
-  rect(x - 15, ty - 2.6, 30, 5.2, "#203643", 1);
-  rect(x - 14, ty - 1.5, 28, 3, col, 1);
-}
-/**
- * @param {number} x
  * @param {number} start
  */
 function pair(x, start) {
@@ -534,15 +451,7 @@ function pair(x, start) {
             ["ARM", "OFF"],
           ][n],
           title = ["ROLL", "PITCH", "MASTER ARM", "LASER ARM"][n],
-          raw = state?.args?.[switchKeys[n]],
-          request = requested.get(n),
-          pos =
-            pending[n] ??
-            (request && !request.failed
-              ? request.index
-              : typeof raw === "number" && Number.isFinite(raw)
-                ? 1 - Math.round(raw)
-                : null),
+          pos = positions.get(switchKeys[n]) ?? null,
           color = n >= 2 && pos === 0 ? Y : A;
         const inset = n > 1 ? 65 : 42;
         line(15, 19, 100 - inset, 19, "#52616e");
@@ -552,20 +461,16 @@ function pair(x, start) {
         list.forEach((s, i) => {
           const y = 92 + (i - (list.length - 1) / 2) * d,
             on = i === pos;
-          zone("S" + n + i, 2, y - d / 2, 196, d, { sw: n, idx: i });
+          zone(switchKeys[n] + (i + 1), 64, y - d / 2, 134, d, {
+            detent: [switchKeys[n], i],
+          });
           if (on)
             rect(
               70,
               y - 16,
               117,
               32,
-              pending[n] != null
-                ? "#495a68"
-                : color === Y
-                  ? "#4a3521"
-                  : classic
-                    ? "#273929"
-                    : "#163541",
+              color === Y ? "#4a3521" : classic ? "#273929" : "#163541",
               5,
               on && color === Y ? "#a3743f" : classic ? "#58624a" : "#285565",
             );
@@ -573,22 +478,12 @@ function pair(x, start) {
           txt(128, y, s, on ? 17 : 16, on ? color : "#d2dce2", 111);
         });
         const known =
-          pos !== null && Number.isInteger(pos) && pos >= 0 && pos < list.length;
-        const offset = known ? (pos - (list.length - 1) / 2) * d : 0;
-        // Keep the hardware visible before telemetry arrives, without claiming a detent.
-        g.save();
-        if (!known) g.globalAlpha = 0.55;
-        handle(34, 92, offset, known ? color : M);
-        if (!clean && offset === 0) {
-          circ(34, 92, 11, "#17191b", "#cecec6", 1);
-          circ(34, 92, 9, "#939692", "#35383b", 1);
-          circ(34, 92, 6.8, "#505454", "#c3c5be", 0.9);
-          line(29, 92, 39, 92, known ? color : "#ddd", 2.5);
-        }
-        g.restore();
+          pos !== null &&
+          Number.isInteger(pos) &&
+          pos >= 0 &&
+          pos < list.length;
+        zone(switchKeys[n], 4, 32, 60, 120, { shaft: switchKeys[n] });
         if (!known) txt(34, 131, "—", 14, M);
-
-        if (request) txt(178, 19, request.failed ? "!" : "…", 18, Y);
       });
   });
 }
@@ -708,80 +603,11 @@ function rocker(a) {
  */
 function pad(x, y, scale = 1) {
   local(x, y, scale, () => {
-    const gesture = Array.from(pressed.values()).find((t) => t.pad);
-    rocker(gesture ? gesture.dir : glow);
+    rocker(hatDir || glow);
     zone("dobber", -60, -60, 120, 120, { pad: true });
   });
 }
 
-/** @param {F16Contact} a */
-function startPad(a) {
-  const scale = a.w / 120,
-    x = (a.p[0] - a.x) / scale - 60,
-    y = (a.p[1] - a.y) / scale - 60;
-  a.cx = x;
-  a.cy = y;
-  a.dir = "";
-  a.relative = Math.abs(x) <= 20 && Math.abs(y) <= 20;
-  a.lock = "";
-  updatePad(a, a.p);
-}
-/**
- * @param {number} x
- * @param {number} y
- * @returns {F16PadDir}
- */
-function cardinal(x, y) {
-  if (Math.max(Math.abs(x), Math.abs(y)) < 13) return "";
-  if (Math.abs(x) > Math.abs(y) * 1.18) return x < 0 ? "RTN" : "SEQ";
-  if (Math.abs(y) > Math.abs(x) * 1.18) return y < 0 ? "UP" : "DOWN";
-  return "";
-}
-/**
- * @param {F16Contact} a
- * @param {[number, number]} p
- */
-function updatePad(a, p) {
-  const scale = a.w / 120,
-    x = (p[0] - a.x) / scale - 60,
-    y = (p[1] - a.y) / scale - 60;
-  const u = x - (a.cx ?? 0),
-    v = y - (a.cy ?? 0);
-  if (a.relative) {
-    const d = cardinal(u, v);
-    if (!a.lock && d) a.lock = d;
-    const lock = a.lock ?? "";
-    const vec = arrows[lock];
-    a.dir = vec && u * vec[0] + v * vec[1] > 9 ? lock : "";
-  } else if (
-    Math.abs(x) > 60 ||
-    Math.abs(y) > 60 ||
-    (Math.abs(x) <= 20 && Math.abs(y) <= 20)
-  ) {
-    a.dir = "";
-  } else {
-    const edge = Math.abs(y);
-    a.dir =
-      Math.abs(x) > edge ? (x < 0 ? "RTN" : "SEQ") : y < 0 ? "UP" : "DOWN";
-  }
-}
-/**
- * @param {F16Contact} a
- * @param {[number, number]} p
- * @param {boolean} cancel
- */
-function finishPad(a, p, cancel) {
-  if (cancel || !state) return;
-  updatePad(a, p);
-  if (!a.dir) return;
-  glow = a.dir;
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    glow = "";
-    draw();
-  }, 145);
-  pulse(a.dir);
-}
 // Positions in the enlarged view follow the 432 x 314 ICP in ED's guide, p. 99.
 /** @param {boolean} full */
 function keyboard(full) {
@@ -850,14 +676,7 @@ function keyboard(full) {
  * @param {string} dn
  */
 function stepper(x, y, w, h, up, dn) {
-  rect(x - 2, y - 2, w + 4, h + 4, "#0b0c0e", 5, "#62615e");
-  for (let i = 0; i < 2; i++) {
-    const id = i ? dn : up,
-      top = y + (i * h) / 2;
-    zone(id, x - 5, top, w + 10, h / 2);
-    rect(x, top, w, h / 2, down(id) ? "#272a2d" : paint.key, 3, "#161719");
-    tri(x + w / 2, top + h / 4, !i, down(id) ? A : W, w * 0.19);
-  }
+  zone(up + "Rocker", x, y, w, h, { rocker: [up, dn] });
 }
 /**
  * @param {number} x
@@ -907,216 +726,44 @@ function icp() {
     screw(356, 383, 6);
   });
 }
-// Bounded vertical ThumbWheel from the C-130J ap_panel.js, adapted to this
-// canvas and the UFC's absolute 0..1 commands. No dependency on another plugin.
-/** @type {Map<string, ThumbWheel>} */
-const wheels = new Map();
-const travel = 220,
-  flushMs = 40,
-  settleMs = 300;
-/**
- * @param {number} v
- * @returns {number}
- */
+/** @param {number} v */
 const bounded = (v) => Math.max(0, Math.min(1, v));
-
-export class ThumbWheel {
-  /**
-   * @param {F16WheelId} id
-   * @param {number} x
-   * @param {number} y
-   * @param {DOMMatrix} matrix
-   */
-  constructor(id, x, y, matrix) {
-    this.id = id;
-    this.x = x;
-    this.y = y;
-    this.matrix = matrix;
-    this.value = this.velocity = this.frame = this.timer = this.holdUntil = 0;
-    this.lastSend = -Infinity;
-    this.dragging = false;
-    this.dirty = false;
-    this.moved = false;
-    this.brake = false;
-    this.lastY = 0;
-    this.lastTime = 0;
-  }
-
-  /** @param {number} now */
-  sync(now) {
-    if (!this.dragging && !this.frame && now >= this.holdUntil)
-      this.value = bounded(state?.args?.[this.id] ?? 0);
-  }
-
-  // Paint just the moving drum during a flick. Static keys and DED stay put.
-  paint() {
-    const { x, y, value } = this;
-    const active = this.dragging || this.frame;
-    g.save();
-    g.setTransform(this.matrix);
-    rect(x - 2, y - 2, 33, 106, "#0c0f14", 5, active ? "#77aa82" : "#4b535c");
-    g.beginPath();
-    g.roundRect(x, y, 29, 102, 4);
-    g.clip();
-    // Ten design pixels per ridge. Discrete bands instead of CSS gradients.
-    const pitch = (10 * 432) / 822;
-    const offset = ((1 - value) * travel * 432) / 822;
-    for (let top = y - pitch + (offset % pitch); top < y + 102; top += pitch) {
-      const edge = Math.min(top - y, y + 102 - top);
-      const color = edge < 6 ? "#343d49" : edge < 16 ? "#56616d" : "#7c8996";
-      rect(x, top, 29, pitch + 0.5, "#1b212b");
-      rect(x, top + pitch * 0.18, 29, pitch * 0.53, color);
-      line(
-        x,
-        top + pitch * 0.31,
-        x + 29,
-        top + pitch * 0.31,
-        edge < 12 ? "#68747f" : "#a5b1ba",
-        0.65,
-      );
-    }
-    for (const side of [x + 0.7, x + 28.3])
-      line(side, y, side, y + 102, "#10141aba", 1.6);
-    if (active) rect(x, y + 99 - value * 99, 29, 3, A);
-    g.restore();
-  }
-
-  /** @param {boolean} [force] */
-  flush(force = false) {
-    if (force) {
-      clearTimeout(this.timer);
-      this.timer = 0;
-      this.holdUntil = performance.now() + settleMs;
-    }
-    if (!this.dirty || !state || !socket?.isOpen()) return;
-    const now = performance.now(),
-      wait = this.lastSend + flushMs - now;
-    if (!force && wait > 0) {
-      if (!this.timer)
-        this.timer = setTimeout(() => {
-          this.timer = 0;
-          this.flush();
-        }, Math.ceil(wait));
-      return;
-    }
-    this.lastSend = now;
-    this.dirty = false;
-    socket.send({
-      type: "axis",
-      key: this.id,
-      value: Number(this.value.toFixed(4)),
-    });
-  }
-
-  /** @param {boolean} [cancel] */
-  stop(cancel = false) {
-    cancelAnimationFrame(this.frame);
-    clearTimeout(this.timer);
-    this.velocity = this.frame = this.timer = 0;
-    this.dragging = false;
-    if (cancel) {
-      this.dirty = false;
-      this.holdUntil = 0;
-    } else this.flush(true);
-  }
-
-  /** @param {number} dy */
-  turn(dy) {
-    const next = bounded(this.value - dy / travel);
-    if (next !== this.value) {
-      this.value = next;
-      this.dirty = !!state && !!socket?.isOpen();
-      this.flush();
-    }
-    if (next === 0 || next === 1) this.velocity = 0;
-    this.paint();
-  }
-
-  /** @param {number} direction */
-  step(direction) {
-    this.turn(direction * travel * 0.05);
-    this.flush(true);
-  }
-
-  /** @param {number} y */
-  start(y) {
-    this.sync(performance.now());
-    this.brake = !!this.frame;
-    if (this.frame) this.stop();
-    this.dragging = true;
-    this.moved = false;
-    this.lastY = y;
-    this.lastTime = performance.now();
-    this.velocity = 0;
-  }
-
-  /** @param {number} y */
-  move(y) {
-    const dy = y - this.lastY;
-    if (!dy || (!this.moved && Math.abs(dy) < 4)) return;
-    const now = performance.now(),
-      elapsed = now - this.lastTime;
-    // Smooth velocity, including sparse reports and a final pointerup sample.
-    this.velocity =
-      (elapsed > 60 ? 0 : this.velocity * 0.65) +
-      (0.35 * dy * 1000) / Math.max(8, elapsed);
-    this.lastTime = now;
-    this.lastY = y;
-    this.moved = true;
-    this.turn(dy);
-  }
-
-  /**
-   * @param {number} y
-   * @param {number} mid
-   * @param {boolean} cancel
-   */
-  end(y, mid, cancel) {
-    if (cancel) return this.stop(true);
-    this.move(y);
-    if (!this.moved && !this.brake) this.step(y < mid ? -1 : 1);
-    this.dragging = false;
-    const now = performance.now();
-    if (now - this.lastTime > 60 || Math.abs(this.velocity) < 90)
-      return this.stop();
-    this.lastTime = now;
-    this.frame = requestAnimationFrame((t) => this.coast(t));
-  }
-
-  /** @param {number} now */
-  coast(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
-    this.lastTime = now;
-    this.turn(this.velocity * dt);
-    this.velocity *= Math.exp(-5.2 * dt);
-    if (Math.abs(this.velocity) < 18) {
-      this.stop();
-      this.paint();
-    } else this.frame = requestAnimationFrame((t) => this.coast(t));
-  }
-}
-
-/**
- * @param {F16WheelId} id
- * @param {number} x
- * @param {number} y
- */
+const travel = 220;
+/** @type {Map<string, number>} */
+const wheelValues = new Map();
+/** @param {F16WheelId} id @param {number} x @param {number} y */
 function wheel(id, x, y) {
-  const matrix = g.getTransform();
-  let drum = wheels.get(id);
-  if (!drum) {
-    drum = new ThumbWheel(id, x, y, matrix);
-    wheels.set(id, drum);
+  zone(id, x - 5, y - 4, 40, 111, { wheel: id });
+  const value = wheelValues.get(id) ?? bounded(state?.args?.[id] ?? 0);
+  const active = pressed.has(id);
+  g.save();
+  rect(x - 2, y - 2, 33, 106, "#0c0f14", 5, active ? "#77aa82" : "#4b535c");
+  g.beginPath();
+  g.roundRect(x, y, 29, 102, 4);
+  g.clip();
+  // Ten design pixels per ridge. Discrete bands instead of CSS gradients.
+  const pitch = (10 * 432) / 822;
+  const offset = ((1 - value) * travel * 432) / 822;
+  for (let top = y - pitch + (offset % pitch); top < y + 102; top += pitch) {
+    const edge = Math.min(top - y, y + 102 - top);
+    const color = edge < 6 ? "#343d49" : edge < 16 ? "#56616d" : "#7c8996";
+    rect(x, top, 29, pitch + 0.5, "#1b212b");
+    rect(x, top + pitch * 0.18, 29, pitch * 0.53, color);
+    line(
+      x,
+      top + pitch * 0.31,
+      x + 29,
+      top + pitch * 0.31,
+      edge < 12 ? "#68747f" : "#a5b1ba",
+      0.65,
+    );
   }
-  drum.matrix = matrix;
-  drum.sync(performance.now());
-  zone(id, x - 5, y - 4, 40, 111, { wheel: drum });
-  drum.paint();
+  for (const side of [x + 0.7, x + 28.3])
+    line(side, y, side, y + 102, "#10141aba", 1.6);
+  if (active) rect(x, y + 99 - value * 99, 29, 3, A);
+  g.restore();
 }
-function resetWheels() {
-  for (const w of wheels.values()) w.stop(true);
-  wheels.clear();
-}
+
 function fullICP() {
   ded(6, 6, 822, 216);
   local(6, 230, 822 / 432, () => {
@@ -1182,17 +829,15 @@ function fullICP() {
  */
 function auxSwitch(x, y, arg, labels, ids) {
   const shift = 25;
-  const pos = state?.args?.[arg] ?? 0;
+
   labels.forEach((s, i) => {
     const cx = x + (i === 1 ? (arg === "gain" ? 27 : 38) : 0),
       cy = y + (i - 1) * shift;
     const w = i === 1 ? 25 : arg === "gain" ? 43 : 68;
-    zone(ids[i], cx - w / 2, cy - 10.5, w, 21);
+    zone(ids[i], cx - w / 2, cy - 10.5, w, 21, { detent: [arg, i] });
     txt(cx, cy, s, 12, down(ids[i]) ? A : W, w);
   });
-  zone(arg + "Lever", x - 14, y - 14, 28, 28, { lever: ids });
-  const drag = Array.from(pressed.values()).find((t) => t.id === arg + "Lever");
-  local(x, y, 0.75, () => toggle(0, 0, -(drag?.value ?? pos) * 15, "#b7b4aa"));
+  zone(arg, x - 12, y - 14, 24, 28, { shaft: arg });
 }
 
 /**
@@ -1559,6 +1204,7 @@ function draw() {
     rwr(836, 170, 358, 400);
     fuel(836, 578, 358, 250);
   }
+  mountLayout();
 }
 /**
  * @param {number | null | undefined} value
@@ -1610,251 +1256,413 @@ function pulse(id) {
       }, 75),
     );
 }
-/**
- * @param {number} n
- * @param {number} i
- */
-function selectSwitch(n, i) {
-  if (!send(switchKeys[n] + (i + 1), "press")) return;
-  const r = { index: i, failed: false };
-  requested.set(n, r);
-  setTimeout(() => {
-    if (requested.get(n) !== r) return;
-    r.failed = true;
-    draw();
-    setTimeout(() => {
-      if (requested.get(n) === r) {
-        requested.delete(n);
-        draw();
-      }
-    }, 1600);
-  }, 850);
-  return true;
+// Aircraft skin and DCS command adapter. Shared primitives own pointer capture,
+// changes of direction, cancellation, switch thresholds and wheel inertia.
+const controls = document.getElementById("controls");
+if (!controls) throw new Error("Missing control layer");
+/** @type {Map<F16Lever, number>} */
+const positions = new Map();
+/** @type {Map<F16Lever, PrimitiveSync<number>>} */
+const bindings = new Map();
+/** @type {Array<() => void>} */
+const cleanup = [];
+/** @type {Array<() => void>} */
+const feedback = [];
+/** @type {Set<string>} */
+const held = new Set();
+/** @type {F16PadDir} */
+let hatDir = "";
+/** @type {string | null} */
+let layout = null;
+let redraw = 0;
+/** Coalesce gesture and telemetry redraws without rebuilding active controls. */
+function invalidate() {
+  if (!redraw)
+    redraw = requestAnimationFrame(() => {
+      redraw = 0;
+      draw();
+    });
 }
-function releaseAll() {
-  resetWheels();
-  for (const a of pressed.values()) a.releaseButton?.(true);
+
+/** Keep brief taps visible for a minimum of 125 ms, independent of DCS latency.
+ * @param {string} id @param {boolean} active */
+function highlight(id, active) {
+  if (active) {
+    pressed.add(id);
+    clearTimeout(flashes.get(id));
+    flashes.set(
+      id,
+      setTimeout(() => {
+        flashes.delete(id);
+        invalidate();
+      }, 125),
+    );
+  } else pressed.delete(id);
+  invalidate();
+}
+
+/** Release only contacts whose press reached the control socket.
+ * @param {string} id @param {boolean} active */
+function momentary(id, active) {
+  highlight(id, active);
+  if (active) {
+    if (send(id, "press")) held.add(id);
+  } else if (held.delete(id)) send(id, "release");
+}
+
+/** Share one optimistic position between the shaft, label shortcuts and DCS.
+ * @param {HTMLButtonElement} el @param {F16Lever} id */
+function mountLever(el, id) {
+  const stops = id === "laser" ? ["up", "down"] : ["up", "center", "down"];
+  const commands = hit.filter((b) => b.detent?.[0] === id).map((b) => b.id);
+  Object.assign(el.dataset, {
+    gpType: "switch",
+    gpCenter: String(stops.length === 3),
+    gpState: stops[1],
+  });
+  el.className = "gp-layered metal-toggle";
+  if (id === "drift" || id === "gain") el.classList.add("aux");
+  const dir = "/aircraft/f16c/static/assets/metal_toggle/";
+  el.innerHTML =
+    '<img class="gp-svg-layer gp-layer-bg" draggable="false" alt="" src="' +
+    dir +
+    'base.svg">' +
+    stops
+      .map(
+        (stop) =>
+          '<img class="gp-svg-layer gp-layer-shaft" draggable="false" alt="" data-gp-position="' +
+          stop +
+          '" src="' +
+          dir +
+          "shaft-" +
+          stop +
+          '.svg">',
+      )
+      .join("");
+  const handle = mount(el, {
+    onSelect(value) {
+      if (!state || typeof value !== "string") return;
+      const index = stops.indexOf(value);
+      if (index >= 0) position.request(index);
+    },
+  });
+  if ("isMoving" in handle) throw new Error("Expected a switch");
+  /** @type {PrimitiveSync<number>} */
+  const position = sync({
+    initial: -1,
+    mode: "optimistic",
+    timeoutMs: 850,
+    render(index) {
+      el.classList.toggle("unknown", index < 0);
+      handle.setState({ state: stops[index] ?? stops[1] });
+      if (positions.get(id) === index) return;
+      positions.set(id, index);
+      invalidate();
+    },
+    send(index) {
+      const key = commands[index];
+      if (key === "warn") {
+        pulse(key);
+        setTimeout(() => position.cancel(), 125);
+      } else if (key) send(key, "press");
+    },
+  });
+  bindings.set(id, position);
+  feedback.push(() => {
+    const value = state?.args?.[id];
+    const index = typeof value === "number" ? 1 - Math.round(value) : -1;
+    position.receive(stops[index] ? index : -1);
+  });
+  cleanup.push(position.dispose);
+}
+
+/** Feed bounded wheel motion to the absolute 0–1 ICP axis.
+ * @param {HTMLButtonElement} el @param {F16WheelId} id */
+function mountWheel(el, id) {
+  Object.assign(el.dataset, {
+    gpType: "scroll_wheel",
+    gpMode: "bounded",
+    gpMin: "0",
+    gpMax: "1",
+    gpTravel: String(travel),
+    gpStep: String(travel * 0.05),
+    gpFlush: "40",
+    gpSettle: "300",
+  });
+  let live = true;
+  // The shared wheel handles motion and braking. Preserve the F-16 half-tap
+  // shortcut only for stationary contacts that did not interrupt coasting.
+  let tap = false;
+  let lastAxis = NaN;
+  /** Ignore the bounded wheel's forced final flush if already delivered.
+   * @param {number} value */
+  function sendAxis(value) {
+    if (!live || !state || !socket?.isOpen() || lastAxis === value) return;
+    lastAxis = value;
+    socket.send({ type: "axis", key: id, value });
+  }
+  el.addEventListener("pointerdown", (ev) => {
+    if ("isMoving" in wheel && !wheel.isMoving()) tap = ev.button === 0;
+  });
+  el.addEventListener("pointermove", () => {
+    tap = false;
+  });
+  const wheel = mount(el, {
+    onLocalValue(value) {
+      if (!live) return;
+      wheelValues.set(id, value);
+      invalidate();
+    },
+    onDelta(motion) {
+      if ("value" in motion) sendAxis(motion.value);
+    },
+    onInteractStart() {
+      if (live) highlight(id, true);
+    },
+    onInteractStop() {
+      if (live) highlight(id, false);
+    },
+  });
+  if (!("isMoving" in wheel)) throw new Error("Expected a wheel");
+  el.addEventListener("pointerup", (ev) => {
+    if (!live || !tap || wheel.isMoving() || !state || !socket?.isOpen())
+      return;
+    tap = false;
+    const box = el.getBoundingClientRect();
+    const direction = ev.clientY < box.top + box.height / 2 ? 1 : -1;
+    const value = Number(
+      bounded((wheelValues.get(id) ?? 0) + direction * 0.05).toFixed(4),
+    );
+    wheel.setLocalBoundedValue(value);
+    sendAxis(value);
+  });
+  feedback.push(() => {
+    if (wheel.isUserActive()) return;
+    const value = bounded(state?.args?.[id] ?? 0);
+    lastAxis = Number(value.toFixed(4));
+    wheel.setState({ value });
+    wheelValues.set(id, value);
+  });
+  cleanup.push(() => {
+    live = false;
+    wheel.setLocalBoundedValue(0);
+    wheelValues.delete(id);
+  });
+}
+
+/** Release the previous rocker direction before pressing its opposite.
+ * @param {HTMLButtonElement} el @param {[string,string]} keys */
+function mountStepper(el, keys) {
+  el.className = "gp-layered f16-icp-rocker";
+  Object.assign(el.dataset, {
+    gpType: "rocker",
+    gpAxis: "vertical",
+    gpState: "center",
+  });
+  const dir = "/aircraft/f16c/static/assets/f16_icp_rocker/";
+  const mark = keys[0] === "dedUp" ? "tri_" : "arrow_";
+  el.innerHTML =
+    '<img class="gp-layer-bg gp-svg-layer" src="' +
+    dir +
+    'bg_socket.svg" alt="" draggable="false">' +
+    ["up", "down"]
+      .map(
+        (side, i) =>
+          '<span class="gp-half-' +
+          (i ? "b" : "a") +
+          '">' +
+          '<span class="gp-layer-face"></span><span class="gp-layer-content"><span class="gp-layer-markings">' +
+          '<img class="gp-svg-layer" draggable="false" alt="" src="' +
+          dir +
+          mark +
+          side +
+          '.svg"></span></span></span>',
+      )
+      .join("");
+  let current = "";
+  cleanup.push(
+    mountDefault(el, (value) => {
+      if (current) momentary(current, false);
+      current = value === "center" ? "" : keys[value === "up" ? 0 : 1];
+      if (current) momentary(current, true);
+    }).dispose,
+  );
+}
+
+/** Map the four-way hat to a single pulse on intentional lift.
+ * @param {HTMLButtonElement} el */
+function mountHat(el) {
+  el.dataset.gpType = "hat_4";
+  el.dataset.gpCancelOutside = "true";
+  /** @param {ContactPosition | null} dir */
+  function select(dir) {
+    hatDir =
+      dir === "left"
+        ? "RTN"
+        : dir === "right"
+          ? "SEQ"
+          : dir === "up"
+            ? "UP"
+            : dir === "down"
+              ? "DOWN"
+              : "";
+    invalidate();
+  }
+  mount(el, {
+    onSelect: select,
+    onRelease(_, ev, cancelled) {
+      // Touch may deliver its final direction only in pointerup.
+      const box = el.getBoundingClientRect();
+      if (!cancelled)
+        select(
+          hatHit(
+            (ev.clientX - box.left) / box.width,
+            (ev.clientY - box.top) / box.height,
+          ),
+        );
+      if (!cancelled && state && hatDir) {
+        pulse(hatDir);
+        glow = hatDir;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          glow = "";
+          invalidate();
+        }, 145);
+      }
+      select(null);
+    },
+  });
+}
+
+/** Local view navigation never issues a DCS command.
+ * @param {HTMLButtonElement} el @param {F16Hit} b */
+function mountNavigation(el, b) {
+  el.dataset.gpCancelOutside = "true";
+  let x = 0,
+    y = 0;
+  mount(el, {
+    onPress(_, ev) {
+      x = ev.clientX;
+      y = ev.clientY;
+      if (b.id === "expand") highlight(b.id, true);
+    },
+    onRelease(_, ev, cancelled) {
+      if (b.id === "expand") highlight(b.id, false);
+      if (
+        cancelled ||
+        held.size ||
+        controls?.querySelector("[data-gp-dragging]")
+      )
+        return;
+      const scale = canvas.getBoundingClientRect().width / 1200;
+      if (b.id === "expand") focusSide = focusSide === "ICP" ? "" : "ICP";
+      else if (Math.hypot(ev.clientX - x, ev.clientY - y) >= 24 * scale) return;
+      else if (
+        lastTap?.id === b.id &&
+        ev.timeStamp - lastTap.t < 350 &&
+        Math.hypot(x - lastTap.x, y - lastTap.y) < 40 * scale
+      )
+        focusSide = focusSide ? "" : b.screen ? "R" : "L";
+      else {
+        lastTap = { id: b.id, x, y, t: ev.timeStamp };
+        return;
+      }
+      lastTap = null;
+      invalidate();
+    },
+  });
+}
+
+/** Place a shared control over its original canvas rectangle in panel percentages.
+ * @param {F16Hit} b */
+function mountZone(b) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.dataset.gpId = b.id;
+  el.dataset.gpType = "button";
+  el.setAttribute("aria-label", b.id);
+  Object.assign(el.style, {
+    left: b.x / 12 + "%",
+    top: b.y / 8.34 + "%",
+    width: b.w / 12 + "%",
+    height: b.h / 8.34 + "%",
+  });
+  controls?.append(el);
+  if (b.shaft) return mountLever(el, b.shaft);
+  if (b.rocker) return mountStepper(el, b.rocker);
+  if (b.wheel) return mountWheel(el, b.wheel);
+  if (b.pad) return mountHat(el);
+  if (b.screen != null || b.id === "expand") return mountNavigation(el, b);
+  cleanup.push(
+    mountDefault(el, (value) => {
+      const active = value === "down";
+      if (b.detent) {
+        if (active && state) bindings.get(b.detent[0])?.request(b.detent[1]);
+      } else if (b.id === "wing" || b.id === "center") {
+        highlight(b.id, active);
+        if (active) send(b.id, "press");
+      } else momentary(b.id, active);
+    }).dispose,
+  );
+}
+
+/** Apply one telemetry sample silently. Only user requests send commands. */
+function receiveControls() {
+  for (const update of feedback) update();
+}
+
+/** Stop inertia and pending corrections before discarding a view. */
+function unmountLayout() {
+  for (const dispose of cleanup.splice(0)) dispose();
+  feedback.length = 0;
+  bindings.clear();
+  positions.clear();
+  controls?.replaceChildren();
   pressed.clear();
-  pending.fill(null);
+  hatDir = "";
+  layout = null;
+}
+
+/** Rebuild only when changing views. Telemetry must never disturb pointer capture. */
+function mountLayout() {
+  if (layout === focusSide) return;
+  unmountLayout();
+  layout = focusSide;
+  for (const b of hit) mountZone(b);
+  receiveControls();
+}
+
+/** Release held and timed commands on focus loss or session shutdown. */
+function releaseAll() {
+  unmountLayout();
+  for (const id of held) send(id, "release");
+  held.clear();
   lastTap = null;
   for (const [id, t] of pulseTimers) {
     clearTimeout(t);
     send(id, "release");
   }
   pulseTimers.clear();
-  draw();
+  invalidate();
 }
 function clearPanel() {
   releaseAll();
-  requested.clear();
   state = null;
   discardFrame("WAITING FOR VIDEO");
 }
-/**
- * @param {MouseEvent} e
- * @returns {[number, number]}
- */
-function point(e) {
-  const b = canvas.getBoundingClientRect();
-  return [
-    ((e.clientX - b.left) * 1200) / b.width,
-    ((e.clientY - b.top) * 834) / b.height,
-  ];
-}
-/**
- * @param {[number, number]} position
- * @returns {F16Hit | undefined}
- */
-function lookup([x, y]) {
-  return hit.find(
-    (b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h,
-  );
-}
-// Switches latch as soon as the finger moves a detent. A short vertical
-// flick advances one step even if it ends inside the starting hit box.
-/**
- * @param {F16Contact} a
- * @param {[number, number]} p
- * @param {boolean} [release]
- */
-function moveSwitch(a, [x, y], release = false) {
-  if (a.sw == null || a.idx == null) return;
-  const dx = x - a.p[0],
-    dy = y - a.p[1];
-  if (x < a.x || x >= a.x + a.w) {
-    pending[a.sw] = null;
-    return;
-  }
-  const last = a.sw === 3 ? 1 : 2;
-  let target = a.idx;
-  if (Math.abs(dy) >= 12 && Math.abs(dy) > Math.abs(dx)) {
-    const row = a.idx + Math.floor((y - a.y) / a.h);
-    target = Math.max(
-      0,
-      Math.min(last, row === a.idx ? a.idx + Math.sign(dy) : row),
-    );
-  } else if (a.latched != null) {
-    // Ignore lift jitter after a flick unless the finger returns to origin.
-    target = Math.abs(dy) <= 5 && !release ? a.idx : a.latched;
-  }
-  pending[a.sw] = target;
-  if (target === a.latched || (!release && target === (a.latched ?? a.idx)))
-    return;
-  if (selectSwitch(a.sw, target)) a.latched = target;
-}
-canvas.addEventListener("pointerdown", (e) => {
-  const p = point(e),
-    b = lookup(p);
-  if (!b) return;
-  if (b.screen == null) lastTap = null;
-  if (
-    Array.from(pressed.values()).some(
-      (v) => v.id === b.id || (v.sw != null && v.sw === b.sw),
-    )
-  )
-    return;
-  canvas.setPointerCapture(e.pointerId);
-  /** @type {F16Contact} */
-  const contact = { ...b, p };
-  pressed.set(e.pointerId, contact);
-  if (b.pad != null) startPad(contact);
-  else if (b.sw != null && b.idx != null) pending[b.sw] = b.idx;
-  else if (b.lever) contact.value = null;
-  else if (b.wheel) {
-    b.wheel.start(p[1]);
-  } else if (b.id === "expand") {
-    // Local navigation only. Never send this button to DCS.
-  } else if (b.screen == null) {
+controls.addEventListener(
+  "pointerdown",
+  (ev) => {
     if (
-      [
-        "wing",
-        "center",
-        "driftOn",
-        "driftOff",
-        "gainUp",
-        "gainMid",
-        "gainDown",
-      ].includes(b.id)
+      !(ev.target instanceof Element) ||
+      !ev.target.closest('[data-gp-id="z0"],[data-gp-id="z1"]')
     )
-      send(b.id, "press");
-    else {
-      // Canvas supplies hit testing. Use the shared momentary button contract
-      // for OSBs and keypad keys, including cancellation and focus loss.
-      let held = false;
-      const button = buttonHandlers((state) => {
-        if (state === "down") held = send(b.id, "press");
-        else if (held) {
-          held = false;
-          send(b.id, "release");
-        }
-      });
-      contact.releaseButton = (cancelled) => button.onRelease?.("center", e, cancelled);
-      button.onPress?.("center", e);
-    }
-    clearTimeout(flashes.get(b.id));
-    flashes.set(
-      b.id,
-      setTimeout(() => {
-        flashes.delete(b.id);
-        draw();
-      }, 125),
-    );
-  }
-  draw();
-});
-canvas.addEventListener(
-  "wheel",
-  (e) => {
-    if (e.ctrlKey || focusSide !== "ICP") return;
-    const drum = lookup(point(e))?.wheel;
-    if (!drum) return;
-    e.preventDefault();
-    if (drum.dragging || !e.deltaY) return;
-    drum.sync(performance.now());
-    if (drum.frame) drum.stop();
-    drum.step(Math.sign(e.deltaY));
-  },
-  { passive: false },
-);
-canvas.addEventListener("pointermove", (e) => {
-  const a = pressed.get(e.pointerId);
-  if (a?.lever) {
-    const dy = a.p[1] - point(e)[1];
-    a.value = Math.abs(dy) > 14 ? Math.sign(dy) : 0;
-    draw();
-    return;
-  }
-  if (a?.wheel) {
-    a.wheel.move(point(e)[1]);
-    return;
-  }
-  if (a?.pad != null) {
-    updatePad(a, point(e));
-    draw();
-    return;
-  }
-  if (!a || a.sw == null) return;
-  moveSwitch(a, point(e));
-  draw();
-});
-/**
- * @param {PointerEvent} e
- * @param {boolean} cancel
- */
-function end(e, cancel) {
-  const a = pressed.get(e.pointerId);
-  if (!a) return;
-  pressed.delete(e.pointerId);
-  const [x, y] = point(e),
-    b = lookup([x, y]);
-  if (a.lever) {
-    if (!cancel && Math.abs(x - a.p[0]) < 60) {
-      const dy = a.p[1] - y;
-      const id = a.lever[Math.abs(dy) > 14 ? 1 - Math.sign(dy) : 1];
-      if (id === "warn") pulse(id);
-      else send(id, "press");
-    }
-  } else if (a.wheel) {
-    a.wheel.end(y, a.y + a.h / 2, cancel);
-  } else if (a.id === "expand") {
-    if (!cancel && b?.id === "expand" && !pressed.size) {
-      if (focusSide === "ICP") resetWheels();
-      focusSide = focusSide === "ICP" ? "" : "ICP";
       lastTap = null;
-    }
-  } else if (a.pad != null) {
-    finishPad(a, [x, y], cancel);
-  } else if (a.sw != null) {
-    if (!cancel) moveSwitch(a, [x, y], true);
-    pending[a.sw] = null;
-  } else if (a.releaseButton) {
-    a.releaseButton(cancel);
-  } else if (!cancel && a.id === b?.id) {
-    if (
-      !pressed.size &&
-      a.screen != null &&
-      Math.hypot(x - a.p[0], y - a.p[1]) < 24
-    ) {
-      if (
-        lastTap?.id === a.id &&
-        e.timeStamp - lastTap.t < 350 &&
-        Math.hypot(x - lastTap.x, y - lastTap.y) < 40
-      ) {
-        focusSide = focusSide ? "" : a.screen ? "R" : "L";
-        lastTap = null;
-      } else lastTap = { id: a.id, t: e.timeStamp, x, y };
-    }
-  }
-  draw();
-}
-canvas.addEventListener("pointerup", (e) => end(e, false));
-canvas.addEventListener("pointercancel", (e) => end(e, true));
-canvas.addEventListener("lostpointercapture", (e) => end(e, true));
-canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-canvas.addEventListener(
-  "mousemove",
-  (e) => (canvas.style.cursor = lookup(point(e)) ? "pointer" : "default"),
+  },
+  true,
 );
+controls.addEventListener("contextmenu", (ev) => ev.preventDefault());
+
 window.addEventListener("blur", releaseAll);
 /** @type {WebSocket | null} */
 let videoSocket = null;
@@ -1993,9 +1801,7 @@ function connect() {
         return;
       }
       state = data;
-      for (const [i, r] of requested)
-        if (1 - Math.round(Number(data.args?.[switchKeys[i]])) === r.index)
-          requested.delete(i);
+      receiveControls();
       clearTimeout(timeout);
       timeout = setTimeout(clearPanel, 2600);
       draw();

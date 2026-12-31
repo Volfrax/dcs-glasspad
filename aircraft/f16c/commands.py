@@ -29,7 +29,15 @@ AXES = {"depr": 3020, "cont": 3021, "sym": 3022, "brt": 3023}
 
 
 def dispatch(msg, send, held):
-    """Resolve a gesture and track only momentary presses for disconnect cleanup."""
+    """Translate an allowlisted primitive event into a cockpit action.
+
+    Args:
+        msg: Panel message with a named key and an action or bounded axis value.
+        send: Bridge callback accepting device, command and value.
+        held: Per-client keys that still need a release on disconnect.
+
+    Invalid inputs are ignored. A maintained detent stays selected after lift.
+    """
     key = msg.get("key")
     if not isinstance(key, str):
         return

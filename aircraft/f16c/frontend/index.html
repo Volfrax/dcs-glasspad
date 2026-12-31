@@ -2,11 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
     <title>GlassPad · F-16C · Volfrax</title>
     <link rel="stylesheet" href="/static/shared/base.css" />
+    <link rel="stylesheet" href="/static/shared/primitives.css" />
+    <link rel="stylesheet" href="/aircraft/f16c/static/controls.css" />
     <style>
       body {
         margin: 0;
@@ -15,19 +20,28 @@
         place-items: center;
         height: 100dvh;
       }
-      canvas {
+      #panel {
         touch-action: none;
         -webkit-user-select: none;
         user-select: none;
         width: min(100vw, 143.885dvh);
-        height: auto;
+        aspect-ratio: 1200 / 834;
+        container-type: size;
+        position: relative;
         -webkit-touch-callout: none;
       }
     </style>
   </head>
   <body>
     <script src="/static/shared/client.js"></script>
-    <canvas width="2400" height="1668" aria-label="F-16C instrument panel"></canvas>
-    <script type="module" src="/aircraft/f16c/static/panel.js?v=14"></script>
+    <main id="panel">
+      <canvas
+        width="2400"
+        height="1668"
+        aria-label="F-16C instrument panel"
+      ></canvas>
+      <div id="controls"></div>
+    </main>
+    <script type="module" src="/aircraft/f16c/static/panel.js?v=15"></script>
   </body>
 </html>
