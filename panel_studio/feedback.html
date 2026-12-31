@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlassPad feedback examples</title>
+<style>
+  body { font: 1rem system-ui; color: #eef; background: #19212b; margin: 5vw; }
+  button, #wheel { font: inherit; padding: 1em; background: #354252; color: inherit; touch-action: none; }
+  #test[data-gp-state="down"] { transform: translateY(4px); }
+  #test[data-gp-lit="true"] { color: gold; }
+  #lever::after { content: attr(data-gp-state); }
+  #wheel { width: 10em; text-align: center; user-select: none; }
+</style>
+<h1>Delayed game feedback</h1>
+<p>Hold TEST. The lamp follows half a second later, even if you release early.</p>
+<button type="button" id="test" data-gp-type="button" data-gp-id="test">TEST</button>
+<p>Click or swipe the switch. Rejected moves return after 800 ms.</p>
+<button type="button" id="lever" data-gp-type="switch" data-gp-id="lever">Switch </button>
+<label><input type="checkbox" id="reject">Reject move</label>
+<p>Drag up or down. The game rounds the wheel to the nearest quarter step.</p>
+<div id="wheel" data-gp-type="scroll_wheel" data-gp-id="wheel" data-gp-mode="bounded" data-gp-travel="240" data-gp-settle="600"></div>
+<script src="/static/shared/client.js"></script>
+<script type="module" src="feedback.js"></script>
+</html>

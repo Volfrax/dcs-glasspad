@@ -9,5 +9,5 @@
     "types": [],
     "paths": { "/static/shared/*": ["./frontend/shared/*"] }
   },
-  "include": ["frontend/shared/**/*", "aircraft/*/frontend/**/*"]
+  "include": ["frontend/shared/**/*", "aircraft/*/frontend/**/*", "panel_studio/**/*"]
 }
