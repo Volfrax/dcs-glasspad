@@ -3,7 +3,7 @@
 Produces:
 - ``dist/<name>/<name>.exe`` (single-file executable built with PyInstaller)
 - ``dist/<name>/config.ini`` (editable server host/port config)
-- ``dist/<name>/README.md`` and ``LICENSE``
+- ``dist/<name>/README.md``, ``LICENSE``, and ``OFL.txt``
 - ``dist/<name>/INSTALL_EN.md`` and ``INSTALL_CN.md`` (bilingual player guides)
 - ``dist/<name>/DCS_Saved_Games/Scripts/dcs-glasspad/`` (export + config Lua scripts)
 - ``dist/<name>/DCS_Saved_Games/ADD_TO_Export.lua.txt`` (snippet to append safely)
@@ -37,6 +37,7 @@ REQUIRED_FILES = (
     PROJECT_ROOT / "assets" / "logo_transparent.svg",
     PROJECT_ROOT / "frontend" / "shared" / "base.css",
     PROJECT_ROOT / "frontend" / "shared" / "client.js",
+    PROJECT_ROOT / "frontend" / "fonts" / "OFL.txt",
     PROJECT_ROOT / "lua" / "dcs_glasspad_export.lua",
     PROJECT_ROOT / "lua" / "dcs_glasspad_config.lua",
     PROJECT_ROOT / "lua" / "lib" / "common.lua",
@@ -596,6 +597,7 @@ def assemble_release(exe_path: Path, release_dir: Path, aircraft_ids: list[str])
     shutil.copy2(PROJECT_ROOT / "config.ini", release_dir / "config.ini")
     shutil.copy2(PROJECT_ROOT / "README.md", release_dir / "README.md")
     shutil.copy2(PROJECT_ROOT / "LICENSE", release_dir / "LICENSE")
+    shutil.copy2(PROJECT_ROOT / "frontend" / "fonts" / "OFL.txt", release_dir / "OFL.txt")
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_EN.md", release_dir / "INSTALL_EN.md")
     shutil.copy2(PROJECT_ROOT / "docs" / "INSTALL_CN.md", release_dir / "INSTALL_CN.md")
 
