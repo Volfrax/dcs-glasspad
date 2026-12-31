@@ -53,8 +53,3 @@ interface C130State {
     options: { option_idx: number; guid: string }[];
   }[];
 }
-
-/** The aircraft script loads before the CNI application. */
-interface Window {
-  GlassPadAP?: typeof c130AutopilotPanel;
-}

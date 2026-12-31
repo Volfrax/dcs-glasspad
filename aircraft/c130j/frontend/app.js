@@ -5,6 +5,9 @@
  * events, and supports direct tap-to-calibrate on unsettled toggle options.
  */
 
+import {mount} from "/static/shared/primitives.js";
+import {c130AutopilotPanel} from "./ap_panel.js";
+
 (() => {
   /**
    * @param {string} selector Required part of the panel template.
@@ -18,8 +21,6 @@
   }
 
   const screenEl = requiredElement("#cni-screen");
-  if (!window.GlassPad.controls) throw new Error("Load controls.js before app.js");
-  const {mount} = window.GlassPad.controls;
   const screen = mount(screenEl);
   const canvas = document.getElementById("live-feed-canvas");
   const liveCanvas = canvas instanceof HTMLCanvasElement ? canvas : null;
@@ -41,7 +42,7 @@
   const SWAP_STORAGE_KEY = "cni_panels_swapped";
   const AP_VISIBLE_STORAGE_KEY = "glasspad_ap_visible";
 
-  /** @type {Map<string, MountedControl>} */
+  /** @type {Map<string, MountedPrimitive>} */
   const lightsByName = new Map();
   for (const el of document.querySelectorAll('[id^="led-"]')) {
     if (!(el instanceof HTMLElement)) continue;
@@ -287,9 +288,7 @@
     latestState = state;
     updateConnectionUi(true, Boolean(state.connected), state.aircraft || "");
     updateLights(state.lights);
-    if (window.GlassPadAP && typeof window.GlassPadAP.render === "function") {
-      window.GlassPadAP.render(state.ap, Boolean(state.connected));
-    }
+    c130AutopilotPanel.render(state.ap, Boolean(state.connected));
 
     const wantsLive = Boolean(state.live_feed);
     if (wantsLive !== liveFeedEnabled) {
@@ -544,9 +543,7 @@
     new ResizeObserver(() => updateLiveCanvasVisibility(true)).observe(screenEl);
   }
 
-  if (window.GlassPadAP && typeof window.GlassPadAP.init === "function") {
-    window.GlassPadAP.init({ sendMsg, getSeat: () => activeSeat });
-  }
+  c130AutopilotPanel.init({ sendMsg, getSeat: () => activeSeat });
 
   bindHardwareKeys();
   connect();

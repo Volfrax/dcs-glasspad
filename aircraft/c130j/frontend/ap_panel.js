@@ -5,7 +5,9 @@
  * magnetic AFCS engage toggles, and live PFD/HUD/REF/annunciator rendering.
  */
 
-const c130AutopilotPanel = (() => {
+import {mount} from "/static/shared/primitives.js";
+
+export const c130AutopilotPanel = (() => {
   const REF_MODES = ["HP", "RAD_ALT", "IAS", "FPA", "MINS"];
   const MODE_KEYS = ["alt", "sel", "hdg", "nav", "appr", "vs", "ias", "caps", "at"];
   const ANNUN_KEYS = [
@@ -27,9 +29,7 @@ const c130AutopilotPanel = (() => {
   ];
   const SVG_NS = "http://www.w3.org/2000/svg";
 
-  if (!window.GlassPad.controls) throw new Error("Load controls.js before ap_panel.js");
-  const {mount} = window.GlassPad.controls;
-  /** @type {Map<string, MountedControl>} */
+  /** @type {Map<string, MountedPrimitive>} */
   const instruments = new Map();
   /** @type {(msg: object) => void} */
   let sendMsgFn;
@@ -48,7 +48,7 @@ const c130AutopilotPanel = (() => {
 
   /**
    * @param {string} id Registered control ID.
-   * @returns {MountedControl} Handle bound during panel initialization.
+   * @returns {MountedPrimitive} Handle bound during panel initialization.
    * @throws {Error} When the panel template is missing the control.
    */
   function instrument(id) {
@@ -484,4 +484,3 @@ const c130AutopilotPanel = (() => {
 
   return { init, render };
 })();
-window.GlassPadAP = c130AutopilotPanel;

@@ -1,0 +1,82 @@
+/* The specimens share one scale, including the gaps around their glow. */
+.lamp-samples {
+  container-type: size;
+  width: min(90cqw, 120cqh, 640px);
+  aspect-ratio: 3 / 2;
+  display: grid;
+  grid-template: repeat(3, 1fr) / 1fr 1fr;
+  place-items: center;
+}
+.studio-lamp {
+  width: 82%;
+  height: 54%;
+  --gp-radius: 6cqh;
+  --gp-cap-bg: #0d1115;
+  --gp-light-color: #34e058;
+  --gp-light-bg: #0b2012;
+  --gp-text-glow: 0 0 calc(12cqh * var(--text-spread, 1)) rgb(52 224 88 / var(--text-strength, .65));
+  color: #253429;
+}
+.studio-lamp.amber {
+  color: #3a2d1f;
+  --gp-light-color: #f5b942;
+  --gp-light-bg: #241608;
+  --gp-text-glow: 0 0 calc(12cqh * var(--text-spread, 1)) rgb(255 224 150 / var(--text-strength, .65));
+}
+.studio-lamp .gp-layer-content > span {
+  display: grid;
+  place-items: center;
+  font: 600 60cqh/1 var(--font-cond);
+  letter-spacing: 0.02em;
+}
+.studio-lamp.strip {
+  width: 48%;
+  height: 9%;
+  --gp-light-bg: var(--gp-light-color);
+  --gp-cap-bg: #15261a;
+  --gp-outer-glow: 0 0 calc(50cqh * var(--spill-spread, 1)) rgb(52 224 88 / var(--spill-strength, .65));
+}
+/* A single silhouette shapes the unlit face and its luminous copy. */
+.studio-lamp.arrow {
+  width: 35%;
+  height: 46%;
+  --gp-cap-bg: #253429;
+  --gp-light-bg: transparent;
+  --gp-shape-glow: drop-shadow(0 0 calc(10cqh * var(--shape-spread, 1)) rgb(52 224 88 / var(--shape-strength, .9)));
+}
+.studio-lamp.arrow :is(.gp-layer-face, .arrow-shape) {
+  clip-path: polygon(0 35%, 55% 35%, 55% 5%, 100% 50%, 55% 95%, 55% 65%, 0 65%);
+}
+.lamp-samples.no-text .studio-lamp { --gp-text-glow: none; }
+.lamp-samples.no-fill .studio-lamp { --gp-light-bg: transparent; }
+.lamp-samples.no-spill .studio-lamp { --gp-outer-glow: none; }
+
+.studio-lamp .arrow-shape {
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+}
+.lamp-samples.no-shape .arrow { --gp-shape-glow: none; }
+
+/* The warning lens casts its own color onto the panel, independent of the legend. */
+.studio-lamp.master {
+  width: 65%;
+  height: 68%;
+  --gp-cap-bg: #271819;
+  --gp-light-color: #fff4ea;
+  --gp-light-bg: #a21b1b;
+  --spill-rgb: 255 65 65;
+  --gp-outer-glow: 0 0 calc(20cqh * var(--spill-spread, 1)) rgb(var(--spill-rgb) / var(--spill-strength, .65));
+  --gp-text-glow: 0 0 calc(7cqh * var(--text-spread, 1)) rgb(255 230 210 / var(--text-strength, .65));
+  color: #623332;
+}
+.studio-lamp.master.caution {
+  --gp-cap-bg: #292014;
+  --gp-light-bg: #a3640a;
+  --spill-rgb: 255 180 46;
+  color: #634922;
+}
+.studio-lamp.master .gp-layer-content > span {
+  font-size: 36cqh;
+  text-align: center;
+}

@@ -89,7 +89,7 @@ interface F16ZoneOptions {
   idx?: number;
   pad?: boolean;
   lever?: string[];
-  wheel?: ThumbWheel;
+  wheel?: import("./panel.js").ThumbWheel;
   screen?: number;
 }
 
@@ -108,7 +108,7 @@ type F16PadDir = "UP" | "DOWN" | "RTN" | "SEQ" | "";
 /** A hit target currently owned by one pointer. */
 interface F16Contact extends F16Hit {
   p: [number, number];
-  sent?: boolean;
+  releaseButton?: (cancelled: boolean) => void;
   value?: number | null;
   latched?: number;
   cx?: number;

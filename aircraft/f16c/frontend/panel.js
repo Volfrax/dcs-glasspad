@@ -1,4 +1,4 @@
-"use strict";
+import {buttonHandlers} from "/static/shared/primitives/button.js";
 const canvasEl = document.querySelector("canvas");
 if (!(canvasEl instanceof HTMLCanvasElement))
   throw new Error("F-16C panel canvas is missing");
@@ -920,7 +920,7 @@ const travel = 220,
  */
 const bounded = (v) => Math.max(0, Math.min(1, v));
 
-class ThumbWheel {
+export class ThumbWheel {
   /**
    * @param {F16WheelId} id
    * @param {number} x
@@ -1633,7 +1633,7 @@ function selectSwitch(n, i) {
 }
 function releaseAll() {
   resetWheels();
-  for (const a of pressed.values()) if (a.sent) send(a.id, "release");
+  for (const a of pressed.values()) a.releaseButton?.(true);
   pressed.clear();
   pending.fill(null);
   lastTap = null;
@@ -1737,7 +1737,20 @@ canvas.addEventListener("pointerdown", (e) => {
       ].includes(b.id)
     )
       send(b.id, "press");
-    else contact.sent = send(b.id, "press");
+    else {
+      // Canvas supplies hit testing. Use the shared momentary button contract
+      // for OSBs and keypad keys, including cancellation and focus loss.
+      let held = false;
+      const button = buttonHandlers((state) => {
+        if (state === "down") held = send(b.id, "press");
+        else if (held) {
+          held = false;
+          send(b.id, "release");
+        }
+      });
+      contact.releaseButton = (cancelled) => button.onRelease?.("center", e, cancelled);
+      button.onPress?.("center", e);
+    }
     clearTimeout(flashes.get(b.id));
     flashes.set(
       b.id,
@@ -1814,8 +1827,8 @@ function end(e, cancel) {
   } else if (a.sw != null) {
     if (!cancel) moveSwitch(a, [x, y], true);
     pending[a.sw] = null;
-  } else if (a.sent) {
-    send(a.id, "release");
+  } else if (a.releaseButton) {
+    a.releaseButton(cancel);
   } else if (!cancel && a.id === b?.id) {
     if (
       !pressed.size &&

@@ -1,0 +1,191 @@
+{
+  "name": "Examples",
+  "kind": "example",
+  "description": "Reference primitive skins and SVG layer stacks showing the recommended aircraft/<id>/frontend/ + studio/ layout.",
+  "stylesheets": [
+    "/aircraft/_examples/static/skins/fa18_jett_btn.css",
+    "/aircraft/_examples/static/skins/master_warn_btn.css",
+    "/aircraft/_examples/static/skins/f16_icp_rocker.css",
+    "/aircraft/_examples/static/skins/flat_rocker.css",
+    "/aircraft/_examples/static/skins/metal_toggle.css",
+    "/aircraft/_examples/static/skins/lamps.css",
+    "/aircraft/_examples/static/skins/markings.css",
+    "/aircraft/_examples/static/skins/screen.css",
+    "/aircraft/_examples/static/skins/fixed_display.css",
+    "./context_plates.css"
+  ],
+  "templates": "./specimens.html",
+  "backdrop": {
+    "color": "#464741",
+    "texture": true
+  },
+  "specimens": [
+    {
+      "id": "fa18_jett",
+      "type": "button",
+      "role": "hero",
+      "title": "F/A-18 Selective Jettison — button Reference Specimen",
+      "tabLabel": "F/A-18 Jettison (Symbol Lit)",
+      "hint": "Press & hold the button (or Space/Enter when focused)",
+      "template": "tpl-btn-fa18",
+      "downOverrideTemplate": "tpl-btn-fa18-down",
+      "aspect": "1 / 1",
+      "defaultSize": 168
+    },
+    {
+      "id": "master_warn",
+      "type": "button",
+      "role": "hero",
+      "title": "Master Warning (Background Lit) — button Reference Specimen",
+      "tabLabel": "Master Warning (BG Lit)",
+      "hint": "Press & hold the button (or Space/Enter when focused)",
+      "template": "tpl-btn-warn",
+      "downOverrideTemplate": "tpl-btn-warn-down",
+      "aspect": "160 / 100",
+      "defaultSize": 168
+    },
+    {
+      "id": "btn_context",
+      "type": "button",
+      "role": "context",
+      "title": "1:1 Panel Context — Tablet Scale Comparison",
+      "hint": "Both button styles side-by-side reusing standalone SVG layers",
+      "template": "tpl-btn-context"
+    },
+    {
+      "id": "icp_incdec",
+      "type": "rocker",
+      "role": "hero",
+      "title": "F-16 ICP ▲ / ▼ — rocker Reference Specimen",
+      "tabLabel": "ICP ▲ / ▼",
+      "hint": "Press either end or slide across the center.",
+      "template": "tpl-rocker-incdec",
+      "aspect": "46 / 100",
+      "defaultSize": 180
+    },
+    {
+      "id": "icp_flir",
+      "type": "rocker",
+      "role": "hero",
+      "title": "F-16 ICP FLIR ⬆ / ⬇ — rocker Reference Specimen",
+      "tabLabel": "FLIR ⬆ / ⬇",
+      "hint": "Press either end or slide across the center.",
+      "template": "tpl-rocker-flir",
+      "aspect": "46 / 100",
+      "defaultSize": 180
+    },
+    {
+      "id": "flat_v",
+      "type": "rocker",
+      "role": "hero",
+      "title": "Vertical flat rocker",
+      "tabLabel": "Flat ↕",
+      "hint": "Press either end or slide across the center.",
+      "template": "tpl-rocker-flat-v",
+      "aspect": "1 / 2",
+      "defaultSize": 180
+    },
+    {
+      "id": "flat_h",
+      "type": "rocker",
+      "role": "hero",
+      "title": "Horizontal flat rocker",
+      "tabLabel": "Flat ↔",
+      "hint": "Press either end or slide across the center.",
+      "template": "tpl-rocker-flat-h",
+      "aspect": "2 / 1",
+      "defaultSize": 180
+    },
+    {
+      "id": "rocker_context",
+      "type": "rocker",
+      "role": "context",
+      "title": "1:1 Panel Context — F-16 ICP Rockers",
+      "hint": "Both rockers at compact tablet scale reusing standalone SVG layers",
+      "template": "tpl-rocker-context"
+    },
+    {
+      "id": "metal_toggle",
+      "type": "switch",
+      "role": "hero",
+      "title": "Metal toggle — switch",
+      "hint": "Swipe up or down. Right-click moves up, left-click moves down. Space cycles positions.",
+      "template": "tpl-switch-metal",
+      "aspect": "1 / 2",
+      "defaultSize": 320
+    },
+    {
+      "id": "lamp_samples",
+      "type": "lamp",
+      "role": "hero",
+      "title": "Annunciators, symbols and warning lights",
+      "hint": "Adjust brightness and toggle individual lighting effects to compare glow styles.",
+      "template": "tpl-lamp-samples",
+      "sizing": "fill"
+    },
+    {
+      "id": "selector_marks",
+      "type": "marks",
+      "role": "hero",
+      "title": "Selector markings",
+      "hint": "Tap or drag on the track or dial to select a position.",
+      "template": "tpl-marks-selectors",
+      "sizing": "fill"
+    },
+    {
+      "id": "screen_glass",
+      "type": "screen",
+      "role": "hero",
+      "title": "Display glass",
+      "hint": "Compare Normal and Screen to see the glass through black pixels.",
+      "template": "tpl-screen-glass",
+      "sizing": "fill",
+      "modes": ["media", "html", "hybrid"]
+    },
+    {
+      "id": "fixed_heading",
+      "type": "fixed_display",
+      "title": "Heading readout",
+      "tabLabel": "Heading",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Heading",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_altitude",
+      "type": "fixed_display",
+      "title": "Altitude readout",
+      "tabLabel": "Altitude",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Altitude",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_baro",
+      "type": "fixed_display",
+      "title": "Baro readout",
+      "tabLabel": "Baro",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Baro",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_radio",
+      "type": "fixed_display",
+      "title": "Radio readout",
+      "tabLabel": "Radio",
+      "hint": "The painted point stays on the center rib even when the digits go dark.",
+      "template": "tpl-fixed-Radio",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_status",
+      "type": "fixed_display",
+      "title": "Status readout",
+      "tabLabel": "Status",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Status",
+      "sizing": "fill"
+    }
+  ]
+}

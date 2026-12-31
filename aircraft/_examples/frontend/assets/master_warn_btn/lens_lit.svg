@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" width="160" height="100">
+  <!--
+    Layer 4b (lit): Full-cap illuminated warning red lens placed BEFORE .gp-layer-markings
+    so static text stays crisp on top. Fits cleanly inside the full-bounds cap bevel;
+    full-canvas userSpaceOnUse filter bounds prevent glow clipping.
+  -->
+  <defs>
+    <filter id="warn-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="160" height="100">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+      </feMerge>
+    </filter>
+  </defs>
+  <!-- Soft red glow behind the crisp flat lens -->
+  <rect x="4" y="4" width="152" height="92" rx="3.4" fill="#ff2e2e" opacity="0.72" filter="url(#warn-glow)" />
+  <!-- Flat vivid warning red cap background -->
+  <rect x="4" y="4" width="152" height="92" rx="3.4" fill="#ff2e2e" />
+</svg>

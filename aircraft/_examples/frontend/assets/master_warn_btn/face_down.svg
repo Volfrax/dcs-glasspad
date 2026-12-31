@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" width="160" height="100">
+  <!-- Layer 3: Stationary pressed-state override cap shifted/shrunk so socket peeks around top/sides -->
+  <rect x="2.4" y="3.5" width="155.2" height="95" rx="4.8" fill="#2b1414" stroke="#0c0808" stroke-width="1.4" />
+  <!-- Flat inverted bevel following the rounded corners -->
+  <path d="M3.6 93.7 V8.3 A3.6 3.6 0 0 1 7.2 4.7 H152.8" fill="none" stroke="#0c0808" stroke-width="2.4" stroke-linecap="round" />
+  <path d="M7.2 97.5 H152.8 A3.8 3.8 0 0 0 156.6 93.7 V8.3" fill="none" stroke="#5c3535" stroke-width="1.8" stroke-linecap="round" />
+</svg>

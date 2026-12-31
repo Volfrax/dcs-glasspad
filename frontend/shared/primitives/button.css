@@ -1,0 +1,77 @@
+/*
+ * DCS GlassPad — Layered `button` primitive (`[data-gp-type="button"].gp-layered`).
+ * Skins simply declare visual tokens instead of rewriting layout/motion rules:
+ *   --gp-radius       Corner radius (default 0)
+ *   --gp-cap-bg       Flat solid cap background color (default #2a2d30)
+ *   --gp-cap-tex-size Tiled texture size (default 240px 240px)
+ *   --gp-cap-blend    Blend mode combining color + texture (default multiply)
+ *   (Set `background-image: url(...)` directly on `.gp-layer-face` in your skin so
+ *    relative URLs resolve against the skin stylesheet instead of this shared file.)
+ *   --gp-bevel-top / -left / -right / -bottom  Flat edge borders (default 0)
+ *   --gp-shadow-up    Elevation shadow while unpressed (default none)
+ *   --gp-shadow-down  Elevation shadow while pressed (defaults to --gp-shadow-up)
+ *   --gp-press-dx     Horizontal translation on press (default 0%)
+ *   --gp-press-dy     Vertical translation on press (default 1%)
+ *   --gp-press-scale  Uniform scale ratio on press (default 0.97)
+ *   --gp-press-filter Optional CSS filter applied to .gp-layer-face on press (default none)
+ *
+ * Layer order (bottom to top; every layer keeps hits on the root <button>):
+ *   1. .gp-layer-bg        Optional stationary socket matching cap bounds/radius (hidden until pressed)
+ *   2. .gp-layer-face      Dynamic cap face; shifts, zooms, shadows, and filters on press
+ *   3. .gp-layer-down      Optional stationary pressed-state SVG/image override
+ *   4. .gp-layer-content   Moving wrapper; ALWAYS shifts/zooms on press (even with down override)
+ *        ├── .gp-layer-markings     Always-unchanged text and/or SVG items
+ *        └── .gp-layer-illuminated  Lamp-driven text and/or SVG items (use `.gp-lit` for --gp-lit)
+ *      (These two layers stack in HTML DOM order: place .gp-layer-illuminated before
+ *       .gp-layer-markings to light up the cap background beneath crisp static text.)
+ *   5. .gp-layer-overlay   Optional stationary foreground overlay
+ */
+/* Surface finish and lighting are shared with lamps in illumination.css. */
+
+[data-gp-type="button"].gp-layered > .gp-layer-bg {
+  z-index: 1;
+}
+
+[data-gp-type="button"].gp-layered > .gp-layer-face {
+  z-index: 2;
+  transform-origin: center center;
+  transition: transform 45ms ease-out, filter 45ms ease-out, box-shadow 45ms ease-out;
+}
+
+/* Stationary custom pressed-state override (SVG/image). Hidden until pressed. */
+[data-gp-type="button"].gp-layered > .gp-layer-down {
+  z-index: 3;
+  opacity: 0;
+}
+
+/* Content layer always moves with press shift/zoom, even when a stationary down override is shown. */
+[data-gp-type="button"].gp-layered > .gp-layer-content {
+  z-index: 4;
+  transform-origin: center center;
+  transition: transform 45ms ease-out;
+}
+
+[data-gp-type="button"].gp-layered > .gp-layer-overlay {
+  z-index: 5;
+}
+
+/* Pressed state: shift/zoom/filter/shadow the dynamic cap face. */
+[data-gp-type="button"].gp-layered[data-gp-state="down"] > .gp-layer-face {
+  transform: translate(var(--gp-press-dx, 0%), var(--gp-press-dy, 1%)) scale(var(--gp-press-scale, 0.97));
+  filter: var(--gp-press-filter, none);
+  box-shadow: var(--gp-shadow-down, var(--gp-shadow-up, none));
+}
+
+/* When a stationary down override exists, swap out the dynamic face while pressed. */
+[data-gp-type="button"].gp-layered[data-gp-state="down"]:has(> .gp-layer-down) > .gp-layer-face {
+  opacity: 0;
+}
+
+[data-gp-type="button"].gp-layered[data-gp-state="down"] > .gp-layer-down {
+  opacity: 1;
+}
+
+/* Moving content (markings + illuminated) always tracks press shift/zoom. */
+[data-gp-type="button"].gp-layered[data-gp-state="down"] > .gp-layer-content {
+  transform: translate(var(--gp-press-dx, 0%), var(--gp-press-dy, 1%)) scale(var(--gp-press-scale, 0.97));
+}

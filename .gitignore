@@ -1,4 +1,10 @@
 .vscode/
+
+.agents/
+.codex/
+.gemini/
+.claude/
+
 __pycache__
 
 dist/

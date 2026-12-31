@@ -40,7 +40,10 @@ While the DCS C-130J module can export the texts on the CMI-MU screen, it does n
 
 ## License
 
-Licensed under the [GNU AGPL-3.0](LICENSE). The bundled Virtual Display Driver (`drivers/vdd/`) is licensed under the [MIT License](drivers/vdd/LICENSE_VDD.txt).
+- This project is licensed under the [GNU AGPL-3.0](LICENSE). 
+- The bundled Virtual Display Driver (`drivers/vdd/`) is licensed under the [MIT License](drivers/vdd/LICENSE_VDD.txt). 
+- The following bundled offline fonts (`frontend/fonts/`) are licensed under the [SIL Open Font License 1.1](frontend/fonts/OFL.txt):
+  - B612 Mono, Barlow Condensed, Jost, and DSEG7 Classic
 
 ---
 
@@ -84,4 +87,7 @@ Licensed under the [GNU AGPL-3.0](LICENSE). The bundled Virtual Display Driver (
 
 ## 开源协议
 
-本项目基于 [GNU AGPL-3.0](LICENSE) 协议开源。内置的虚拟显示器驱动（`drivers/vdd/`）采用 [MIT 协议](drivers/vdd/LICENSE_VDD.txt)。
+- 本项目基于 [GNU AGPL-3.0](LICENSE) 协议开源。
+- 内置的虚拟显示器驱动（`drivers/vdd/`）采用 [MIT 协议](drivers/vdd/LICENSE_VDD.txt)。
+- 下述内置的离线字体（`frontend/fonts/`）采用 [SIL Open Font License 1.1](frontend/fonts/OFL.txt) 协议：
+  - B612 Mono、Barlow Condensed、Jost、DSEG7 Classic

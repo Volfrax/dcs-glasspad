@@ -1,0 +1,57 @@
+/* The mounting plate belongs to the specimen, outside the glass. */
+.readout-plate {
+  position: relative;
+  width: min(84cqw, 140cqh, 600px);
+  aspect-ratio: 3;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  background: #30373a;
+  border-radius: 2cqw;
+  box-shadow: inset 0 0.4cqw #626b6e, inset 0 -0.5cqw #16191b, 0 1cqw 2cqw #0009;
+}
+.readout-plate > b {
+  position: absolute;
+  top: 8cqh;
+  font: 600 10cqh/1 var(--font-key-cond);
+  color: #edece2;
+  letter-spacing: .13em;
+}
+.example-readout {
+  margin-top: 16cqh;
+  width: min(94cqw, calc(var(--gp-count) * 13cqw));
+  height: 57cqh;
+  border-radius: 2cqh;
+  box-shadow: 0 0 0 1cqh #101214, 0 1.5cqh 0 #586064;
+  --gp-display-font: var(--font-seven-seg);
+  --gp-display-color: #70eaff;
+  --gp-display-glow: 0 0 6cqh #4ddfff77;
+  --gp-inactive-glyph: "8";
+  --gp-inactive-color: #102124;
+}
+.example-readout.radio {
+  --gp-display-color: #ffb448;
+  --gp-display-glow: 0 0 6cqh #ff932877;
+  --gp-inactive-color: #291d10;
+  --gp-divider-width: 6cqh;
+  --gp-cell-gap: 6cqh;
+  --gp-cell-frame: inset 0 0 0 1.5cqh #191918;
+}
+.example-readout.status {
+  --gp-display-font: var(--font-display);
+  --gp-display-color: #88ff9e;
+  --gp-display-glow: 0 0 6cqh #68ff8866;
+  --gp-inactive-glyph: none;
+}
+/* A physical dot on the radio rib stays visible with the power off. */
+.radio[data-gp-format="number"][data-gp-decimals="3"][data-gp-length="6"][data-gp-decimal-mode="none"] > .gp-layer-overlay::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 15cqh;
+  transform: translateX(-50%);
+  width: 8cqh;
+  aspect-ratio: 1;
+  background: #f7ebcf;
+  border-radius: 50%;
+}

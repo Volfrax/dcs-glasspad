@@ -1,0 +1,768 @@
+# Authoring Layered Primitive Visuals
+
+This guide explains how to skin DCS GlassPad's standardized cockpit **primitives** (interactive inputs, non-interactive outputs, and passive artwork) using the shared stylesheets in `frontend/shared/primitives/`. For the DOM event and JavaScript mounting contract, see [UI_PRIMITIVES.md](UI_PRIMITIVES.md).
+
+[Run the Panel Studio server](../panel_studio/README.md) to preview the specimens on a desktop or tablet. The JavaScript examples use native modules and need HTTP.
+
+---
+
+See [stationary panel markings](#stationary-panel-markings) for titles, position labels and lines.
+
+## Primitive Catalog
+
+The implemented `data-gp-type` primitives defined in [UI_PRIMITIVES.md](UI_PRIMITIVES.md) share this visual framework. Primitives are finalized one by one in `panel_studio/` before their visual specs and shared stylesheets are locked in:
+
+| Category | Primitive (`data-gp-type`) | Status | Shared Stylesheet |
+| :--- | :--- | :--- | :--- |
+| **Input** | [`button`](#primitive-1-button) | Specified | [`button.css`](../frontend/shared/primitives/button.css) |
+| **Input** | [`rocker`](#primitive-2-rocker) | Specified | [`rocker.css`](../frontend/shared/primitives/rocker.css) |
+| **Input** | [`switch`](#primitive-3-switch) | Specified | [`switch.css`](../frontend/shared/primitives/switch.css) |
+| **Input** | `hat_4` | Planned | Pending |
+| **Input** | `scroll_wheel` | Planned | Pending |
+| **Input** | `continuous_dial` | Planned | Pending |
+| **Input** | `selector` | Planned | Pending |
+| **Output** *(non-interactive)* | [`lamp`](#primitive-4-lamp) | Implemented | [`illumination.css`](../frontend/shared/primitives/illumination.css) |
+| **Output** *(non-interactive)* | `indicator` | Planned | Pending |
+| **Output** *(non-interactive)* | [`fixed_display`](#primitive-6-fixed_display) | Implemented | [`fixed_display.css`](../frontend/shared/primitives/fixed_display.css) |
+| **Output** *(non-interactive)* | [`screen`](#primitive-5-screen) | Implemented | [`screen.css`](../frontend/shared/primitives/screen.css) |
+| **Output** *(non-interactive)* | `gauge_radial` | Planned | Pending |
+| **Output** *(non-interactive)* | `gauge_linear` | Planned | Pending |
+| **Passive** | `static_artwork` | Planned | Pending |
+
+---
+
+## How the Shared Framework Works
+
+`frontend/shared/primitives.css` is a lightweight entry point that imports one stylesheet per primitive:
+
+- [`frontend/shared/primitives/base.css`](../frontend/shared/primitives/base.css) — touch/pointer rules, `:where()` zero-specificity positioning defaults for `.gp-layered`, `.gp-svg-layer` sizing, and `.gp-lit` opacity binding.
+- [`frontend/shared/primitives/button.css`](../frontend/shared/primitives/button.css) — press shift/zoom/shadow mechanics, stationary down override swap, and DOM-order content layering.
+- [`frontend/shared/primitives/rocker.css`](../frontend/shared/primitives/rocker.css) — fixed-length perspective for flat rockers, perspective tilt for split rockers, seam overlap, feathered half-shadow overlays, and stationary per-state overrides.
+
+- [`frontend/shared/primitives/switch.css`](../frontend/shared/primitives/switch.css) — selects the shaft image for the reported position.
+
+Because all shared visual defaults are wrapped in `:where(...)` (zero CSS specificity) and parameterized with `--gp-*` custom properties, aircraft skins only declare visual tokens, fonts, and label positions — they never need to copy-paste layout, transform, or animation rules.
+
+---
+
+## Core Visual Conventions
+
+1. **One standalone `.svg` file per vector layer:**
+   Place each layer's SVG in its own file sharing a single `viewBox` for the full primitive (e.g., `100×100` for square buttons, `160×100` for rectangular buttons). Load them with `<img class="gp-svg-layer" src="..." alt="" draggable="false" />`. The shared `.gp-svg-layer` rule stretches every SVG to `inset: 0; width: 100%; height: 100%;` with `pointer-events: none`.
+2. **Keep flat surfaces flat:**
+   Do not add gradients or fake SVG dirt onto flat physical caps. Use a solid `--gp-cap-bg` color, flat solid-color `--gp-bevel-*` borders, and (for dark matte caps) a live tiled seamless texture multiplied on top.
+3. **Set `background-image: url(...)` directly on `.gp-layer-face`:**
+   Do **not** pass a relative `url(...)` inside a CSS custom property across stylesheets. CSS resolves relative URLs against the stylesheet where `var(...)` is *used* (inside `frontend/shared/primitives/`), not where the variable was declared — causing 404s. Always write `background-image: url("...")` directly inside your skin file on `.my-prim > .gp-layer-face`.
+4. **Match socket bounds and corner radius to the cap:**
+   When using `.gp-layer-bg` as a dark recessed socket, give it the **exact same outer bounds (`inset: 0`) and corner radius (`rx`)** as `.gp-layer-face`. That keeps the socket completely hidden when unpressed/centered and reveals it cleanly along the gap when the cap shifts, shrinks, or tilts.
+5. **Omit optional layers you don't need:**
+   Layers such as `.gp-layer-overlay`, `.gp-layer-down`, and `.gp-layer-illuminated` are strictly optional. For example, most flat buttons do not need `.gp-layer-overlay`.
+6. **Use container-relative units (`cqw`, `cqh`, `%`):**
+   Every `.gp-layered` root sets `container-type: size`. Always give its parent container an explicit `width` **and** `height` (not just one dimension plus `aspect-ratio` inside a flex box) so the hit area matches the visual identically on every tablet size. Size borders, radii, shadows, and label fonts in `cqw`/`cqh`/`%`.
+7. **Prevent pointer-hit dead zones:**
+   `base.css` keeps `pointer-events: none` on passive/overlay layers and `pointer-events: auto` on `.gp-layer-face`, `.gp-half-a`, and `.gp-half-b`. Events bubble straight to the root `<button>`, so even enlarged 3D-tilted rocker edges remain clickable.
+
+---
+
+For a complete page with sizing, mounting and interaction, start with the [working button and rocker example](#working-button-and-rocker-example). The skin excerpts below assume the panel supplies the control dimensions.
+
+## Stationary panel markings
+
+Use a `.gp-assembly` to place a control and its panel lettering as one unit. Size and position this box exactly as you would the bare hardware. The primitive fills it. Labels can extend beyond it without enlarging the touch area. Leave enough room between assemblies for the ink and keep ancestor containers from clipping it.
+
+In [Panel Studio](../panel_studio/README.md), try **Switch → Markings** to compare layouts. **Marks** demonstrates shared positions on a track and a dial. The simple handles illustrate alignment, not finalized selector artwork.
+
+### Linear example
+
+The fan selector has four positions over 75% of its height. The end positions are 12.5% and 87.5% from the top. Both strips use the same four coordinates as the handle and hit testing. FAN is a separate one-item strip.
+
+```html
+<div class="gp-assembly fan">
+  <div data-gp-type="selector" data-gp-id="fan" data-gp-count="4"
+       data-gp-axis="vertical" data-gp-span="75" aria-label="Fan speed"></div>
+  <div class="gp-strip" style="--gp-y:-65%"> <span><span>FAN</span></span> </div>
+  <div class="gp-strip" data-gp-linked data-gp-align="right"
+       style="--gp-x:-55%; --gp-direction:270deg; --gp-line:15cqmin; --gp-gap:6cqmin">
+    <span><span>OFF</span></span><span><span>LOW</span></span>
+    <span><span>MED</span></span><span><span>HIGH</span></span>
+  </div>
+  <div class="gp-strip" data-gp-linked data-gp-align="left" style="--gp-x:60%">
+    <span><span>0</span></span><span><span>1</span></span>
+    <span><span>2</span></span><span><span>3</span></span>
+  </div>
+</div>
+```
+
+```css
+/* The panel supplies the size container around the assembly. */
+.fan { width: 6cqw; height: 24cqw; }
+.fan .gp-strip { font-size: 26cqmin; }
+.fan [data-gp-type] { background: #262626; }
+.fan [data-gp-type]::after {
+  content: "";
+  position: absolute;
+  left: var(--gp-origin-x);
+  top: var(--gp-pos);
+  transform: translate(-50%, -50%);
+  width: 80%;
+  height: 12%;
+  background: #999;
+}
+```
+
+```js
+const fan = document.querySelector('[data-gp-id="fan"]');
+import {mount} from "/static/shared/primitives.js";
+if (!(fan instanceof HTMLElement)) throw new Error("Missing fan selector");
+// This example follows local selection. Aircraft may wait for simulator feedback.
+const handle = mount(fan, {
+  onSelect(index) {
+    if (typeof index === "number") handle.setState({ index });
+  },
+});
+handle.setState({ index: 0 });
+```
+
+Mount the primitive once after inserting the strips. The assembly itself has no ID or handlers. Geometry attributes are read at mount time. Resizing and CSS styling need no remount. Each outer span anchors a connector, and its inner span holds the text. For a longer label, apply `--gp-dx` or `--gp-dy` in container units on its outer span to move just the lettering.
+
+### Geometry and placement
+
+- **Origin.** Set `data-gp-origin-x` and `data-gp-origin-y` on the primitive as percentages without the percent sign. Both default to 50. The assembly exposes them as `--gp-origin-x` and `--gp-origin-y`. Positive X goes right and positive Y goes down.
+- **Linked strips.** Add `data-gp-linked` to follow a selector or switch. Supply one item per position in order. Switches use two or three anchors according to `data-gp-center`. Set their span to match the artwork. For the metal toggle the tip centers are 240 units apart on a 320-unit canvas, so the span is 75. These anchors do not change switch gestures.
+- **Independent strips.** Omit the link and set `data-gp-axis="vertical"` (default), `horizontal` or `radial` on the strip. The item count comes from its children. A single linear item sits at the origin before offsets. Combine any number of strips, including opposite sides or several titles.
+- **Linear spacing.** Set `data-gp-span` on the primitive for linked strips or on the strip for independent ones. It measures first to last as a percentage of the travel axis, centered on the origin. By default the anchors sit at the centers of equal bands. For uneven spacing, use `data-gp-stops="-40 -15 10 35"` instead. These are increasing offsets from the origin in percentage points. Hardware stops must fall inside the control.
+- **Position and orientation.** Set `--gp-x` and `--gp-y` on a strip to offset it by a percentage of the hardware width and height. For linked tracks, offset across the track to preserve alignment. Set `data-gp-align="left"` or `"right"` to align an edge to the anchor. Use `"center"` or omit the attribute for centered text. For a fixed label column, set the inner spans to the same width and set `--gp-align-x: 0%` on the strip to hold the column’s left edge still while changing text justification. Use `--gp-align-y` of `0%`, `-50%` or `-100%` for top, middle or bottom. Text is horizontal by default. For vertical lettering, use `data-gp-text="stacked"`. Each letter stays upright and reads from top to bottom, as in the BATTERY title in Panel Studio. Use `cw` or `ccw` only to rotate the whole word clockwise or counterclockwise.
+- **Connectors.** Labels have no lines by default. Set `--gp-line` for length (default zero), `--gp-line-width`, `--gp-line-color` and `--gp-gap` for the distance beyond its tip. Linear lines point right by default. Set `--gp-direction` clockwise from twelve o'clock. Use `cqmin` for lengths so they scale with the shorter side of the assembly.
+
+### Radial example
+
+```html
+<div class="gp-assembly dial">
+  <div data-gp-type="selector" data-gp-id="mode" data-gp-count="5"
+       data-gp-variant="circular" data-gp-stops="-120 -55 0 55 120"></div>
+  <div class="gp-strip" data-gp-linked
+       style="--gp-radius-mark:55cqmin; --gp-line:12cqmin; --gp-gap:20cqmin">
+    <span><span>OFF</span></span><span><span>A</span></span>
+    <span><span>B</span></span><span><span>C</span></span><span><span>TEST</span></span>
+  </div>
+</div>
+```
+
+Give the dial explicit dimensions. Mount it like the fan and rotate the pointer by `var(--gp-angle)` about the shared pivot. Angles run clockwise from twelve o'clock. For uniform spacing replace the stops with `data-gp-start="-120" data-gp-sweep="240"`. A 360° sweep omits the duplicate endpoint. The connector begins at `--gp-radius-mark` from the pivot and extends outward. Keep the wrapper axis-aligned so pointer coordinates match the artwork.
+
+## Primitive #1: `button`
+
+Add `class="gp-layered"` to a `data-gp-type="button"` element to opt into the shared layered mechanics.
+
+### Layer Stack (bottom → top)
+
+1. **`.gp-layer-bg`** *(optional)* — stationary recessed socket matching the cap's bounds and corner radius.
+2. **`.gp-layer-face`** — dynamic cap surface. On `data-gp-state="down"`, shifts by `(--gp-press-dx, --gp-press-dy)`, scales by `--gp-press-scale`, swaps `--gp-shadow-up` for `--gp-shadow-down`, and applies `--gp-press-filter`.
+3. **`.gp-layer-down`** *(optional)* — stationary pressed-state SVG/image override. When present, it replaces `.gp-layer-face` while pressed **with no shift/zoom transform** so artists can draw an exact depressed cap in an SVG editor.
+4. **`.gp-layer-content`** — moving wrapper that **always** shifts and zooms on press (even when `.gp-layer-down` is active). Contains 0..N of each:
+   - **`.gp-layer-markings`** — always-unchanged text and/or SVG items.
+   - **`.gp-layer-illuminated`** — lamp-driven text and/or SVG items. Add class `gp-lit` to any element whose opacity should track `--gp-lit` (`0..1`).
+5. **`.gp-layer-overlay`** *(optional)* — stationary foreground layer (rarely needed on flat buttons).
+
+> **Stacking order inside `.gp-layer-content`:** `.gp-layer-markings` and `.gp-layer-illuminated` have no hardcoded `z-index` — they stack strictly in **HTML DOM order**:
+> - **Symbol-lit button** (e.g., F/A-18 Selective Jettison): `.gp-layer-markings` and `.gp-layer-illuminated` sit side-by-side; place `.gp-layer-illuminated` second (or first if glow may bleed under white text).
+> - **Cap-background-lit button** (e.g., Master Warning): place `.gp-layer-illuminated` **first** and `.gp-layer-markings` **second** so the lit lens glows *beneath* crisp static text.
+
+### Preventing SVG Glow Clipping
+
+When authoring an illuminated SVG with `<feGaussianBlur>`, draw it inside the **full primitive `viewBox`** (not a cropped half-box) and declare `filterUnits="userSpaceOnUse"` spanning the full canvas so the blur fades smoothly to zero without clipping at the edges:
+
+```xml
+<filter id="tri-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+  <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="blurInner" />
+  <feGaussianBlur in="SourceGraphic" stdDeviation="4.8" result="blurOuter" />
+  <feMerge>
+    <feMergeNode in="blurOuter" />
+    <feMergeNode in="blurInner" />
+  </feMerge>
+</filter>
+```
+
+For illuminated buttons, see [Choosing a glow for a lamp or button](#choosing-a-glow-for-a-lamp-or-button).
+
+### Standard Token Reference (`button.css`)
+
+| CSS Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `--gp-radius` | `0` | Outer corner radius of root and `.gp-layer-face` |
+| `--gp-cap-bg` | `#2a2d30` | Flat solid cap fill color |
+| `--gp-cap-tex-size` | `240px 240px` | Tile size when `background-image` is set in skin |
+| `--gp-cap-blend` | `multiply` | Blend mode combining `--gp-cap-bg` and texture |
+| `--gp-bevel-top` / `-left` / `-right` / `-bottom` | `0` | Flat edge border declarations |
+| `--gp-shadow-up` | `none` | Elevation `box-shadow` at rest |
+| `--gp-shadow-down` | `var(--gp-shadow-up)` | Elevation `box-shadow` while pressed |
+| `--gp-press-dx` | `0%` | Horizontal press translation |
+| `--gp-press-dy` | `1%` | Vertical press translation (standard default) |
+| `--gp-press-scale` | `0.97` | Uniform press scale ratio (standard default) |
+| `--gp-press-filter` | `none` | Optional CSS filter on `.gp-layer-face` when pressed |
+
+### Minimal HTML + Skin Example
+
+```html
+<!-- Background-lit button: .gp-layer-illuminated comes BEFORE .gp-layer-markings -->
+<button type="button" class="gp-layered master-warn-btn"
+        data-gp-type="button" data-gp-id="master_warn"
+        data-gp-state="up" data-gp-lit="false" aria-label="Master Warning">
+  <img class="gp-layer-bg gp-svg-layer" src="./assets/bg_socket.svg" alt="" draggable="false" aria-hidden="true" />
+  <span class="gp-layer-face" aria-hidden="true"></span>
+  <span class="gp-layer-content" aria-hidden="true">
+    <span class="gp-layer-illuminated">
+      <img class="gp-svg-layer gp-lit" src="./assets/lens_lit.svg" alt="" draggable="false" />
+    </span>
+    <span class="gp-layer-markings">
+      <span class="warn-label">MASTER<br />WARNING</span>
+    </span>
+  </span>
+</button>
+```
+
+```css
+.master-warn-btn {
+  --gp-radius: 3.125cqw;
+  --gp-cap-bg: #3a1919;
+  --gp-bevel-top: 1.2cqw solid #6b3d3d;
+  --gp-bevel-left: 1.1cqw solid #593131;
+  --gp-bevel-right: 1.1cqw solid #1d0e0e;
+  --gp-bevel-bottom: 1.5cqw solid #120808;
+  --gp-shadow-up: 0 1.5cqw 2.4cqw rgba(0, 0, 0, 0.72);
+  --gp-shadow-down: 0 0.4cqw 0.9cqw rgba(0, 0, 0, 0.8);
+  --gp-press-filter: brightness(0.86);
+}
+
+/* Declare texture URL directly in the skin so the relative path resolves cleanly. */
+.master-warn-btn > .gp-layer-face {
+  background-image: url("../../frontend/textures/key_powder_coat.jpg");
+}
+```
+
+### Reference Specimens
+- **Symbol-lit square button:** [`aircraft/_examples/frontend/skins/fa18_jett_btn.css`](../aircraft/_examples/frontend/skins/fa18_jett_btn.css) & `aircraft/_examples/frontend/assets/fa18_jett_btn/` (`bg_socket.svg`, `face_down.svg`, `tri_unlit.svg`, `tri_lit.svg`).
+- **Full-background-lit rectangular button:** [`aircraft/_examples/frontend/skins/master_warn_btn.css`](../aircraft/_examples/frontend/skins/master_warn_btn.css) & `aircraft/_examples/frontend/assets/master_warn_btn/` (`bg_socket.svg`, `face_down.svg`, `lens_lit.svg`).
+
+---
+
+## Primitive #2: `rocker`
+
+Add `class="gp-layered"` to a `data-gp-type="rocker"` element. `rocker.css` supports two geometries:
+
+1. **2-half V-kinked rocker (recommended for folded rockers like the F-16 ICP):**
+   Split the cap into `.gp-half-a` (top for vertical, left for horizontal) and `.gp-half-b` (bottom for vertical, right for horizontal), each wrapping its own `.gp-layer-face` and `.gp-layer-content`.
+   - **At `center`:** both outer edges tilt slightly toward the viewer (`-tilt` / `+tilt`), and `.gp-half-a` carries a subtle feathered downward-facing shadow (`--gp-rest-shadow`).
+   - **When one half is pressed (`up` / `down` / `left` / `right`):** the pressed half flattens to **`0deg`** (a crisp rectangle flush inside the rectangular `.gp-layer-bg` socket) with a uniform darkened shadow (`--gp-press-shadow`) feathered only over `--gp-shadow-feather` at the 50% crease, while the opposite half tilts further outward (`±2 × tilt`) and keeps its rest brightness.
+   - Both halves keep their full projected length. The raised edge widens in perspective while the crease and both outer ends stay fixed along the travel axis.
+   - `rocker.css` applies a `1px` overlap on `.gp-half-a` so sub-pixel 3D seams never expose the dark socket through the middle.
+2. **Flat single-face rocker:**
+   Use a single `.gp-layer-face` + `.gp-layer-content` (no `.gp-half-a` / `.gp-half-b`). It seesaws around the center by `±--gp-tilt`. The face uses the same fill, texture, radius and four bevel tokens as the split version. Its markings tilt with it. The socket stays fixed. See the [working example](#working-button-and-rocker-example) for both axes.
+3. **Optional stationary overrides:**
+   Add `.gp-layer-up`, `.gp-layer-down`, `.gp-layer-left`, or `.gp-layer-right` to swap in custom SVG/image artwork for specific states.
+
+### Split Markings for V-Kinked Rockers
+
+Give each half its own marking SVG matching half the rocker's aspect ratio (e.g., `viewBox="0 0 46 50"` for each half of a `46×100` rocker). That keeps every symbol glued cleanly to its angled half without warping across the crease.
+
+> **Corner radius math:** CSS `border-radius` in `cqw` measures against the primitive's *width*. For a `46×100` rocker with an SVG socket `rx="2"`, set `--gp-radius: 4.35cqw` (`2 ÷ 46 ≈ 4.35%`).
+
+### Standard Token Reference (`rocker.css`)
+
+| CSS Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `--gp-radius` | `0` | Outer corner radius (applied to outer corners of each half) |
+| `--gp-cap-bg` | `#8c9296` | Flat solid cap fill color |
+| `--gp-cap-tex-size` | `240px 240px` | Tile size when `background-image` is set in skin |
+| `--gp-cap-blend` | `multiply` | Blend mode combining `--gp-cap-bg` and texture |
+| `--gp-bevel-top` / `-left` / `-right` / `-bottom` | `0` | Outer bevel borders (inner seam border is automatically `0`) |
+| `--gp-tilt` | `12deg` | Half-angle tilt (pressed side is `0deg`, opposite side is `2 × tilt`) |
+| `--gp-tilt-perspective` | `360cqh` / `360cqw` | Perspective distance for split rockers only |
+| `--gp-rest-shadow` | `0.06` | Subtle shadow alpha on `.gp-half-a` at `center` and opposite press |
+| `--gp-press-shadow` | `0.16` | Maximum shadow opacity at the pressed end |
+| `--gp-shadow-feather` | `100%` flat, `10%` split | Flat faces fade across the full length by default. Split faces fade over the last fraction of each half at the crease. |
+| `--gp-flat-distance` | `3.6` | Perspective distance in multiples of the flat rocker’s length. Larger values reduce taper. |
+
+### Minimal HTML + Skin Example
+
+```html
+<button type="button" class="gp-layered f16-icp-rocker"
+        data-gp-type="rocker" data-gp-id="icp_incdec"
+        data-gp-axis="vertical" data-gp-state="center" aria-label="INC DEC">
+  <img class="gp-layer-bg gp-svg-layer" src="./assets/bg_socket.svg" alt="" draggable="false" aria-hidden="true" />
+  <span class="gp-half-a" aria-hidden="true">
+    <span class="gp-layer-face"></span>
+    <span class="gp-layer-content">
+      <span class="gp-layer-markings">
+        <img class="gp-svg-layer" src="./assets/tri_up.svg" alt="" draggable="false" />
+      </span>
+    </span>
+  </span>
+  <span class="gp-half-b" aria-hidden="true">
+    <span class="gp-layer-face"></span>
+    <span class="gp-layer-content">
+      <span class="gp-layer-markings">
+        <img class="gp-svg-layer" src="./assets/tri_down.svg" alt="" draggable="false" />
+      </span>
+    </span>
+  </span>
+</button>
+```
+
+```css
+.f16-icp-rocker {
+  --gp-radius: 4.35cqw;
+  --gp-cap-bg: #9ea4a8;
+  --gp-bevel-top: 3cqw solid #cfd4d8;
+  --gp-bevel-left: 2.8cqw solid #bcc2c6;
+  --gp-bevel-right: 2.8cqw solid #6c7276;
+  --gp-bevel-bottom: 3cqw solid #5c6266;
+  --gp-tilt: 12deg;
+  --gp-tilt-perspective: 360cqh;
+  --gp-rest-shadow: 0.06;
+  --gp-press-shadow: 0.16;
+  --gp-shadow-feather: 10%;
+}
+```
+
+### Reference Specimens
+- **Light-grey V-kinked vertical rockers (`INC/DEC` & `FLIR`):** [`aircraft/_examples/frontend/skins/f16_icp_rocker.css`](../aircraft/_examples/frontend/skins/f16_icp_rocker.css) & `aircraft/_examples/frontend/assets/f16_icp_rocker/` (`bg_socket.svg`, `tri_up.svg`, `tri_down.svg`, `arrow_up.svg`, `arrow_down.svg`).
+- Note: Do **not** multiply a dark powder-coat grain onto a light-grey cap unless you intend to darken it significantly — flat solid `#9ea4a8` keeps the matte light-grey value intact.
+
+- **Flat vertical and horizontal rockers** use the [flat rocker skin](../aircraft/_examples/frontend/skins/flat_rocker.css). Select **Flat ↕** or **Flat ↔** on the rocker tab. The pressed end narrows and the raised end widens while the length stays fixed. **Shadow feather** remembers separate settings for flat and split faces. Reduce it on a split face to sharpen the crease.
+
+---
+
+## Working button and rocker example
+
+Save this block as an HTML page beside your aircraft's other frontend files and open it through GlassPad's HTTP server. It uses only shared assets. The button lights on contact. Drag across the rocker to change ends. Release it to return to center, or enable **Latch** to keep the last position.
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlassPad primitive examples</title>
+<link rel="stylesheet" href="/static/shared/base.css">
+<link rel="stylesheet" href="/static/shared/primitives.css">
+<style>
+  /* Size the panel first. Its children scale with the same reference width. */
+  .demo {
+    width: min(94vw, 150dvh);
+    aspect-ratio: 2 / 1;
+    container-type: size;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    background: #41433f;
+    color: white;
+    font: 2.5vmin sans-serif;
+  }
+  .demo button {
+    --gp-radius: 4cqmin;
+    --gp-cap-bg: #383d40;
+    --gp-bevel-top: 3cqmin solid #697074;
+    --gp-bevel-left: 3cqmin solid #555c60;
+    --gp-bevel-right: 3cqmin solid #23272a;
+    --gp-bevel-bottom: 3cqmin solid #171b1d;
+  }
+  .demo .key { width: 20%; height: 40%; }
+  .demo .lever { width: 16%; height: 64%; }
+  .demo .lever[data-gp-axis="horizontal"] { width: 32%; height: 32%; }
+  .demo .gp-layer-bg { background: #101112; border-radius: var(--gp-radius); }
+  .demo .gp-layer-markings {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-around;
+    color: white;
+    font: bold 21cqmin sans-serif;
+  }
+  .demo [data-gp-axis="horizontal"] .gp-layer-markings { flex-direction: row; }
+  .demo .gp-layer-illuminated { background: #9e4514; inset: 4%; }
+</style>
+<section class="demo">
+  <button class="gp-layered key" type="button" data-gp-type="button"
+          data-gp-id="test-key" data-gp-state="up">
+    <span class="gp-layer-bg"></span>
+    <span class="gp-layer-face"></span>
+    <span class="gp-layer-content">
+      <span class="gp-layer-illuminated gp-lit"></span>
+      <span class="gp-layer-markings">TEST</span>
+    </span>
+  </button>
+  <button class="gp-layered lever" type="button" data-gp-type="rocker"
+          data-gp-id="adjust" data-gp-axis="vertical" data-gp-state="center">
+    <span class="gp-layer-bg"></span>
+    <span class="gp-layer-face"></span>
+    <span class="gp-layer-content">
+      <span class="gp-layer-markings"><span>INC</span><span>DEC</span></span>
+    </span>
+  </button>
+  <label><input id="latch" type="checkbox"> Latch</label>
+</section>
+<script src="/static/shared/client.js"></script>
+<script type="module">
+  import {mount} from "/static/shared/primitives.js";
+  const key = document.querySelector(".demo .key");
+  const lever = document.querySelector(".demo .lever");
+  const latch = document.getElementById("latch");
+  if (!(key instanceof HTMLElement) ||
+      !(lever instanceof HTMLElement) || !(latch instanceof HTMLInputElement)) {
+    throw new Error("Missing demo controls");
+  }
+
+  // Here the lamp follows contact. A cockpit can drive lit from telemetry instead.
+  const testKey = mount(key, {
+    onPress: () => testKey.setState({ state: "down", lit: true }),
+    onRelease: () => testKey.setState({ state: "up", lit: false }),
+  });
+  testKey.setState({ state: "up", lit: false });
+
+  /** @param {ContactPosition | null} side Initial half or newly crossed half. */
+  function rock(side) {
+    if (typeof side === "string") adjust.setState({ state: side });
+  }
+  const adjust = mount(lever, {
+    onPress: rock,
+    onSelect: rock,
+    onRelease: (_side, _event, cancelled) => {
+      if (cancelled || !latch.checked) adjust.setState({ state: "center" });
+    },
+  });
+  latch.addEventListener("change", () => adjust.setState({ state: "center" }));
+</script>
+</html>
+```
+
+To try horizontal travel, change the lever's `data-gp-axis` to `horizontal` in the HTML and reload. The runtime reads the axis when it mounts the control. The example swaps dimensions and lays out the labels left to right. The same callbacks receive `left` and `right` instead of `up` and `down`.
+
+For a split rocker, keep the root and handlers. Replace its face and content with the two halves in the [split example](#primitive-2-rocker). Use your own asset paths and size the root to the artwork's aspect ratio. Each half owns its own markings.
+
+For a real aircraft, send commands from the [contact callbacks](UI_PRIMITIVES.md#contacts-and-selectors). When crossing halves, release the previous held command before pressing the next. Release any remaining held command on cancellation or lift. For a maintained switch driven by simulator feedback, paint the reported position with `setState`.
+
+---
+
+## Primitive #3: `switch`
+
+A toggle has two visual layers. The base stays fixed while the shaft snaps to the reported position. The shared stylesheet selects the artwork. Each aircraft supplies its own SVGs and decides how to respond to a gesture.
+
+### Layer Stack (bottom → top)
+
+| Layer | Class | Artwork |
+| --- | --- | --- |
+| Base | `.gp-layer-bg` | One stationary image containing the mount and socket. |
+| Shaft | `.gp-layer-shaft` | One transparent image per position. Include the complete shaft, tip, reflections and cast shadow in each image. Only the matching image is visible. |
+
+Give all files the same full-control `viewBox` and pivot coordinates. Leave room for the tip and shadow at both extremes. Check the silhouette at the smallest intended panel size. For a front view, draw the top of the socket and omit threads hidden on its sides.
+
+### State Reference (`switch.css`)
+
+| Orientation | Root attribute | Two positions | Optional third position |
+| --- | --- | --- | --- |
+| Vertical | Default | `up`, `down` | `center` |
+| Horizontal | `data-gp-axis="horizontal"` | `left`, `right` | `center` |
+
+Set `data-gp-position` on each shaft image. The shared CSS displays the image whose position matches the root's `data-gp-state`. Set an initial state explicitly. A missing or unmatched state leaves only the base visible. No switch-specific CSS tokens are required.
+
+For a two-position switch, omit both `data-gp-center` and the center image, then initialize to either end. For a horizontal switch, supply left and right artwork and size the root to its canvas. The axis attribute controls gesture interpretation.
+
+### Minimal HTML + Skin Example
+
+Load the shared styles and scripts as described in [the mounting guide](UI_PRIMITIVES.md#ownership-and-mounting). Replace the image paths with your own files.
+
+```html
+<button type="button" class="gp-layered panel-toggle" aria-label="Panel lights"
+        data-gp-type="switch" data-gp-id="panel-lights"
+        data-gp-center="true" data-gp-state="center">
+  <img class="gp-svg-layer gp-layer-bg" src="base.svg" alt="" draggable="false">
+  <img class="gp-svg-layer gp-layer-shaft" data-gp-position="up"
+       src="shaft-up.svg" alt="" draggable="false">
+  <img class="gp-svg-layer gp-layer-shaft" data-gp-position="center"
+       src="shaft-center.svg" alt="" draggable="false">
+  <img class="gp-svg-layer gp-layer-shaft" data-gp-position="down"
+       src="shaft-down.svg" alt="" draggable="false">
+</button>
+```
+
+```css
+/* A 160 × 320 canvas inside a panel with container-type: size. */
+.panel-toggle {
+  width: 6cqw;
+  height: 12cqw;
+}
+```
+
+After mounting, call `handle.setState({ state: "down" })` when the aircraft reports that position. The [contact contract](UI_PRIMITIVES.md#switch-gestures) describes mouse direction, one-step swipes and keyboard activation. A selection is a request, so the aircraft can wait for simulator confirmation before changing the image.
+
+### Reference Specimen
+
+The [metal toggle skin](../aircraft/_examples/frontend/skins/metal_toggle.css) uses [four SVGs](../aircraft/_examples/frontend/assets/metal_toggle/) for three positions. In [Panel Studio](../panel_studio/README.md), select **switch** to compare two- and three-position gestures, inspect each layer or change the preview height. Switching to two positions from center starts the preview at down. The default local mode keeps the last selection and cycles positions on keyboard activation. See [Synchronizing a property](UI_PRIMITIVES.md#synchronizing-a-property) to try delayed feedback, rejected moves and external changes with the same skin.
+
+---
+
+
+## Primitive #4: `lamp`
+
+A lamp displays light without accepting input. A button uses the same [surface and lighting rules](../frontend/shared/primitives/illumination.css) and adds movement on press. Both load through `primitives.css`. Use a lamp for a separate light such as an EXEC strip. Use a button with its own illuminated layer when the lettering travels with a key.
+
+### Text annunciator
+
+Size the root in your panel and give each lamp a unique ID. Keep the dim legend on the stationary face's content layer. The second copy fades in with its background and shadows. The accessible name appears once.
+
+```html
+<div class="gp-layered status-light" data-gp-type="lamp" data-gp-id="nav-arm"
+     role="img" aria-label="NAV ARM">
+  <span class="gp-layer-face"></span>
+  <span class="gp-layer-content" aria-hidden="true">
+    <span class="gp-layer-markings">NAV ARM</span>
+    <span class="gp-layer-illuminated gp-lit">NAV ARM</span>
+  </span>
+</div>
+```
+
+```css
+/* Dimensions relative to a size container around the panel. */
+.status-light {
+  width: 12cqw;
+  height: 4cqw;
+  color: #253429;
+  --gp-cap-bg: #0d1115;
+  --gp-light-color: #34e058;
+  --gp-light-bg: #0b2012;
+  --gp-text-glow: 0 0 12cqh rgb(52 224 88 / 65%);
+  --gp-outer-glow: 0 0 8cqh rgb(52 224 88 / 25%);
+}
+.status-light .gp-layer-content > span {
+  display: grid;
+  place-items: center;
+  font: bold 55cqh sans-serif;
+}
+```
+
+```js
+const lampRoot = document.querySelector('[data-gp-id="nav-arm"]');
+import {mount} from "/static/shared/primitives.js";
+if (!(lampRoot instanceof HTMLElement)) throw new Error("Missing NAV ARM lamp");
+const navArm = mount(lampRoot);
+// Pass the latest simulator brightness here on each update.
+navArm.setState({ lit: 0.65 });
+```
+
+### Shared lighting properties
+
+| Property | Default | Effect |
+| --- | --- | --- |
+| `--gp-light-color` | inherited | Lit lettering |
+| `--gp-light-bg` | transparent | Lens fill |
+| `--gp-text-glow` | none | CSS text shadow around letters |
+| `--gp-shape-glow` | none | CSS `drop-shadow()` filter around a symbol |
+| `--gp-outer-glow` | none | CSS box shadow outside the lens |
+
+Apply `gp-lit` once to the illuminated wrapper to fade the lettering, lens and glows together. For individually lit SVGs, put it on each image instead. Nesting two fades multiplies their opacity. Allow space for the outer glow and avoid clipping it on a parent.
+
+For a pressable version, use a native `button type="button"`, change the primitive type to `button`, and keep the same inner markup and skin. Use the [button mounting guide](UI_PRIMITIVES.md) to handle presses independently of brightness. For a bare LED, omit the markings and leave the illuminated span empty. See the [Panel Studio examples](../aircraft/_examples/frontend/skins/lamps.css).
+
+---
+
+### Choosing a glow for a lamp or button
+
+Use the same properties on either primitive. In [Panel Studio](../panel_studio/README.md), open **Lamp** and turn each effect off and on to compare the results.
+
+- **Text glow** follows each letter. Look at NAV ARM and FAIL. The dark green or amber rectangle behind the words comes from `--gp-light-bg`. Turning off **Lens illumination** leaves the glowing letters visible.
+- **Symbol glow** follows the opaque parts of an arrow or icon. Leave the illuminated wrapper transparent and put the shape inside it. If you clip the wrapper itself, you also cut off the glow. An opaque background on the wrapper makes the whole rectangle glow.
+- **Outer glow** casts light around the entire lens, including its rounded corners. Look at the EXEC strip, MASTER WARNING and MASTER CAUTION. The warning examples combine white text glow with a colored lens and a matching halo on the surrounding panel.
+
+**Brightness** fades the entire illuminated layer. Each glow has a separate **Strength** slider for its opacity and **Spread** slider for its blur radius. At 100% spread the preview uses the skin's original blur radius. At 200% it doubles that radius. This slider adjusts blur, not the optional fourth length in CSS `box-shadow`.
+
+For example, apply this skin to the text annunciator above to light the whole lens red. The first two zeros center each shadow. Increase the third length to soften and widen it, or increase the color's alpha to make it stronger.
+
+```css
+.master-warning {
+  --gp-light-color: #fff4ea;
+  --gp-light-bg: #a21b1b;
+  --gp-text-glow: 0 0 7cqh rgb(255 230 210 / 65%);
+  --gp-outer-glow: 0 0 20cqh rgb(255 65 65 / 65%);
+}
+```
+
+For a directional arrow, replace the illuminated span inside `.gp-layer-content` with the following markup. Use the same polygon on the stationary face so the unlit arrow stays visible. A transparent SVG image can replace the inner span for more complex artwork. Neither approach requires a separate glow image.
+
+```html
+<span class="gp-layer-illuminated gp-lit">
+  <span class="arrow-shape"></span>
+</span>
+```
+
+```css
+.turn-arrow {
+  --gp-cap-bg: #253429;
+  --gp-light-color: #34e058;
+  --gp-light-bg: transparent;
+  --gp-shape-glow: drop-shadow(0 0 10cqh rgb(52 224 88 / 90%));
+}
+.turn-arrow .arrow-shape {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+}
+.turn-arrow :is(.gp-layer-face, .arrow-shape) {
+  clip-path: polygon(0 35%, 55% 35%, 55% 5%, 100% 50%, 55% 95%, 55% 65%, 0 65%);
+}
+```
+
+## Primitive #5: `screen`
+
+The root is the visible display area. It defaults to solid black, clips its children at the corners and isolates blending from the surrounding panel. Put the bezel outside the root. Size the root to match the instrument's aspect ratio.
+
+### Layer order
+
+All layers are optional direct children. Each covers the entire screen.
+
+| Layer | Use | Blend and filter properties |
+| --- | --- | --- |
+| `.gp-layer-bg` | Glass texture above the root color | `--gp-bg-blend` |
+| `.gp-layer-media` | An image, video or live canvas | `--gp-media-blend`, `--gp-media-filter` |
+| `.gp-layer-content` | HTML readouts or a custom instrument | `--gp-content-blend`, `--gp-content-filter` |
+| `.gp-layer-overlay` | Scan lines, reflection or mask | `--gp-overlay-blend`, `--gp-overlay-filter` |
+
+Blend modes default to `normal` and filters to `none`. Each layer blends with the combined result below it. A filter affects only the layer it belongs to. The overlay lets pointer input pass through to interactive content.
+
+### Example with an exported image and HTML readout
+
+```html
+<div class="gp-layered nav-display" data-gp-type="screen" data-gp-id="nav-display">
+  <canvas class="gp-layer-media" width="800" height="600"></canvas>
+  <div class="gp-layer-content"><span>RNG 20 NM</span></div>
+</div>
+```
+
+```css
+/* The containing panel supplies the reference width. */
+.nav-display {
+  width: 32cqw;
+  height: 24cqw;
+  --gp-radius: 1cqw;
+  --gp-screen-bg: #17382c;
+  --gp-media-blend: screen;
+  --gp-media-filter: contrast(110%) brightness(95%);
+  --gp-screen-fit: contain;
+}
+.nav-display > .gp-layer-content {
+  padding: 4cqw;
+  color: #85ffa6;
+  font: bold 4cqw monospace;
+}
+```
+
+Mount the root once using the [screen contract](UI_PRIMITIVES.md#rendering). The aircraft supplies the frames and updates the text. For HTML alone omit the canvas. For a still image or video, replace the canvas with an `img` or `video` carrying the same class. The default fit, `fill`, stretches the source to the screen. Use `contain` to show all pixels at their original proportions or `cover` to fill the screen by cropping. Match the source and display aspect ratios when HTML must line up with image features.
+
+### Choosing a blend mode
+
+In Panel Studio, select **Screen → Media**. Pick a glass color and compare the **Media** blend modes. The sample uses an opaque black canvas. **Hybrid** adds HTML in the corners. **HTML** hides the image entirely. Use **Local screenshot** to try your own PNG, JPEG or WebP without uploading it. Reset keeps your image. **Use sample** releases it.
+
+- **Normal** preserves the feed. Opaque black hides the glass.
+- **Screen** lets black reveal the glass and brightens intermediate colors. White stays white. Start here for luminous symbols on a dark display.
+- **Lighten** keeps the higher value in each color channel. Try it when Screen washes out the image.
+- **Plus-lighter** adds channel values and can clip highlights. The workbench only lists modes the browser supports.
+- **Multiply** keeps black and lets white reveal the background. Use it for dark markings on a light LCD.
+
+Blending affects every pixel, including dark areas inside symbols. It cannot distinguish black artwork from the black background. Test with the rest of the panel visible and check the dimmest lettering before choosing a filter.
+
+---
+
+## Primitive #6: `fixed_display`
+
+Use this primitive for a row of physical digit windows. The glass and all character centers stay fixed as the value changes. Use [screen](#primitive-5-screen) for free-form pages. See [Fixed-length readouts](UI_PRIMITIVES.md#fixed-length-readouts) for the formatting attributes.
+
+### Bundled display fonts
+
+The shared base stylesheet loads these fonts locally. Set `--gp-display-font: var(--font-dot-square);` on the readout, or use the same token with `font-family` inside an HTML screen. Try **Examples → Digits → Status** and enter `A1.23` to compare letter shapes and punctuation.
+
+| CSS token | Font | Suggested use |
+| --- | --- | --- |
+| `--font-dot-square` | Matrix Mono Screen | Square-dot character windows |
+| `--font-dot-round` | Matrix Mono Print | Round-dot character windows |
+| `--font-seven-seg` | DSEG7 Classic | Numeric instruments |
+| `--font-fourteen-seg` | DSEG14 Classic | Segmented letters and digits |
+| `--font-sixteen-seg` | Sixteen Mono | Alphanumeric option windows |
+| `--font-display` | B612 Mono | Plain monospaced text |
+
+Use a matrix font with `cell` for a full-width period, and `between` when a segmented display lights a separate decimal. Check the characters required by each instrument. These general-purpose fonts do not supply aircraft-specific channel abbreviations or custom symbols.
+
+Sources: [Matrix Sans v1.820](https://github.com/FriedOrange/MatrixSans/releases/tag/v1.820), [DSEG 0.46.0](https://www.npmjs.com/package/dseg/v/0.46.0) and [Sixteen](https://github.com/StuffJackMakes/Sixteen-Font/tree/84cf1630b762243f70faa243bf2d3c03073dc2ce). See the [bundled font notices](../frontend/fonts/OFL.txt).
+
+### Building a barometer
+
+Size the root inside your panel. Mount it once and supply the reading as a number or a numeric string. The runtime creates the cells. Do not create individual digits in the aircraft script.
+
+```html
+<div class="gp-layered pressure" data-gp-type="fixed_display" data-gp-id="pressure"
+     data-gp-length="4" data-gp-format="number" data-gp-pad="zero"
+     data-gp-decimals="2" data-gp-decimal-mode="between"></div>
+```
+
+```css
+/* The panel is the size container for the glass. Its children use the glass height. */
+.pressure {
+  width: 16cqw;
+  height: 6cqw;
+  --gp-display-font: var(--font-seven-seg);
+  --gp-display-color: #70eaff;
+  --gp-display-glow: 0 0 6cqh #4ddfff77;
+  --gp-inactive-glyph: "8";
+  --gp-inactive-color: #102124;
+}
+```
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+const root = document.querySelector('[data-gp-id="pressure"]');
+if (!(root instanceof HTMLElement)) throw new Error("Missing pressure readout");
+const pressure = mount(root);
+pressure.setState({text: "29.9", lit: 0.8}); // 29.90
+pressure.setState({text: 30});              // 30.00 at the same brightness
+```
+
+### Layers and decimal points
+
+1. The root provides the glass color. Add an optional `.gp-layer-bg` for a texture. The inactive glyph in each cell stays visible with the power off.
+2. The runtime owns `.gp-layer-content`. Each `.gp-cell` contains a centered glyph and a boundary marker. Brightness affects both. CSS draws frames and ribs without moving the character centers.
+3. Place permanent markings on `.gp-layer-overlay`. The runtime preserves this layer. For a painted dot, use fixed precision with right alignment and `data-gp-decimal-mode="none"`. The dot's horizontal position is **(cells − decimal places) / cells** of the glass width. For six digits and three fractional places, that is 50%. The [radio skin](../aircraft/_examples/frontend/skins/fixed_display.css) uses a CSS circle on the center rib.
+4. A red border and exclamation mark always flag overflow. Reserve room above the glass for the badge and avoid clipping the parent. Numbers keep the rightmost cells. Text keeps the leftmost cells. The warning clears automatically when the reading fits.
+
+| Input | Cells | Precision | Point mode | Result |
+| --- | --- | --- | --- | --- |
+| `29.9` | 4 | 2 | `between` | Four digits and an illuminated point between cells 2 and 3 |
+| `29.9` | 5 | 2 | `cell` | The point occupies cell 3 |
+| `118.3` | 6 | 3 | `none` | The digits read 118300 under a painted point |
+| `"12.30"` | 4 | auto | `between` | The point follows cell 2 and the final zero stays visible |
+
+### Skin properties
+
+| Properties | Purpose |
+| --- | --- |
+| `--gp-display-bg`, `--gp-radius` | Glass color and corner radius |
+| `--gp-display-font`, `--gp-display-size` | Font family and size. Use a font that contains all required glyphs. |
+| `--gp-display-color`, `--gp-display-glow` | Lit color and shadow, such as `0 0 6cqh #70eaff77` |
+| `--gp-inactive-glyph`, `--gp-inactive-color` | Quoted background character and tint. Omit for plain text. |
+| `--gp-cell-bg`, `--gp-cell-frame` | Individual window fill and inset box shadow |
+| `--gp-cell-gap`, `--gp-divider-width`, `--gp-divider-color` | Space around windows and the width and color of ribs |
+| `--gp-decimal-size`, `--gp-decimal-x`, `--gp-decimal-bottom` | Diameter, horizontal adjustment and height above the bottom edge for illuminated boundary points |
+
+In Panel Studio, choose **Examples → Digits**. Try `12345` on Heading to see the warning. Compare Baro and Radio at zero brightness to see the difference between a lit point and a permanent marking.
+
+---
+
+## Planned Primitives (Details TBD)
+
+Except for the proposed `indicator`, the following primitives are defined at the JS/DOM contract level in [UI_PRIMITIVES.md](UI_PRIMITIVES.md), but their layered visual specs and shared `frontend/shared/primitives/*.css` files have not been finalized yet. Each section will be filled in here once its reference specimen is approved in `panel_studio/`:
+
+- **`hat_4`** *(Input)* — 4-way mini-stick/hat (`center`, `up`, `down`, `left`, `right`).
+- **`scroll_wheel` & `continuous_dial`** *(Input)* — linear inertia thumbwheel (`--gp-offset`) and rotary continuous dial (`--gp-angle`).
+- **`selector`** *(Input)* — multi-position discrete selector (`linear` and `circular` variants).
+- **`indicator`** *(planned output)* — selects one piece of artwork for each named position of a mechanical or magnetic flag. No runtime support yet.
+- **`gauge_radial`** *(Output, non-interactive)* — rotating needle/pointer indicator (`--gp-angle`).
+- **`gauge_linear`** *(Output, non-interactive)* — linear bar/tape fill or sliding pointer (`--gp-value`).
+- **`static_artwork`** *(Passive)* — panel faceplates, weathering textures, silkscreen labels, lines, and decals.

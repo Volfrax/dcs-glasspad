@@ -1,0 +1,69 @@
+/* The assembly occupies exactly the hardware footprint. Its ink may extend
+   outside without participating in pointer capture or layout. */
+:where(.gp-assembly) {
+  position: relative;
+  container-type: size;
+  overflow: visible;
+}
+:where(.gp-assembly > [data-gp-type]) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+:where(.gp-assembly > .gp-strip) {
+  position: absolute;
+  inset: 0;
+  --gp-base-x: calc(var(--gp-origin-x, 50%) + var(--gp-x, 0%));
+  --gp-base-y: calc(var(--gp-origin-y, 50%) + var(--gp-y, 0%));
+  pointer-events: none;
+  user-select: none;
+  font: 600 12cqmin/1 sans-serif;
+  white-space: nowrap;
+}
+:where(.gp-strip > span) {
+  position: absolute;
+  width: 0;
+  height: 0;
+  left: var(--gp-base-x);
+  top: calc(var(--gp-base-y) + var(--gp-anchor, 0%));
+  --gp-bearing: var(--gp-direction, 90deg);
+}
+:where(.gp-strip[data-gp-axis="horizontal"] > span) {
+  left: calc(var(--gp-base-x) + var(--gp-anchor));
+  top: var(--gp-base-y);
+}
+:where(.gp-strip[data-gp-axis="radial"] > span) {
+  left: calc(var(--gp-base-x) + sin(var(--gp-anchor)) * var(--gp-radius-mark, 55cqmin));
+  top: calc(var(--gp-base-y) - cos(var(--gp-anchor)) * var(--gp-radius-mark, 55cqmin));
+  --gp-bearing: var(--gp-anchor);
+}
+/* Lines start at the anchor. Only the lettering receives individual offsets. */
+:where(.gp-strip > span)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--gp-line, 0px);
+  height: var(--gp-line-width, 1cqmin);
+  background: var(--gp-line-color, currentColor);
+  transform-origin: left center;
+  transform: translateY(-50%) rotate(calc(var(--gp-bearing) - 90deg));
+}
+:where(.gp-strip > span > span) {
+  --gp-reach: calc(var(--gp-line, 0px) + var(--gp-gap, 0px));
+  position: absolute;
+  left: calc(sin(var(--gp-bearing)) * var(--gp-reach) + var(--gp-dx, 0px));
+  top: calc(-1 * cos(var(--gp-bearing)) * var(--gp-reach) + var(--gp-dy, 0px));
+  transform: translate(var(--gp-align-x, -50%), var(--gp-align-y, -50%));
+}
+:where(.gp-strip) { text-align: center; }
+:where(.gp-strip[data-gp-align="left"]) { --gp-align-x: 0%; text-align: left; }
+:where(.gp-strip[data-gp-align="right"]) { --gp-align-x: -100%; text-align: right; }
+:where(.gp-strip[data-gp-text="cw"], .gp-strip[data-gp-text="ccw"], .gp-strip[data-gp-text="stacked"]) {
+  writing-mode: vertical-rl;
+}
+:where(.gp-strip[data-gp-text="ccw"] > span > span) { transform: translate(var(--gp-align-x, -50%), var(--gp-align-y, -50%)) rotate(180deg); }
+:where(.gp-strip[data-gp-text="stacked"]) { text-orientation: upright; }

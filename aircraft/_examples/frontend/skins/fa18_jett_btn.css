@@ -1,0 +1,58 @@
+/*
+ * F/A-18 Selective Jettison Button Skin (`.fa18-jett-btn`)
+ * Pure visual tokens plugged into the shared `frontend/shared/primitives/button.css`
+ * rules — zero duplicated layout, press-shift, SVG-sizing, or lamp logic.
+ */
+.jett-cluster {
+  display: grid;
+  grid-template-columns: repeat(2, 62px);
+  grid-template-rows: repeat(3, 62px);
+  gap: 5px;
+}
+
+.cluster-ctr {
+  grid-column: 1 / 3;
+  justify-self: center;
+  width: 62px;
+  height: 62px;
+}
+
+.fa18-jett-btn {
+  --gp-radius: 5cqw;
+  --gp-cap-bg: #343631;
+  --gp-cap-tex-size: 240px 240px;
+  --gp-cap-blend: multiply;
+  --gp-bevel-top: 1.6cqw solid #686b64;
+  --gp-bevel-left: 1.4cqw solid #53564f;
+  --gp-bevel-right: 1.4cqw solid #1b1e1a;
+  --gp-bevel-bottom: 2cqw solid #10120f;
+  --gp-shadow-up: 0 2cqw 3.4cqw rgba(0, 0, 0, 0.72);
+  --gp-shadow-down: 0 0.5cqw 1.2cqw rgba(0, 0, 0, 0.8);
+  --gp-press-dx: 0%;
+  --gp-press-dy: 1%;
+  --gp-press-scale: 0.97;
+  --gp-press-filter: brightness(0.86);
+}
+
+/* Set background-image directly here so relative url() resolves cleanly against any stylesheet location. */
+.fa18-jett-btn > .gp-layer-face {
+  background-image: url("/static/textures/key_powder_coat.jpg");
+}
+
+.fa18-jett-btn .jett-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12%;
+  height: 36%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-geo);
+  font-weight: 600;
+  font-size: 27cqw;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #f4f7f2;
+  text-shadow: 0 0.8cqw 1.6cqw rgba(0, 0, 0, 0.82);
+}

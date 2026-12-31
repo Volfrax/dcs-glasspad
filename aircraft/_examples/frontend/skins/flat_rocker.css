@@ -1,0 +1,31 @@
+/* Flat rocker fills the stage box; its 2:1 aspect ratio is declared in pack.json. */
+.flat-rocker {
+  width: 100%;
+  height: 100%;
+  --gp-radius: 6cqmin;
+  --gp-cap-bg: #383d40;
+  --gp-bevel-top: 3cqmin solid #697074;
+  --gp-bevel-left: 3cqmin solid #555c60;
+  --gp-bevel-right: 3cqmin solid #23272a;
+  --gp-bevel-bottom: 3cqmin solid #171b1d;
+}
+
+.flat-rocker > .gp-layer-bg {
+  background: #090b0c;
+  border-radius: var(--gp-radius);
+}
+
+/* Keep the legends upright on both axes. */
+.flat-rocker .gp-layer-markings {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-around;
+  color: #f1eee2;
+  font: bold 24cqmin/1 sans-serif;
+  letter-spacing: 1cqmin;
+}
+
+.flat-rocker[data-gp-axis="horizontal"] .gp-layer-markings {
+  flex-direction: row;
+}
