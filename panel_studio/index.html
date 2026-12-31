@@ -25,12 +25,13 @@
       </div>
 
       <nav class="seat-tabs" aria-label="Primitive types">
-        <button class="seat-btn prim-tab active" type="button" data-prim="button" aria-pressed="true">BUTTON</button>
+        <button class="seat-btn prim-tab active" type="button" data-prim="marks" aria-pressed="true">MARKS</button>
+        <button class="seat-btn prim-tab" type="button" data-prim="button" aria-pressed="false">BUTTON</button>
         <button class="seat-btn prim-tab" type="button" data-prim="rocker" aria-pressed="false">ROCKER</button>
         <button class="seat-btn prim-tab" type="button" data-prim="switch" aria-pressed="false">SWITCH</button>
         <button class="seat-btn prim-tab" type="button" data-prim="lamp" aria-pressed="false">LAMP</button>
-        <button class="seat-btn prim-tab" type="button" data-prim="marks" aria-pressed="false">MARKS</button>
         <button class="seat-btn prim-tab" type="button" data-prim="screen" aria-pressed="false">SCREEN</button>
+        <button class="seat-btn prim-tab" type="button" data-prim="fixed_display" aria-pressed="false">DIGITS</button>
       </nav>
 
       <div class="top-actions">
@@ -274,6 +275,27 @@
         </section>
 
         <!-- Lamp controls -->
+        <section class="ctrl-panel hidden" data-ctrl-panel="fixed_display">
+          <div class="ctrl-group">
+            <div class="ctrl-head"><h3>Readout</h3><button type="button" class="mini-btn" id="fixed-reset">Reset</button></div>
+            <label class="ctrl-head">Incoming value <input id="fixed-input" type="text" autocomplete="off" spellcheck="false"></label>
+            <label class="ctrl-head">Format <select id="fixed-format"><option value="number">Number</option><option value="text">Text</option></select></label>
+            <label class="ctrl-head">Cells <input type="number" min="1" max="12" id="fixed-count"></label>
+            <label class="ctrl-head">Alignment <select id="fixed-align"><option>right</option><option>left</option><option>center</option></select></label>
+            <label class="ctrl-head">Padding <select id="fixed-pad"><option>zero</option><option>blank</option></select></label>
+            <label class="ctrl-head">Decimal places <select id="fixed-places"><option>auto</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+            <label class="ctrl-head">Decimal point <select id="fixed-mode"><option value="between">Between cells</option><option value="cell">Full cell</option><option value="none">Omit from digits</option></select></label>
+          </div>
+          <div class="ctrl-group">
+            <h3>Appearance</h3>
+            <label class="ctrl-head">Font <select id="fixed-font"><option value="">Skin default</option><option value="var(--font-seven-seg)">Seven segment</option><option value="var(--font-dot-square)">Square dots</option><option value="var(--font-dot-round)">Round dots</option><option value="var(--font-fourteen-seg)">14 segment</option><option value="var(--font-sixteen-seg)">16 segment</option><option value="var(--font-display)">Monospace</option></select></label>
+            <label class="slider-row">Brightness<input type="range" min="0" max="100" id="fixed-light"><code></code></label>
+            <label class="slider-row">Cell gap<input type="range" min="0" max="18" id="fixed-gap"><code></code></label>
+            <label class="slider-row">Rib width<input type="range" min="0" max="15" id="fixed-rib"><code></code></label>
+            <label class="toggle-row"><input type="checkbox" id="fixed-ghost">Inactive segments</label>
+            <label class="toggle-row"><input type="checkbox" id="fixed-frame">Individual frames</label>
+          </div>
+        </section>
         <section class="ctrl-panel hidden" data-ctrl-panel="lamp">
           <div class="ctrl-group">
             <div class="ctrl-head"><h3>Lighting</h3><button class="mini-btn" id="lamp-reset" type="button">Reset</button></div>

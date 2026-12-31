@@ -11,6 +11,7 @@
     "/aircraft/_examples/static/skins/lamps.css",
     "/aircraft/_examples/static/skins/markings.css",
     "/aircraft/_examples/static/skins/screen.css",
+    "/aircraft/_examples/static/skins/fixed_display.css",
     "./context_plates.css"
   ],
   "templates": "./specimens.html",
@@ -140,6 +141,51 @@
       "template": "tpl-screen-glass",
       "sizing": "fill",
       "modes": ["media", "html", "hybrid"]
+    },
+    {
+      "id": "fixed_heading",
+      "type": "fixed_display",
+      "title": "Heading readout",
+      "tabLabel": "Heading",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Heading",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_altitude",
+      "type": "fixed_display",
+      "title": "Altitude readout",
+      "tabLabel": "Altitude",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Altitude",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_baro",
+      "type": "fixed_display",
+      "title": "Baro readout",
+      "tabLabel": "Baro",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Baro",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_radio",
+      "type": "fixed_display",
+      "title": "Radio readout",
+      "tabLabel": "Radio",
+      "hint": "The painted point stays on the center rib even when the digits go dark.",
+      "template": "tpl-fixed-Radio",
+      "sizing": "fill"
+    },
+    {
+      "id": "fixed_status",
+      "type": "fixed_display",
+      "title": "Status readout",
+      "tabLabel": "Status",
+      "hint": "Edit the value or enter extra characters to test overflow.",
+      "template": "tpl-fixed-Status",
+      "sizing": "fill"
     }
   ]
 }

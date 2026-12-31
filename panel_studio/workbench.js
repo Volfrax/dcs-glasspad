@@ -11,11 +11,12 @@ import {createRockerWorkbench} from "./workbenches/rocker.js";
 import {createSwitchWorkbench} from "./workbenches/switch.js";
 import {createLampWorkbench} from "./workbenches/lamp.js";
 import {createMarksWorkbench} from "./workbenches/marks.js";
+import {createFixedWorkbench} from "./workbenches/fixed_display.js";
 import {createScreenWorkbench} from "./workbenches/screen.js";
 
 (() => {
   /** @type {StudioPrimitiveKind[]} */
-  const PRIMITIVE_ORDER = ["button", "rocker", "switch", "lamp", "marks", "screen"];
+  const PRIMITIVE_ORDER = ["marks", "button", "rocker", "switch", "lamp", "screen", "fixed_display"];
   const DEFAULT_BG_COLOR = "#464741";
 
   const appShell = requireEl("app-shell", HTMLElement);
@@ -43,6 +44,7 @@ import {createScreenWorkbench} from "./workbenches/screen.js";
     lamp: createLampWorkbench(),
     marks: createMarksWorkbench(),
     screen: createScreenWorkbench(),
+    fixed_display: createFixedWorkbench(),
   };
 
   /** @type {StageBridge | null} */
@@ -52,7 +54,7 @@ import {createScreenWorkbench} from "./workbenches/screen.js";
   /** @type {LoadedStudioPack | null} */
   let activePack = null;
   /** @type {StudioPrimitiveKind} */
-  let activePrim = "button";
+  let activePrim = PRIMITIVE_ORDER[0];
   /** @type {string} */
   let activeSpecimenId = "";
   /** @type {boolean} */
@@ -474,9 +476,9 @@ import {createScreenWorkbench} from "./workbenches/screen.js";
     stage = await waitForStage();
     const params = new URLSearchParams(window.location.search);
     const initialPack = params.get("pack") || "";
-    const rawPrim = params.get("prim") || "button";
+    const rawPrim = params.get("prim") || PRIMITIVE_ORDER[0];
     const initialPrim = /** @type {StudioPrimitiveKind} */ (
-      PRIMITIVE_ORDER.includes(/** @type {StudioPrimitiveKind} */ (rawPrim)) ? rawPrim : "button"
+      PRIMITIVE_ORDER.includes(/** @type {StudioPrimitiveKind} */ (rawPrim)) ? rawPrim : PRIMITIVE_ORDER[0]
     );
     const initialSpecimen = params.get("specimen") || "";
     await refreshPacksAndLoad(initialPack, initialPrim, initialSpecimen);

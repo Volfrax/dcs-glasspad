@@ -1,0 +1,82 @@
+/* Each physical slot has the same pitch, even when its glyph is blank. */
+:where(.gp-layered[data-gp-type="fixed_display"]) {
+  isolation: isolate;
+  cursor: default;
+  background: var(--gp-display-bg, #060c0d);
+}
+:where(.gp-layered[data-gp-type="fixed_display"] > .gp-layer-content) {
+  display: grid;
+  grid-template-columns: repeat(var(--gp-count), minmax(0, 1fr));
+  grid-template-rows: 100%;
+  /* Synthetic bold can merge the individual dots of a matrix font. */
+  font-synthesis: none;
+  font: 700 var(--gp-display-size, min(70cqh, 90cqw / var(--gp-count))) / 1 var(--gp-display-font, monospace);
+  color: var(--gp-display-color, #86ffa4);
+  z-index: 1;
+}
+:where(.gp-layered[data-gp-type="fixed_display"] > .gp-layer-overlay) {
+  z-index: 2;
+}
+:where(.gp-layered[data-gp-type="fixed_display"] .gp-cell) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-inline: calc(var(--gp-cell-gap, 0cqh) / 2);
+  background: var(--gp-cell-bg, transparent);
+  box-shadow: var(--gp-cell-frame, none);
+}
+:where(.gp-layered[data-gp-type="fixed_display"] .gp-cell)::before {
+  content: var(--gp-inactive-glyph, none);
+  color: var(--gp-inactive-color, #14201b);
+  grid-area: 1 / 1;
+}
+:where(.gp-layered[data-gp-type="fixed_display"] .gp-glyph) {
+  grid-area: 1 / 1;
+  white-space: pre;
+  text-shadow: var(--gp-display-glow, none);
+  opacity: var(--gp-lit, 1);
+}
+/* Ribs straddle boundaries without consuming any space in the grid. */
+:where(.gp-layered[data-gp-type="fixed_display"] .gp-cell + .gp-cell)::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--gp-cell-gap, 0cqh) / -2);
+  transform: translateX(-50%);
+  width: var(--gp-divider-width, 0);
+  background: var(--gp-divider-color, #262829);
+  z-index: 1;
+}
+:where(.gp-layered[data-gp-type="fixed_display"] .gp-decimal) {
+  position: absolute;
+  left: calc(100% + var(--gp-cell-gap, 0cqh) / 2 + var(--gp-decimal-x, 0cqh));
+  bottom: var(--gp-decimal-bottom, 15cqh);
+  transform: translateX(-50%);
+  width: var(--gp-decimal-size, 8cqh);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: var(--gp-display-glow, none);
+  opacity: var(--gp-lit, 1);
+  z-index: 2;
+}
+/* Keep the remaining digits visible and flag overflow even at zero brightness. */
+:where(.gp-layered[data-gp-type="fixed_display"][data-gp-overflow="true"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 4cqh solid #ff3028;
+}
+:where(.gp-layered[data-gp-type="fixed_display"][data-gp-overflow="true"])::before {
+  content: "!";
+  position: absolute;
+  right: 0;
+  bottom: 96%;
+  z-index: 4;
+  width: 28cqh;
+  font: bold 32cqh/1.1 sans-serif;
+  color: white;
+  text-align: center;
+  background: #df180e;
+}

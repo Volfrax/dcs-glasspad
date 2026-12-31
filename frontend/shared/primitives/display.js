@@ -1,3 +1,4 @@
+import {fixedDisplay} from "./fixed_display.js";
 import {selectorDisplay} from "./selector.js";
 
 /**
@@ -18,16 +19,9 @@ export function display(el, geometry) {
   const start = Number(d.gpStart ?? 0);
   const sweep = Number(d.gpSweep ?? 360);
   const select = type === "selector" ? selectorDisplay(el, geometry) : null;
-  const length = Number(d.gpLength);
-  /** @type {Text | undefined} */
-  let node;
+  const writeText = type === "fixed_display" ? fixedDisplay(el) : null;
   /** @type {number | undefined} */
   let lastBrightness;
-  if (type === "fixed_display") {
-    if (!Number.isInteger(length) || length < 1) throw new RangeError("Invalid display length");
-    node = document.createTextNode(el.textContent);
-    el.replaceChildren(node);
-  }
 
   /**
    * Render only changed fields. Rendering never dispatches input.
@@ -50,10 +44,7 @@ export function display(el, geometry) {
       if (type === "gauge_radial") el.style.setProperty("--gp-angle", start + sweep * unit(value) + "deg");
     }
     if (index !== undefined) select?.(index);
-    if (node && text !== undefined) {
-      const next = Array.from(String(text)).slice(0, length).join("");
-      if (node.data !== next) node.data = next;
-    }
+    if (text !== undefined) writeText?.(text);
   }
   return {el, setState};
 }

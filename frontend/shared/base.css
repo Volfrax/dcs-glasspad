@@ -51,6 +51,38 @@
   font-display: block;
 }
 
+@font-face {
+  font-family: "Matrix Mono Screen";
+  src: url("/static/fonts/MatrixMonoScreen-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Matrix Mono Print";
+  src: url("/static/fonts/MatrixMonoPrint-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "DSEG14 Classic";
+  src: url("/static/fonts/DSEG14Classic-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Sixteen Mono";
+  src: url("/static/fonts/Sixteen-Mono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
   --bg-outer: #0b0d10;
   --panel-bg: #161a21;
@@ -65,6 +97,10 @@
   --key-text: #e4e9f0;
   --font-display: "B612 Mono", "Consolas", monospace;
   --font-seven-seg: "DSEG7 Classic", "B612 Mono", monospace;
+  --font-dot-square: "Matrix Mono Screen", var(--font-display);
+  --font-dot-round: "Matrix Mono Print", var(--font-display);
+  --font-fourteen-seg: "DSEG14 Classic", var(--font-display);
+  --font-sixteen-seg: "Sixteen Mono", var(--font-display);
   --font-key-geo: "Jost", "Futura", sans-serif;
   --font-key-cond: "Barlow Condensed", "Arial Narrow", sans-serif;
   --tex-panel-wear: url("/static/textures/panel_metal_weathered.jpg?v=3");

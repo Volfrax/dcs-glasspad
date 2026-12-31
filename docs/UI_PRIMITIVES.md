@@ -168,14 +168,13 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 | `scroll_wheel` | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
 | `continuous_dial` | `angle` in degrees for relative motion, `value` for bounded motion | `--gp-angle` in deg |
 | `lamp` | `lit` as a Boolean or brightness from 0 to 1 | [Passive lens with shared button lighting](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp) |
-| `fixed_display` | `text` string or number | One stable Text node |
+| `fixed_display` | `text` string or number | [Fixed character cells](#fixed-length-readouts) or plain text |
 | `screen` | Optional named `state` | Contact hook on the container, children untouched |
 | `gauge_radial` | `value` clamped to 0…1 | `--gp-value` and `--gp-angle` |
 | `gauge_linear` | `value` clamped to 0…1 | Unitless `--gp-value` |
 | `static_artwork` | No required state, optional named `state` | Passive artwork, labels or faceplate |
 
 - The contact hook is `data-gp-state` on the root, exactly the supplied string. Lamp intensity accepts a Boolean or 0…1, clamps to that interval, sets unitless `--gp-lit` and writes `data-gp-lit="true"` above zero or `"false"` at zero. Match the value explicitly.
-- `fixed_display` requires `data-gp-length`, a positive integer capacity in Unicode code points. The first N characters are retained. Format signs, zeros, spacing and decimal points in aircraft code. Reserve the physical width in the skin. Short text stays short. Mount creates one text node and later updates only change its data when needed.
 - For `screen`, mount the wrapper. Pass its canvas directly to `GlassPad.createLiveStream` or update SVG and text children in aircraft code. Outputs register no input handlers. The screen allows child hit testing. Other outputs and artwork are pointer-transparent.
 - Angles use CSS degrees. `data-gp-start` defaults to 0 and `data-gp-sweep` to 360. Radial gauges and bounded dials use start + normalized fraction × sweep. A negative sweep reverses these instruments.
 
@@ -189,6 +188,44 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 ```
 
 A separate `indicator` for magnetic flags and other named artwork states is planned. It is not yet a mountable control.
+
+### Fixed-length readouts
+
+Use `fixed_display` when each character has a dedicated position, such as a radio frequency or a three-digit heading. Add `gp-layered` for a row of equal cells. Set the formatting attributes before calling `mount()`.
+
+```html
+<div class="gp-layered" data-gp-type="fixed_display" data-gp-id="frequency"
+     data-gp-length="6" data-gp-format="number" data-gp-decimals="3"
+     data-gp-decimal-mode="between" data-gp-pad="zero"></div>
+```
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+const root = document.querySelector('[data-gp-id="frequency"]');
+if (!(root instanceof HTMLElement)) throw new Error("Missing frequency readout");
+const frequency = mount(root);
+frequency.setState({text: 42.5});     // 042.500 uses six digit cells.
+frequency.setState({text: "------"}); // No frequency available.
+```
+
+| Attribute | Default | What it does |
+| --- | --- | --- |
+| `data-gp-length` | Required | Positive integer number of cells, including spaces and signs. |
+| `data-gp-format` | `text` | Use `text` for literal characters or `number` for numeric formatting. Dashes pass through unchanged. |
+| `data-gp-align` | `left` for text, `right` for numbers | `left`, `center` or `right` positions the reading within the available cells. |
+| `data-gp-pad` | `blank` | `zero` fills unused numeric positions with zeros after the sign. |
+| `data-gp-sign` | `negative` | Show a minus only for negative numbers. Use `always` for a plus or minus, or `reserved` to leave a blank sign cell for positive values. |
+| `data-gp-decimals` | `0` | Round to the chosen number of decimal places (0–100). Use `auto` and pass a string such as `"42.500"` to preserve trailing zeros. |
+| `data-gp-decimal-mode` | `cell` | `cell` gives the point its own cell. `between` lights a dot at the right edge of the preceding digit. `none` omits the point when the faceplate already has one. |
+
+Rounding happens before the point is placed or removed. With two decimal places, `9.995` becomes `10.00`. A faceplate with a painted point receives the digits `1000`. Use fixed precision for a painted point so it always lines up.
+
+If the reading is too long, the root gets `data-gp-overflow="true"`. Numbers keep the rightmost cells, which can hide a sign or leading digits. Text keeps the leftmost cells. The flag clears when the next reading fits.
+
+Mounting sets `--gp-count` and creates one direct `.gp-layer-content` child with a `.gp-cell` for each position. Each cell contains a `.gp-glyph` and a normally hidden `.gp-decimal`. Direct text in the root supplies the initial reading. Blank glyphs are empty. Background and overlay layers stay in place. Updates change only the glyphs and decimal markers that differ.
+
+Without `gp-layered`, the readout keeps a single text node and displays the first N Unicode code points. Supply the already formatted string for this plain version.
 
 ## Contacts and selectors
 

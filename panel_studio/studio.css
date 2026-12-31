@@ -536,3 +536,33 @@ code { font: 0.92em ui-monospace, Consolas, monospace; color: #b7d8ff; }
     grid-template-rows: minmax(0, 1fr);
   }
 }
+
+/* Keep the tab strip clear of the pack selector on smaller tablets. */
+@media (max-width: 1130px) {
+  .brand-text { display: none; }
+  .seat-btn { padding-inline: 5px; }
+}
+@media (max-width: 830px) {
+  .seat-btn { padding-inline: 3px; font-size: 12px; }
+  .pack-select { max-width: 98px; }
+}
+[data-ctrl-panel="fixed_display"] .ctrl-head :is(input,select) {
+  width: 51%;
+  padding: 4px;
+  border: 1px solid #424a54;
+  background: #10151a;
+  color: #e3e8ee;
+  border-radius: 4px;
+}
+
+/* Let settings and backdrop tools share a row on portrait tablets. */
+@media (orientation: portrait) {
+  .controls-column:has([data-ctrl-panel="fixed_display"]:not(.hidden)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+  }
+  [data-ctrl-panel="fixed_display"]:not(.hidden) { display: contents; }
+  [data-ctrl-panel="fixed_display"] .ctrl-group:first-child { grid-row: span 2; }
+  [data-ctrl-panel="fixed_display"] .ctrl-group { gap: 4px; padding: 6px; }
+}

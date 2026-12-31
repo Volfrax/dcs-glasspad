@@ -71,7 +71,7 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
 | --- | --- | --- |
 | `kind` | No | Pack grouping in the dropdown: `"aircraft"` (default) or `"example"` (sorted first under **Examples**). |
 | `id` | Yes | Unique specimen ID within the pack. |
-| `type` | Yes | One of `button`, `rocker`, `switch`, `lamp`, `marks`, `screen`. |
+| `type` | Yes | One of `button`, `rocker`, `switch`, `lamp`, `marks`, `screen`, `fixed_display`. |
 | `role` | No | `"hero"` (default) or `"context"` (shown via the **CONTEXT** button). |
 | `title` | Yes | Heading shown above the stage. |
 | `tabLabel` | No | Short label when multiple hero specimens share a tab. |

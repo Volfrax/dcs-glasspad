@@ -23,7 +23,7 @@ The implemented `data-gp-type` primitives defined in [UI_PRIMITIVES.md](UI_PRIMI
 | **Input** | `selector` | Planned | Pending |
 | **Output** *(non-interactive)* | [`lamp`](#primitive-4-lamp) | Implemented | [`illumination.css`](../frontend/shared/primitives/illumination.css) |
 | **Output** *(non-interactive)* | `indicator` | Planned | Pending |
-| **Output** *(non-interactive)* | `fixed_display` | Planned | Pending |
+| **Output** *(non-interactive)* | [`fixed_display`](#primitive-6-fixed_display) | Implemented | [`fixed_display.css`](../frontend/shared/primitives/fixed_display.css) |
 | **Output** *(non-interactive)* | [`screen`](#primitive-5-screen) | Implemented | [`screen.css`](../frontend/shared/primitives/screen.css) |
 | **Output** *(non-interactive)* | `gauge_radial` | Planned | Pending |
 | **Output** *(non-interactive)* | `gauge_linear` | Planned | Pending |
@@ -671,6 +671,90 @@ Blending affects every pixel, including dark areas inside symbols. It cannot dis
 
 ---
 
+## Primitive #6: `fixed_display`
+
+Use this primitive for a row of physical digit windows. The glass and all character centers stay fixed as the value changes. Use [screen](#primitive-5-screen) for free-form pages. See [Fixed-length readouts](UI_PRIMITIVES.md#fixed-length-readouts) for the formatting attributes.
+
+### Bundled display fonts
+
+The shared base stylesheet loads these fonts locally. Set `--gp-display-font: var(--font-dot-square);` on the readout, or use the same token with `font-family` inside an HTML screen. Try **Examples → Digits → Status** and enter `A1.23` to compare letter shapes and punctuation.
+
+| CSS token | Font | Suggested use |
+| --- | --- | --- |
+| `--font-dot-square` | Matrix Mono Screen | Square-dot character windows |
+| `--font-dot-round` | Matrix Mono Print | Round-dot character windows |
+| `--font-seven-seg` | DSEG7 Classic | Numeric instruments |
+| `--font-fourteen-seg` | DSEG14 Classic | Segmented letters and digits |
+| `--font-sixteen-seg` | Sixteen Mono | Alphanumeric option windows |
+| `--font-display` | B612 Mono | Plain monospaced text |
+
+Use a matrix font with `cell` for a full-width period, and `between` when a segmented display lights a separate decimal. Check the characters required by each instrument. These general-purpose fonts do not supply aircraft-specific channel abbreviations or custom symbols.
+
+Sources: [Matrix Sans v1.820](https://github.com/FriedOrange/MatrixSans/releases/tag/v1.820), [DSEG 0.46.0](https://www.npmjs.com/package/dseg/v/0.46.0) and [Sixteen](https://github.com/StuffJackMakes/Sixteen-Font/tree/84cf1630b762243f70faa243bf2d3c03073dc2ce). See the [bundled font notices](../frontend/fonts/OFL.txt).
+
+### Building a barometer
+
+Size the root inside your panel. Mount it once and supply the reading as a number or a numeric string. The runtime creates the cells. Do not create individual digits in the aircraft script.
+
+```html
+<div class="gp-layered pressure" data-gp-type="fixed_display" data-gp-id="pressure"
+     data-gp-length="4" data-gp-format="number" data-gp-pad="zero"
+     data-gp-decimals="2" data-gp-decimal-mode="between"></div>
+```
+
+```css
+/* The panel is the size container for the glass. Its children use the glass height. */
+.pressure {
+  width: 16cqw;
+  height: 6cqw;
+  --gp-display-font: var(--font-seven-seg);
+  --gp-display-color: #70eaff;
+  --gp-display-glow: 0 0 6cqh #4ddfff77;
+  --gp-inactive-glyph: "8";
+  --gp-inactive-color: #102124;
+}
+```
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+const root = document.querySelector('[data-gp-id="pressure"]');
+if (!(root instanceof HTMLElement)) throw new Error("Missing pressure readout");
+const pressure = mount(root);
+pressure.setState({text: "29.9", lit: 0.8}); // 29.90
+pressure.setState({text: 30});              // 30.00 at the same brightness
+```
+
+### Layers and decimal points
+
+1. The root provides the glass color. Add an optional `.gp-layer-bg` for a texture. The inactive glyph in each cell stays visible with the power off.
+2. The runtime owns `.gp-layer-content`. Each `.gp-cell` contains a centered glyph and a boundary marker. Brightness affects both. CSS draws frames and ribs without moving the character centers.
+3. Place permanent markings on `.gp-layer-overlay`. The runtime preserves this layer. For a painted dot, use fixed precision with right alignment and `data-gp-decimal-mode="none"`. The dot's horizontal position is **(cells − decimal places) / cells** of the glass width. For six digits and three fractional places, that is 50%. The [radio skin](../aircraft/_examples/frontend/skins/fixed_display.css) uses a CSS circle on the center rib.
+4. A red border and exclamation mark always flag overflow. Reserve room above the glass for the badge and avoid clipping the parent. Numbers keep the rightmost cells. Text keeps the leftmost cells. The warning clears automatically when the reading fits.
+
+| Input | Cells | Precision | Point mode | Result |
+| --- | --- | --- | --- | --- |
+| `29.9` | 4 | 2 | `between` | Four digits and an illuminated point between cells 2 and 3 |
+| `29.9` | 5 | 2 | `cell` | The point occupies cell 3 |
+| `118.3` | 6 | 3 | `none` | The digits read 118300 under a painted point |
+| `"12.30"` | 4 | auto | `between` | The point follows cell 2 and the final zero stays visible |
+
+### Skin properties
+
+| Properties | Purpose |
+| --- | --- |
+| `--gp-display-bg`, `--gp-radius` | Glass color and corner radius |
+| `--gp-display-font`, `--gp-display-size` | Font family and size. Use a font that contains all required glyphs. |
+| `--gp-display-color`, `--gp-display-glow` | Lit color and shadow, such as `0 0 6cqh #70eaff77` |
+| `--gp-inactive-glyph`, `--gp-inactive-color` | Quoted background character and tint. Omit for plain text. |
+| `--gp-cell-bg`, `--gp-cell-frame` | Individual window fill and inset box shadow |
+| `--gp-cell-gap`, `--gp-divider-width`, `--gp-divider-color` | Space around windows and the width and color of ribs |
+| `--gp-decimal-size`, `--gp-decimal-x`, `--gp-decimal-bottom` | Diameter, horizontal adjustment and height above the bottom edge for illuminated boundary points |
+
+In Panel Studio, choose **Examples → Digits**. Try `12345` on Heading to see the warning. Compare Baro and Radio at zero brightness to see the difference between a lit point and a permanent marking.
+
+---
+
 ## Planned Primitives (Details TBD)
 
 Except for the proposed `indicator`, the following primitives are defined at the JS/DOM contract level in [UI_PRIMITIVES.md](UI_PRIMITIVES.md), but their layered visual specs and shared `frontend/shared/primitives/*.css` files have not been finalized yet. Each section will be filled in here once its reference specimen is approved in `panel_studio/`:
@@ -679,7 +763,6 @@ Except for the proposed `indicator`, the following primitives are defined at the
 - **`scroll_wheel` & `continuous_dial`** *(Input)* — linear inertia thumbwheel (`--gp-offset`) and rotary continuous dial (`--gp-angle`).
 - **`selector`** *(Input)* — multi-position discrete selector (`linear` and `circular` variants).
 - **`indicator`** *(planned output)* — selects one piece of artwork for each named position of a mechanical or magnetic flag. No runtime support yet.
-- **`fixed_display`** *(Output, non-interactive)* — fixed-length segmented or monospace numeric/text readouts.
 - **`gauge_radial`** *(Output, non-interactive)* — rotating needle/pointer indicator (`--gp-angle`).
 - **`gauge_linear`** *(Output, non-interactive)* — linear bar/tape fill or sliding pointer (`--gp-value`).
 - **`static_artwork`** *(Passive)* — panel faceplates, weathering textures, silkscreen labels, lines, and decals.
