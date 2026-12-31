@@ -1,0 +1,41 @@
+/* Keep the display at 4:3 and leave the panel texture outside the glass. */
+.studio-screen {
+  width: min(94cqw, 124cqh);
+  aspect-ratio: 4 / 3;
+  --gp-radius: 1cqh;
+  box-shadow: 0 0 0 3px #080a09, 0 1px 0 4px #555;
+}
+.studio-screen.grain .gp-layer-bg {
+  background-image: url("/static/textures/key_powder_coat.jpg");
+  opacity: .22;
+}
+.studio-screen.lines .gp-layer-overlay {
+  background: repeating-linear-gradient(transparent 0 .45cqh, #0005 .45cqh .65cqh);
+}
+.studio-screen .gp-layer-content {
+  color: #85ffa6;
+  font: bold 3.6cqw/1.16 monospace;
+  text-shadow: 0 0 1cqw #59ff8770;
+}
+.studio-screen[data-demo="media"] .gp-layer-content,
+.studio-screen[data-demo="html"] :is(.gp-layer-media,.map-data),
+.studio-screen[data-demo="hybrid"] .radio-data { display: none; }
+.map-data, .radio-data {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4%;
+  align-content: space-between;
+}
+.map-data > :nth-child(even), .radio-data > :nth-child(even) { text-align: right; }
+.map-data { grid-template-rows: auto auto; }
+.radio-data { grid-template-rows: repeat(3, auto 1fr) auto; }
+.radio-data b { color: #54bd79; font-size: 75%; }
+.radio-data strong { font-size: 6.3cqw; }
+.radio-data footer {
+  grid-column: span 2;
+  display: flex;
+  justify-content: space-between;
+  border-top: .3cqw solid;
+  padding-top: 2%;
+}

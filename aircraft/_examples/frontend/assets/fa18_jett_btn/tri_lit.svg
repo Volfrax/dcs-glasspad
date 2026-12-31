@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!--
+    Layer 4b (lit): Illuminated green hollow triangle in full 100x100 button coordinates.
+    Using userSpaceOnUse filter bounds covering the full canvas leaves generous margin
+    around y=53..81 so the Gaussian blur glow never clips top or bottom.
+  -->
+  <defs>
+    <filter id="tri-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="blurInner" />
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4.8" result="blurOuter" />
+      <feMerge>
+        <feMergeNode in="blurOuter" />
+        <feMergeNode in="blurInner" />
+      </feMerge>
+    </filter>
+  </defs>
+  <!-- Soft phosphor glow behind the crisp core -->
+  <polygon
+    points="50,53 20,81 80,81"
+    fill="none"
+    stroke="#28ff66"
+    stroke-width="6.4"
+    stroke-linejoin="round"
+    opacity="0.88"
+    filter="url(#tri-glow)"
+  />
+  <!-- Crisp bright illuminated triangle stroke -->
+  <polygon
+    points="50,53 20,81 80,81"
+    fill="none"
+    stroke="#5cff88"
+    stroke-width="4.2"
+    stroke-linejoin="miter"
+  />
+</svg>
