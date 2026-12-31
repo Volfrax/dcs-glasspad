@@ -1,11 +1,12 @@
 """Read the DX11 add-on's PID-specific map. Does not create a map or open a game process."""
 
 import ctypes as ct
+import logging
 import struct
+import threading
 import time
 from ctypes import wintypes as wt
-
-import numpy as np
+from typing import NamedTuple
 
 API = ct.WinDLL("kernel32", use_last_error=True)
 
@@ -34,139 +35,90 @@ view = bind(
 unmap = bind("UnmapViewOfFile", wt.BOOL, ct.c_void_p)
 close = bind("CloseHandle", wt.BOOL, wt.HANDLE)
 ticks = bind("GetTickCount", wt.DWORD)
-# ABI v3 mirrors native/reshade/capture.cpp. Header offsets below count
-# 32-bit words. Candidate records begin at byte 128 after eight reserved words.
-# Each slot occupies its maximum stride even when the actual image is smaller.
+# ABI v4 mirrors native/reshade/capture.cpp. The catalog and each channel
+# have separate sequence counters. Pixel pages are committed on first use.
 BASE = 16384
-STRIDE = 2048 * 2048 * 8
-MAGIC = 0x47503233
-HEADER = struct.Struct("<24I")
-ENTRY = struct.Struct("<4I64s")
+STRIDE = 2048 * 2048 * 4
+CHANNELS = 8
+MAGIC = 0x47503234
+HEADER = struct.Struct("<8I")
+SLOT = struct.Struct("<12I")
+ENTRY = struct.Struct("<9I64s")
+CATALOG = HEADER.size + CHANNELS * SLOT.size
+STATUS = ("waiting", "ready", "missing", "unsupported", "failed")
 
 
 class Unavailable(Exception):
-    """An instrument cannot be trusted this tick. Clear it and retry."""
+    """The local producer has gone away or uses another ABI."""
 
 
-def _float_table(bits):
-    """Decode one unsigned R11G11B10_FLOAT channel via half-float bit layout.
+class Candidate(NamedTuple):
+    """One render-target view. Bind statistics refer to its last active frame."""
 
-    Args:
-        bits: Channel width, 10 for blue or 11 for red and green.
-
-    Returns:
-        Lookup table of clipped eight-bit intensities.
-    """
-    codes = np.arange(1 << bits, dtype="<u2")
-    values = (codes << (15 - bits)).view("<f2").astype(np.float32)
-    return (np.nan_to_num(values).clip(0, 1) * 255).astype(np.uint8)
-
-
-_BLUE, _RG = _float_table(10), _float_table(11)
+    id: int
+    width: int
+    height: int
+    format: int
+    age: int
+    samples: int
+    first_bind: int
+    last_bind: int
+    binds: int
+    name: str
 
 
-def unpack(raw, n, fmt):
-    """Convert one tightly packed plane from the producer into display pixels.
+class Target(NamedTuple):
+    """Select a view at Present (zero) or at the end of its nth bind."""
 
-    Args:
-        raw: Snapshot bytes with GPU row padding already removed.
-        n: Width and height in pixels.
-        fmt: Numeric DXGI format from the same batch.
+    id: int
+    bind: int = 0
 
-    Returns:
-        Top-down uint8 BGRA array of shape (n, n, 4). The encoder ignores alpha.
 
-    Raises:
-        Unavailable: The format is outside the supported DX11 set.
-        ValueError: The supplied byte count does not match the dimensions.
-    """
-    if fmt == 10:
-        floats = np.frombuffer(raw, "<f2").reshape(n, n, 4).astype(np.float32)
-        np.nan_to_num(floats, copy=False)
-        np.clip(floats, 0, 1, out=floats)
-        return (floats * 255 + 0.5).astype(np.uint8)[:, :, [2, 1, 0, 3]].copy()
-    if fmt in (87, 88, 90, 91, 92, 93):
-        return np.frombuffer(raw, np.uint8).reshape(n, n, 4)
-    if fmt in (27, 28, 29):
-        # Reorder channels without a Python pixel loop.
-        src = np.frombuffer(raw, np.uint8).reshape(n, n, 4)
-        out = np.empty_like(src)
-        out[:, :, 0] = src[:, :, 2]
-        out[:, :, 1] = src[:, :, 1]
-        out[:, :, 2] = src[:, :, 0]
-        out[:, :, 3] = 255
-        return out
-    a = np.frombuffer(raw, "<u4").reshape(n, n)
-    out = np.empty((n, n, 4), np.uint8)
-    if fmt == 24:
-        for plane, shift in enumerate((20, 10, 0)):
-            out[:, :, plane] = (((a >> shift) & 1023) * 255 + 511) // 1023
-    elif fmt == 26:
-        out[:, :, 0] = _BLUE[a >> 22]
-        out[:, :, 1] = _RG[(a >> 11) & 2047]
-        out[:, :, 2] = _RG[a & 2047]
-    else:
-        raise Unavailable(f"Unsupported DXGI format {fmt}")
-    out[:, :, 3] = 255
-    return out
+class Image(NamedTuple):
+    """A fresh, tightly packed BGRA8 image in top-down row order."""
+
+    width: int
+    height: int
+    bgra: bytes
+    stamp: int
+
+    def png(self):
+        """Encode this frame at native size using the existing viewport encoder."""
+        from backend.viewport_stream import encode_bgra_to_png
+
+        return encode_bgra_to_png(self.width, self.height, self.bgra)
 
 
 class Reader:
-    """One consumer per PID. Select active IDs in panel order, then poll read()."""
+    """Single writer of capture requests for one PID. Use as a context manager."""
 
     def __init__(self, pid):
-        """Attach to an existing map without opening the DCS process.
-
-        Args:
-            pid: Local process ID of the DX11 host.
+        """Attach to the local mapping for pid.
 
         Raises:
-            OSError: The named map is absent or inaccessible.
-            Unavailable: The signature or ABI version differs.
+            OSError: The add-on is absent or inaccessible.
+            Unavailable: Producer version or signature mismatch.
         """
-        self.selection = ()
-        self.key = f"Local\\GlassPad-DX11-v3-{int(pid)}"
-        h = open_map(6, False, self.key)
-        if not h:
+        key = f"Local\\GlassPad-DX11-v4-{int(pid)}"
+        handle = open_map(6, False, key)
+        if not handle:
             raise ct.WinError(ct.get_last_error())
         try:
-            self.base = view(h, 6, 0, 0, BASE + 3 * STRIDE)
+            self.base = view(handle, 6, 0, 0, BASE + CHANNELS * STRIDE)
         finally:
-            close(h)
+            close(handle)
         if not self.base:
             raise ct.WinError(ct.get_last_error())
-        self.last = None
-        if self.word(0) != MAGIC or self.word(1) != 3:
+        self.requests = [None] * CHANNELS
+        self.last = [None] * CHANNELS
+        try:
+            self.pulse()
+        except Unavailable:
             self.close()
-            raise Unavailable("Unknown mapping")
-        self.pulse()
-
-    def word(self, i, value=None):
-        """Read or write one 32-bit field in the versioned header.
-
-        Args:
-            i: Zero-based word offset in the first 96 bytes.
-            value: Optional write, restricted by convention to heartbeat and selection.
-
-        Returns:
-            Current unsigned field value.
-
-        Raises:
-            Unavailable: The mapping is closed or the field is outside the header.
-        """
-        if not self.base or not 0 <= i < 24:
-            raise Unavailable("Invalid header access")
-        cell = ct.c_uint32.from_address(self.base + 4 * i)
-        if value is not None:
-            cell.value = value
-        return cell.value
-
-    def pulse(self):
-        """Refresh the 1.5-second producer lease using the shared Windows tick clock."""
-        self.word(3, ticks())
+            raise
 
     def close(self):
-        """Release the local mapping view. Repeated calls are harmless."""
+        """Release the mapping view without affecting the game."""
         if self.base:
             unmap(self.base)
             self.base = None
@@ -177,187 +129,240 @@ class Reader:
     def __exit__(self, *_):
         self.close()
 
-    def catalog(self):
-        """Snapshot metadata only, retrying if a present overlaps the copy.
-
-        Returns:
-            Header words and sorted rows of ID, side, format, packed age and label.
-            InstrumentSource splits the packed field before calling aircraft code.
-
-        Raises:
-            Unavailable: The producer closed or no stable snapshot was obtained.
-        """
-        self.pulse()
-        for _ in range(8):
-            seq = self.word(2)
-            if not seq % 2:
-                buf = ct.string_at(self.base, BASE)
-                if seq == self.word(2):
-                    hd = HEADER.unpack_from(buf)
-                    if hd[0] != MAGIC:
-                        raise Unavailable("Producer closed")
-                    entries = []
-                    for i in range(min(hd[17], 128)):
-                        *meta, name = ENTRY.unpack_from(buf, 128 + i * 80)
-                        entries.append(
-                            (*meta, name.split(b"\0", 1)[0].decode("utf8", "replace"))
-                        )
-                    return hd, sorted(entries)
-            time.sleep(0.001)
-        raise Unavailable("Busy")
-
-    def select(self, ids):
-        """Publish one ordered selection using the consumer generation counter.
-
-        Args:
-            ids: One to three distinct IDs from the current catalog.
-
-        Raises:
-            ValueError: The selection is invalid or no longer active.
-            Unavailable: The catalog could not be sampled.
-        """
-        if (
-            len(ids) not in (1, 2, 3)
-            or len(set(ids)) != len(ids)
-            or not all(0 < i < 0xFFFFFFFF for i in ids)
+    def pulse(self):
+        """Keep the producer active for another 1.5 seconds."""
+        if not self.base or HEADER.unpack(ct.string_at(self.base, HEADER.size))[:2] != (
+            MAGIC,
+            4,
         ):
-            raise ValueError("Need 1, 2 or 3 different IDs")
-        if not set(ids).issubset(x[0] for x in self.catalog()[1]):
-            raise ValueError("Inactive selection")
+            raise Unavailable("Producer closed or incompatible")
+        ct.c_uint32.from_address(self.base + 12).value = ticks()
+
+    def catalog(self):
+        """Return stable candidate rows or None if a presentation overlaps the read."""
         self.pulse()
-        ids = list(ids) + [0xFFFFFFFF] * (3 - len(ids))
-        # Use an odd generation while updating the three slots. The producer
-        # accepts an even generation only if stable throughout its read.
-        config = ((self.word(22) + 2) & 0xFFFFFFFE) or 2
-        self.word(22, config - 1)
-        for i, v in enumerate(ids):
-            self.word(4 + i, v)
-        self.word(22, config)
-        self.selection = tuple(ids)
-        self.last = None
-
-    def read(self):
-        """Copy a complete batch only when the requested generation has arrived.
-
-        Returns:
-            Ordered BGRA arrays, or None if no new stable batch is available.
-
-        Raises:
-            Unavailable: No selection, stale frame, source loss or mismatched metadata.
-        """
-        if not self.selection:
-            raise Unavailable("No selection")
-        self.pulse()
-        for _ in range(5):
-            hd = HEADER.unpack(ct.string_at(self.base, 96))
-            if hd[2] % 2:
-                time.sleep(0.001)
+        for _ in range(4):
+            seq = ct.c_uint32.from_address(self.base + 8).value
+            if seq % 2:
                 continue
-            if hd[0] != MAGIC:
-                raise Unavailable("Producer closed")
-            # Word 22 is our request, 23 the generation behind the pixels.
-            # A zero stamp (16) or any missing/unsupported slot (21) invalidates all.
-            if hd[22] != hd[23] or hd[22] % 2 or not hd[16] or hd[21]:
-                raise Unavailable("Waiting for matched render targets")
-            # GetTickCount wraps at 32 bits. Subtract before applying the mask.
-            if (ticks() - hd[16]) & 0xFFFFFFFF > 350:
-                raise Unavailable("Texture timeout")
-            if self.last == hd[19]:
-                return None
-            count = 1 if hd[5] == 0xFFFFFFFF else (2 if hd[6] == 0xFFFFFFFF else 3)
-            sizes = hd[10 : 10 + count]
-            selected = hd[7 : 7 + count]
-            if (
-                not all(128 <= n <= 2048 for n in sizes)
-                or 0 in selected
-                or len(set(selected)) != count
-                or hd[4:7] != self.selection
-                or hd[4 : 4 + count] != selected
-            ):
-                raise Unavailable("Invalid instrument header")
-            # Validate sizes before reading mapped memory. DXGI format 10
-            # needs eight bytes per pixel. Other supported formats use four.
-            raw = [
-                ct.string_at(
-                    self.base + BASE + i * STRIDE,
-                    n * n * (8 if hd[13 + i] == 10 else 4),
+            buf = ct.string_at(self.base, BASE)
+            if seq != ct.c_uint32.from_address(self.base + 8).value:
+                continue
+            count = min(HEADER.unpack_from(buf)[5], 128)
+            rows = []
+            for i in range(count):
+                *meta, name = ENTRY.unpack_from(buf, CATALOG + i * ENTRY.size)
+                rows.append(
+                    Candidate(*meta, name.partition(b"\0")[0].decode("utf8", "replace"))
                 )
-                for i, n in enumerate(sizes)
-            ]
-            # A present or selection change during the copy invalidates the
-            # snapshot. Remember its serial (19) only after both checks pass.
-            if hd[2] != self.word(2) or hd[22] != self.word(22):
-                continue
-            self.last = hd[19]
-            return [unpack(b, n, f) for b, n, f in zip(raw, sizes, hd[13:16])]
+            return sorted(rows)
         return None
 
+    def poll(self, index, target):
+        """Update one request and read only its matching generation.
 
-class InstrumentSource:
-    """Share one instance per DCS PID among consumers on a single capture worker.
+        Args:
+            index: Zero-based slot in the shared mapping.
+            target: Target, integer view ID or None to release the channel.
+
+        Returns:
+            A status and optional Image. 'unchanged' retains the last good
+            frame. Other non-ready statuses invalidate this channel only.
+        """
+        self.pulse()
+        if not 0 <= index < CHANNELS:
+            raise IndexError(index)
+        if isinstance(target, int):
+            target = Target(target)
+        if target is None:
+            target = Target(0)
+        if not isinstance(target, Target) or not (
+            0 <= target.id <= 0xFFFFFFFF and 0 <= target.bind <= 0xFFFFFFFF
+        ):
+            raise ValueError("Invalid render target")
+        ptr = self.base + HEADER.size + index * SLOT.size
+        request = (ct.c_uint32 * 3).from_address(ptr)
+        if self.requests[index] != (request[0], target):
+            # Publish both selection fields under one odd/even generation.
+            gen = ((request[0] + 2) & 0xFFFFFFFE) or 2
+            request[0] = gen - 1
+            request[1], request[2] = target
+            request[0] = gen
+            self.requests[index] = (gen, target)
+            self.last[index] = None
+            return "waiting", None
+        if not target.id:
+            return "missing", None
+        for _ in range(3):
+            seq = ct.c_uint32.from_address(ptr + 12).value
+            if seq % 2:
+                continue
+            gen, rid, occurrence, _, applied, actual, w, h, status, stamp, serial, _ = (
+                SLOT.unpack(ct.string_at(ptr, SLOT.size))
+            )
+            if seq != ct.c_uint32.from_address(ptr + 12).value:
+                continue
+            if (
+                (gen, target) != self.requests[index]
+                or gen != applied
+                or rid != actual
+                or (rid, occurrence) != target
+            ):
+                return "waiting", None
+            if status != 1:
+                return STATUS[status] if status < len(STATUS) else "failed", None
+            if not (16 <= w <= 2048 and 16 <= h <= 2048):
+                return "failed", None
+            if (ticks() - stamp) & 0xFFFFFFFF > 350:
+                return "stale", None
+            if self.last[index] == serial:
+                return "unchanged", None
+            pixels = ct.string_at(self.base + BASE + index * STRIDE, w * h * 4)
+            if seq == ct.c_uint32.from_address(ptr + 12).value and request[0] == gen:
+                self.last[index] = serial
+                return "ready", Image(w, h, pixels, stamp)
+        return "unchanged", None
+
+
+class CaptureService:
+    """Share a single polling thread across all live subscribers.
 
     Args:
-        pid: Local DCS process ID.
-        select: Aircraft callback receiving (id, side, format, age, samples, name)
-            rows. Return ordered IDs, or None when the match is ambiguous.
-        validate: Aircraft callback checking a batch of BGRA arrays before delivery.
+        find_pid: Optional resolver for standalone tests. Defaults to DCS.exe.
+        fps: Target polling frequency, independent of the viewport settings.
     """
 
-    def __init__(self, pid, select, validate):
-        self.reader = Reader(pid)
-        self.select = select
-        self.validate = validate
-        self.ids = ()
+    def __init__(self, find_pid=None, fps=30):
+        from backend.vdd_manager import find_dcs_pid
+
+        self.find_pid = find_pid or find_dcs_pid
+        self.interval = 1 / fps
+        self.lock = threading.Lock()
+        self.clients = {}
+        self.thread = None
+
+    def subscribe(self, select, validate):
+        """Reserve one channel and return a context-managed subscription.
+
+        Args:
+            select: Callable receiving Candidate rows, returning an ID, Target
+                or None when this display cannot be identified.
+            validate: Callable accepting a single Image and returning a bool.
+
+        Raises:
+            ValueError: All native slots are in use.
+        """
+        with self.lock:
+            index = next((i for i in range(CHANNELS) if i not in self.clients), None)
+            if index is None:
+                raise ValueError("All capture slots are in use")
+            client = Subscription(self, index, select, validate)
+            self.clients[index] = client
+            if self.thread is None:
+                self.thread = threading.Thread(
+                    target=self._run, name="GlassPad-DX11", daemon=True
+                )
+                self.thread.start()
+            return client
+
+    def _run(self):
+        """Reconnect after startup, PID changes or device loss. Idle when unused."""
+        reader = None
+        pid = None
+        check = 0
+        try:
+            while True:
+                start = time.monotonic()
+                with self.lock:
+                    if not self.clients:
+                        self.thread = None
+                        return
+                    active = self.clients.copy()
+                try:
+                    if start >= check:
+                        check = start + 0.4
+                        current = self.find_pid()
+                        if current != pid:
+                            pid = current
+                            if reader:
+                                reader.close()
+                                reader = None
+                            for client in active.values():
+                                client.result = ("offline", None)
+                        if pid and reader is None:
+                            reader = Reader(pid)
+                    if reader:
+                        rows = reader.catalog()
+                        if rows is not None:
+                            for index in range(CHANNELS):
+                                client = active.get(index)
+                                if client:
+                                    client._poll(reader, rows)
+                                else:
+                                    reader.poll(index, None)
+                except (OSError, Unavailable):
+                    if reader:
+                        reader.close()
+                        reader = None
+                    for client in active.values():
+                        client.result = ("offline", None)
+                time.sleep(max(0.001, self.interval - (time.monotonic() - start)))
+        finally:
+            if reader:
+                reader.close()
+
+
+class Subscription:
+    """A latest-frame cache shared by all browser clients of one channel."""
+
+    def __init__(self, service, index, select, validate):
+        """Associate aircraft callbacks with one worker-owned channel."""
+        self.service, self.index = service, index
+        self.closed = False
+        self.select, self.validate = select, validate
+        self.result = ("offline", None)
+
+    def _poll(self, reader, rows):
+        """Isolate module errors and stale selections to this instrument."""
+        try:
+            target = self.select(tuple(rows))
+            status, image = reader.poll(self.index, target)
+            if image and not self.validate(image):
+                status, image = "rejected", None
+            if status != "unchanged":
+                self.result = status, image
+        except Unavailable:
+            raise
+        except Exception:
+            if self.result[0] != "error":
+                logging.getLogger(__name__).exception(
+                    "Instrument adapter failed in slot %d", self.index
+                )
+            self.result = "error", None
+
+    def latest(self):
+        """Return (status, Image or None). Never return an expired cached frame."""
+        if self.closed:
+            return "offline", None
+        status, image = self.result
+        if image and (ticks() - image.stamp) & 0xFFFFFFFF > 350:
+            return "stale", None
+        return status, image
 
     def close(self):
-        """Release the local mapping view. Repeated calls are harmless."""
-        self.reader.close()
+        """Release the slot when the aircraft or channel is deactivated."""
+        with self.service.lock:
+            self.closed = True
+            if self.service.clients.get(self.index) is self:
+                del self.service.clients[self.index]
+            self.result = "offline", None
 
-    def poll(self):
-        """Check the aircraft selection against the current catalog on each tick.
+    def __enter__(self):
+        return self
 
-        Returns:
-            Validated BGRA arrays, or None during a selection change or between frames.
+    def __exit__(self, *_):
+        self.close()
 
-        Raises:
-            Unavailable: No unique match, rejected image, stale data or source loss.
-        """
-        header, entries = self.reader.catalog()
-        rows = [
-            (i, side, fmt, packed & 65535, packed >> 16, name)
-            for i, side, fmt, packed, name in entries
-        ]
-        ids = tuple(self.select(rows) or ())
-        if not ids:
-            self.ids = ()
-            raise Unavailable("No unique aircraft match")
-        if ids != self.ids or not header[22]:
-            try:
-                self.reader.select(ids)
-            except ValueError as exc:
-                self.ids = ()
-                raise Unavailable("Selection changed") from exc
-            self.ids = ids
-            return None
-        images = self.reader.read()
-        if images is not None and not self.validate(images):
-            raise Unavailable("Aircraft rejected frame")
-        return images
 
-    def poll_png(self):
-        """Encode accepted tiles independently at their original sizes.
-
-        Returns:
-            Ordered PNG byte strings, or None when poll has no fresh batch.
-
-        Raises:
-            Unavailable: The reader or the aircraft rejected the batch.
-        """
-        from backend.viewport_stream import encode_bgra_to_png
-
-        images = self.poll()
-        if images is not None:
-            return [
-                encode_bgra_to_png(im.shape[1], im.shape[0], im.tobytes())
-                for im in images
-            ]
+# Modules share this owner. One subscription per instrument, not per browser.
+capture = CaptureService()

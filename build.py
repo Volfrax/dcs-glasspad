@@ -548,10 +548,6 @@ def run_pyinstaller(name: str, work_root: Path, clean: bool, aircraft_ids: list[
     # executables from the build machine must stay out of releases.
     payload = PROJECT_ROOT / "assets" / "reshade"
     if (payload / "GlassPad.addon64").is_file():
-        import importlib.util
-
-        if importlib.util.find_spec("numpy") is None:
-            raise RuntimeError("Install NumPy for ReShade builds. See docs/RESHADE.md")
         for filename in ("GlassPad.addon64", "dxgi.dll"):
             if (payload / filename).is_file():
                 cmd.extend(["--add-data", f"{payload / filename}{sep}assets/reshade"])

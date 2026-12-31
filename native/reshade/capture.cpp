@@ -4,10 +4,10 @@
 // textures requested by one local GlassPad worker (backend/reshade.py).
 //
 // Lifecycle: start -> viewCreated/bound -> present -> reset/stop.
-// Within present: choose -> consume an earlier batch -> produce the next batch.
+// Copies run at unbind or present. Present publishes each ready slot independently.
 // Aircraft-specific matching, validation and image encoding run in Python.
 #define NOMINMAX
-#include <array>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -26,70 +26,69 @@ using Clock = std::chrono::steady_clock;
 using U = uint32_t;
 using Tex = ComPtr<ID3D11Texture2D>;
 
-static constexpr U side = 2048, stride = side * side * 8, channels = 3, limit = 128;
-static constexpr U magic = 0x47503233;
-// Shared ABI v3. Change the version and Python structs together if offsets change.
-// IDs identify a view lifetime, not a persistent cockpit display. A recycled
-// native handle receives a new ID. The optional debug name can be empty.
+// ABI v4. Each slot has its own request generation and publication sequence.
+// A zero wanted ID disables a slot. Bind zero captures at Present, positive
+// values select the nth bind of this view and copy when it is unbound.
+static constexpr U side = 2048, stride = side * side * 4, channels = 8, limit = 128;
+static constexpr U magic = 0x47503234, base = 16384;
+enum Status : U { waiting, ready, missing, unsupported, failed };
 struct Candidate
 {
-    U id, size, format;
-    U age; // high 16 bits: MSAA sample count, low 16 bits: presents since last bind
+    U id, width, height, format, age, samples, firstBind, lastBind, binds;
     char name[64];
+};
+struct Slot
+{
+    volatile U config, wanted, bind;
+    volatile LONG seq;
+    U applied, id, width, height, status, stamp, copied, dropped;
 };
 struct Header
 {
     U signature, version;
-    volatile LONG seq; // odd during a producer update, even for a readable snapshot
-    volatile U heartbeat; // consumer GetTickCount(), milliseconds modulo 2^32
-    volatile U wanted[3]; // consumer-selected IDs in output order, UINT32_MAX pads unused slots
-    U actual[3], sizes[3], formats[3]; // published IDs, side lengths and DXGI formats
-    U stamp, count; // last complete batch time and number of catalog entries
-    U presented, copied, dropped; // counters, copied also serves as frame serial
-    U flags; // slot i missing/ambiguous at bit i, unsupported format at bit 3+i
-    volatile U config; // consumer changes wanted between odd and even generations
-    U applied; // configuration of the last complete batch
-    U reserved[8];
+    volatile LONG seq;
+    volatile U heartbeat;
+    U presented, count, reserved[2];
+    Slot slots[channels];
     Candidate list[limit];
 };
-static_assert(sizeof(Candidate) == 80 && offsetof(Header, list) == 128);
-// Pixel planes begin at base + slot * stride. Each holds tightly packed rows
-// for up to 2048 squared pixels, with eight bytes per pixel in RGBA16F.
-static constexpr U base = 16384;
-static_assert(sizeof(Header) <= base);
+static_assert(sizeof(Slot) == 48 && sizeof(Candidate) == 100);
+static_assert(offsetof(Header, list) == 416 && sizeof(Header) <= base);
 static HANDLE mapping;
 static Header *out;
-static U nextId = 1;
+static U nextId = 1, frame, order;
 static std::mutex gate;
 static std::atomic_bool armed{false};
 static api::device *owner;
 static api::swapchain *primary;
-static U frame;
-// The catalog owns a COM reference only while collecting a selected view.
-// The gate protects the catalog across view, bind and presentation callbacks.
+// Borrow the immediate context from the active queue without pinning the device.
+static ID3D11DeviceContext *immediate;
 struct Entry
 {
     Candidate info = {};
-    int slot = -1;
-    U last = 0;
-    Tex live;
-    U samples = 1;
-    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    U last = 0, checked = 0;
 };
 static std::unordered_map<uint64_t, Entry> catalog;
-static U requested[3] = {}, generation = 0;
-// A ring entry owns GPU staging resources until a later present can read them.
-// All active channels in the entry belong to the same selection generation.
-struct Batch
+
+// A slow readback occupies only its own staging resource. Resources are
+// created on demand and reused while the source descriptor is unchanged.
+struct Copy
 {
-    Tex staging[3], resolved[3];
-    U ids[3] = {}, sizes[3] = {}, formats[3] = {}, gen = 0;
-    int count = 3;
+    Tex staging, resolved;
+    U width = 0, height = 0, format = 0;
     bool pending = false;
-    Clock::time_point when;
+    Clock::time_point when{};
 };
-static Batch ring[3];
-static Clock::time_point nextCopy{};
+struct Channel
+{
+    U config = 0, id = 0, bind = 0, format = 0;
+    uint64_t view = 0;
+    Tex live;
+    Copy ring[3];
+    Clock::time_point next{};
+    U committed = 0;
+};
+static Channel state[channels];
 
 // Create a session-local map for this process and first DX11 device only.
 // Reject collisions so an existing mapping cannot supply an unexpected layout.
@@ -98,8 +97,8 @@ static void start(api::device *device)
     if (device->get_api() != api::device_api::d3d11 || owner)
         return;
     wchar_t key[80];
-    swprintf_s(key, L"Local\\GlassPad-DX11-v3-%lu", GetCurrentProcessId());
-    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, base + 3 * stride, key);
+    swprintf_s(key, L"Local\\GlassPad-DX11-v4-%lu", GetCurrentProcessId());
+    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_RESERVE, 0, base + channels * stride, key);
     if (!mapping)
         return;
     if (GetLastError() == ERROR_ALREADY_EXISTS)
@@ -108,17 +107,24 @@ static void start(api::device *device)
         mapping = nullptr;
         return;
     }
-    out = (Header *)MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, base + 3 * stride);
+    out = (Header *)MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, base + channels * stride);
     if (!out)
     {
         CloseHandle(mapping);
         mapping = nullptr;
         return;
     }
-    out->version = 3;
+    if (!VirtualAlloc(out, base, MEM_COMMIT, PAGE_READWRITE))
+    {
+        UnmapViewOfFile(out);
+        out = nullptr;
+        CloseHandle(mapping);
+        return;
+    }
+    out->version = 4;
     owner = device;
     frame = 0;
-    generation = 0;
+    order = 0;
     out->signature = magic;
 }
 
@@ -130,27 +136,26 @@ static void reset(api::swapchain *chain, bool)
         return;
     armed = false;
     primary = nullptr;
-    generation = 0;
-    if (out)
+    if (!out)
+        return;
+    InterlockedIncrement(&out->seq);
+    out->count = 0;
+    InterlockedIncrement(&out->seq);
+    for (U i = 0; i < channels; ++i)
     {
-        out->config = out->applied = 0;
-        out->count = 0;
+        auto &slot = out->slots[i];
+        InterlockedIncrement(&slot.seq);
+        state[i] = {};
+        slot.applied = slot.stamp = 0;
+        slot.status = waiting;
+        InterlockedIncrement(&slot.seq);
     }
-    for (auto &b : ring)
-        b = {};
-    std::array<Tex, 3> drop;
-    {
-        std::lock_guard lock(gate);
-        for (auto &[_, e] : catalog)
-            if (e.live && e.slot >= 0)
-                drop[e.slot].Swap(e.live);
-    }
-    if (out)
-        out->stamp = 0;
+    std::lock_guard lock(gate);
+    for (auto &[_, e] : catalog)
+        e.last = 0;
+    order = 0;
 }
 
-// Invalidate the signature before releasing the producer view. Other processes
-// may still hold a mapped view and must recognize that the source has gone.
 static void stop(api::device *device)
 {
     if (device != owner)
@@ -158,6 +163,7 @@ static void stop(api::device *device)
     reset(primary, false);
     out->signature = 0;
     owner = nullptr;
+    immediate = nullptr;
     catalog.clear();
     UnmapViewOfFile(out);
     out = nullptr;
@@ -165,7 +171,7 @@ static void stop(api::device *device)
     mapping = nullptr;
 }
 
-// Keep this allowlist in step with unpack() in backend/reshade.py.
+// Keep this allowlist in step with convert() below.
 static bool supported(DXGI_FORMAT f)
 {
     switch (f)
@@ -198,7 +204,7 @@ static void identify(Entry &e, ID3D11Resource *r)
         e.info.name[0] = 0;
 }
 
-// Record eligible square render-target views without copying pixels. For MSAA
+// Record eligible render-target views without copying pixels. For MSAA
 // the view can specify the typed format required to resolve a typeless resource.
 static void viewCreated(api::device *dev, api::resource res, api::resource_usage usage,
                         const api::resource_view_desc &desc, api::resource_view view)
@@ -213,272 +219,302 @@ static void viewCreated(api::device *dev, api::resource res, api::resource_usage
     auto *texture = static_cast<ID3D11Texture2D *>(raw);
     D3D11_TEXTURE2D_DESC d;
     texture->GetDesc(&d);
-    if (d.Width != d.Height || d.Width < 128 || d.Width > side || d.ArraySize != 1 ||
+    if (d.Width < 16 || d.Height < 16 || d.Width > side || d.Height > side || d.ArraySize != 1 ||
         !(d.BindFlags & D3D11_BIND_RENDER_TARGET) || d.SampleDesc.Count > 16 || desc.texture.first_level != 0)
         return;
     Entry e;
-    e.samples = d.SampleDesc.Count;
-    e.format = d.Format;
-    if (e.samples > 1)
+    e.info.samples = d.SampleDesc.Count;
+    e.info.format = d.Format;
+    if (e.info.samples > 1)
     {
         D3D11_RENDER_TARGET_VIEW_DESC actual = {};
         reinterpret_cast<ID3D11RenderTargetView *>(view.handle)->GetDesc(&actual);
         if (actual.Format != DXGI_FORMAT_UNKNOWN)
-            e.format = actual.Format;
+            e.info.format = actual.Format;
     }
-    e.info.size = d.Width;
-    e.info.format = U(e.format);
+    e.info.width = d.Width;
+    e.info.height = d.Height;
     identify(e, raw);
     std::lock_guard lock(gate);
     e.info.id = nextId++;
     catalog.emplace(view.handle, std::move(e));
 }
 
-// Forget the view before DX11 can reuse its handle. Release retained COM
-// references outside the catalog lock to avoid reentrant destruction.
+// IDs are never recycled when a render-target handle is reused.
 static void viewGone(api::device *dev, api::resource_view view)
 {
     if (dev != owner)
         return;
-    Tex release;
     std::lock_guard lock(gate);
-    auto it = catalog.find(view.handle);
-    if (it == catalog.end())
-        return;
-    release.Swap(it->second.live);
-    catalog.erase(it);
+    catalog.erase(view.handle);
 }
 
-// Acquire a live reference only while the application is actually binding the
-// view. Release at Present. Never retain a raw texture pointer between frames.
-// Remember which views were actually used. Acquire a texture reference only
-// for selected slots, and retry debug names that arrived after view creation.
-static void bound(api::command_list *cmd, U count, const api::resource_view *views, api::resource_view)
+// Convert padded GPU rows once, before crossing the process boundary.
+// Float formats use the same clipped [0,1] intensity range as the PNG path.
+static BYTE intensity(U bits, U mantissa)
 {
-    if (!armed.load(std::memory_order_relaxed) || !count || !views || cmd->get_device() != owner)
-        return;
-    std::lock_guard lock(gate);
-    for (U i = 0; i < count; ++i)
-    {
-        auto it = catalog.find(views[i].handle);
-        if (it == catalog.end())
-            continue;
-        Entry &e = it->second;
-        const bool inspect = !e.last || (!e.info.name[0] && frame + 1 - e.last > 120);
-        e.last = frame + 1;
-        if (!inspect && (e.slot < 0 || e.live))
-            continue;
-        auto *view = reinterpret_cast<ID3D11RenderTargetView *>(views[i].handle);
-        ComPtr<ID3D11Resource> r;
-        view->GetResource(&r);
-        if (!r)
-            continue;
-        if (inspect)
-            identify(e, r.Get());
-        if (e.slot >= 0 && !e.live)
-            r.As(&e.live);
-    }
+    const U exponent = bits >> mantissa;
+    const U fraction = bits & ((1u << mantissa) - 1);
+    if (exponent == 31 && fraction)
+        return 0; // NaN
+    if (exponent >= 15)
+        return 255;
+    if (!exponent)
+        return 0;
+    const U shift = 15 - exponent + mantissa;
+    return BYTE((((1u << mantissa) + fraction) * 255 + (1u << (shift - 1))) >> shift);
 }
 
-// Snapshot a stable reader request and publish recently bound candidates.
-// A changed selection invalidates the old timestamp. Capture starts on the next
-// bind so discarded textures cannot leak into a different output slot.
-static void choose(std::array<Tex, 3> &input, U *ids)
+static void convert(BYTE *dst, const D3D11_MAPPED_SUBRESOURCE &map, const Copy &copy)
 {
-    std::array<Tex, 3> discard;
-    U from[3] = {};
-    std::lock_guard lock(gate);
-    ++frame;
-    U cfg = out->config;
-    bool changed = false;
-    U pick[3] = {out->wanted[0], out->wanted[1], out->wanted[2]};
-    if (!(cfg & 1) && cfg == out->config && generation != cfg)
+    for (U y = 0; y < copy.height; ++y, dst += copy.width * 4)
     {
-        generation = cfg;
-        changed = true;
-        memcpy(requested, pick, sizeof(pick));
-        out->stamp = 0;
-    }
-    U n = 0;
-    Entry *best[3] = {};
-    bool conflict[3] = {};
-    for (auto &[_, e] : catalog)
-    {
-        if (e.slot >= 0)
+        const auto src = static_cast<const BYTE *>(map.pData) + y * map.RowPitch;
+        if (copy.format >= DXGI_FORMAT_B8G8R8A8_UNORM) // BGRA/BGRX, the PNG encoder ignores alpha.
         {
-            discard[e.slot].Swap(e.live);
-            from[e.slot] = e.info.id;
-        }
-        e.slot = -1;
-        if (!e.last || frame - e.last > 180)
+            memcpy(dst, src, copy.width * 4);
             continue;
-        if (n < limit)
-        {
-            e.info.age = ((e.samples & 255) << 16) | (frame - e.last);
-            out->list[n++] = e.info;
         }
-        for (int i = 0; i < 3; ++i)
+        for (U x = 0; x < copy.width; ++x)
         {
-            const bool match = generation && requested[i] && e.info.id == requested[i];
-            if (match)
+            BYTE *p = dst + 4 * x;
+            const U v = reinterpret_cast<const U *>(src)[x];
+            p[3] = 255;
+            if (copy.format == DXGI_FORMAT_R16G16B16A16_FLOAT)
             {
-                conflict[i] |= best[i] != nullptr;
-                best[i] = &e;
+                const auto half = reinterpret_cast<const uint16_t *>(src) + 4 * x;
+                for (U i = 0; i < 3; ++i)
+                    p[2 - i] = (half[i] & 0x8000) ? 0 : intensity(half[i], 10);
             }
-        }
-    }
-    out->count = n;
-    out->flags = 0;
-    for (int i = 0; i < 3; ++i)
-    {
-        if (i >= 1 && requested[i] == UINT32_MAX)
-            continue;
-        if (!best[i] || conflict[i])
-        {
-            out->flags |= 1u << i;
-            continue;
-        }
-        auto &e = *best[i];
-        if (!supported(e.format))
-        {
-            out->flags |= 8u << i;
-            continue;
-        }
-        e.slot = i;
-        ids[i] = e.info.id;
-        if (!changed && cfg == generation && from[i] == ids[i])
-            input[i].Swap(discard[i]);
-    }
-}
-
-// Try mapping every active staging texture without waiting on the GPU. If
-// one is busy, unmap the others and retry later. Publish pixels and metadata
-// only as a complete set. RowPitch can include padding that Python never sees.
-static void consume(ID3D11DeviceContext *ctx, Batch &b)
-{
-    if (b.gen != generation || Clock::now() - b.when > std::chrono::milliseconds(250))
-    {
-        b.pending = false;
-        ++out->dropped;
-        return;
-    }
-    D3D11_MAPPED_SUBRESOURCE maps[3] = {};
-    int mapped = 0;
-    for (; mapped < b.count; ++mapped)
-    {
-        auto hr = ctx->Map(b.staging[mapped].Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &maps[mapped]);
-        if (FAILED(hr))
-        {
-            if (hr != DXGI_ERROR_WAS_STILL_DRAWING)
+            else if (copy.format == DXGI_FORMAT_R11G11B10_FLOAT)
             {
-                b.pending = false;
-                ++out->dropped;
+                p[0] = intensity(v >> 22, 5);
+                p[1] = intensity((v >> 11) & 2047, 6);
+                p[2] = intensity(v & 2047, 6);
             }
-            break;
-        }
-    }
-    if (mapped == b.count)
-    {
-        for (int i = 0; i < b.count; ++i)
-        {
-            U size = b.sizes[i];
-            auto dst = (BYTE *)out + base + i * stride;
-            auto src = (const BYTE *)maps[i].pData;
-            const U row = size * (b.formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4);
-            if (maps[i].RowPitch == row)
-                memcpy(dst, src, size * row);
+            else if (copy.format == DXGI_FORMAT_R10G10B10A2_UNORM)
+            {
+                for (U i = 0; i < 3; ++i)
+                    p[2 - i] = BYTE((((v >> (10 * i)) & 1023) * 255 + 511) / 1023);
+            }
             else
-                for (U y = 0; y < size; ++y)
-                    memcpy(dst + y * row, src + y * maps[i].RowPitch, row);
+            {
+                p[0] = BYTE(v >> 16);
+                p[1] = BYTE(v >> 8);
+                p[2] = BYTE(v);
+            }
         }
-        memcpy(out->actual, b.ids, sizeof(b.ids));
-        memcpy(out->sizes, b.sizes, sizeof(b.sizes));
-        memcpy(out->formats, b.formats, sizeof(b.formats));
-        out->applied = b.gen;
-        out->stamp = GetTickCount();
-        ++out->copied;
-        b.pending = false;
     }
-    for (int i = 0; i < mapped; ++i)
-        ctx->Unmap(b.staging[i].Get(), 0);
 }
 
-// Queue GPU copies into a free batch. Reuse matching staging textures and
-// resolve multisampled views into single-sample resources before readback.
-static void produce(ID3D11DeviceContext *ctx, Batch &b, std::array<Tex, 3> &src, U *ids)
+// Issue a copy on the immediate context only. No driver calls under gate.
+static bool produce(Channel &ch, Copy &copy)
 {
-    b.count = src[2] ? 3 : src[1] ? 2 : 1;
-    for (int j = b.count; j < 3; j++)
-        b.ids[j] = b.sizes[j] = b.formats[j] = 0;
-    ComPtr<ID3D11Device> dev;
-    ctx->GetDevice(&dev);
-    for (int i = 0; i < b.count; ++i)
+    D3D11_TEXTURE2D_DESC d{};
+    ch.live->GetDesc(&d);
+    const bool msaa = d.SampleDesc.Count > 1;
+    const auto fmt = DXGI_FORMAT(ch.format);
+    if (!supported(fmt) || d.Width > side || d.Height > side || d.ArraySize != 1)
+        return false;
+    if (!copy.staging || copy.width != d.Width || copy.height != d.Height ||
+        copy.format != ch.format || msaa != bool(copy.resolved.Get()))
     {
-        D3D11_TEXTURE2D_DESC d = {};
-        src[i]->GetDesc(&d);
-        const bool msaa = d.SampleDesc.Count > 1;
-        if (d.Width != d.Height || d.Width > side || d.ArraySize != 1)
-            return;
-        DXGI_FORMAT fmt = d.Format;
+        ComPtr<ID3D11Device> dev;
+        immediate->GetDevice(&dev);
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = d.Width;
+        desc.Height = d.Height;
+        desc.Format = fmt;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        Tex resolve, staging;
         if (msaa)
         {
-            {
-                std::lock_guard lock(gate);
-                for (const auto &kv : catalog)
-                    if (kv.second.info.id == ids[i])
-                        fmt = kv.second.format;
-            }
             UINT support = 0;
-            if (FAILED(dev->CheckFormatSupport(fmt, &support)) || !(support & D3D11_FORMAT_SUPPORT_MULTISAMPLE_RESOLVE))
-                return;
+            if (FAILED(dev->CheckFormatSupport(fmt, &support)) ||
+                !(support & D3D11_FORMAT_SUPPORT_MULTISAMPLE_RESOLVE) ||
+                FAILED(dev->CreateTexture2D(&desc, nullptr, &resolve)))
+                return false;
         }
-        if (!supported(fmt))
-            return;
-        if (!b.staging[i] || b.sizes[i] != d.Width || b.formats[i] != U(fmt) ||
-            msaa != (b.resolved[i].Get() != nullptr))
-        {
-            D3D11_TEXTURE2D_DESC desc = {};
-            desc.Width = desc.Height = d.Width;
-            desc.Format = fmt;
-            desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-            Tex resolve, staging;
-            if (msaa && FAILED(dev->CreateTexture2D(&desc, nullptr, &resolve)))
-            {
-                ++out->dropped;
-                return;
-            }
-            desc.Usage = D3D11_USAGE_STAGING;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            if (FAILED(dev->CreateTexture2D(&desc, nullptr, &staging)))
-            {
-                ++out->dropped;
-                return;
-            }
-            b.staging[i].Swap(staging);
-            b.resolved[i].Swap(resolve);
-        }
-        b.ids[i] = ids[i];
-        b.sizes[i] = d.Width;
-        b.formats[i] = U(fmt);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(dev->CreateTexture2D(&desc, nullptr, &staging)))
+            return false;
+        copy.staging.Swap(staging);
+        copy.resolved.Swap(resolve);
+        copy.width = desc.Width;
+        copy.height = desc.Height;
+        copy.format = ch.format;
     }
-    for (int i = 0; i < b.count; ++i)
+    auto *texture = ch.live.Get();
+    if (msaa)
     {
-        auto *srcTex = src[i].Get();
-        if (b.resolved[i])
-        {
-            ctx->ResolveSubresource(b.resolved[i].Get(), 0, srcTex, 0, static_cast<DXGI_FORMAT>(b.formats[i]));
-            srcTex = b.resolved[i].Get();
-        }
-        ctx->CopySubresourceRegion(b.staging[i].Get(), 0, 0, 0, 0, srcTex, 0, nullptr);
+        immediate->ResolveSubresource(copy.resolved.Get(), 0, texture, 0, fmt);
+        texture = copy.resolved.Get();
     }
-    b.gen = generation;
-    b.when = Clock::now();
-    b.pending = true;
+    immediate->CopySubresourceRegion(copy.staging.Get(), 0, 0, 0, 0, texture, 0, nullptr);
+    copy.when = Clock::now();
+    copy.pending = true;
+    return true;
 }
 
-// Drive capture from the primary swapchain while the reader is polling.
-// The odd/even sequence brackets both the catalog and payload writes so a
-// reader racing this callback can discard its partial snapshot and retry.
+static void enqueue(U index)
+{
+    auto &ch = state[index];
+    auto &slot = out->slots[index];
+    if (Clock::now() >= ch.next)
+    {
+        Copy *free = nullptr;
+        for (auto &copy : ch.ring)
+            if (!copy.pending)
+            {
+                free = &copy;
+                break;
+            }
+        if (!free || !produce(ch, *free))
+        {
+            ++slot.dropped;
+            if (free)
+                slot.status = failed;
+        }
+        else
+            ch.next = free->when + std::chrono::microseconds(22222);
+    }
+    ch.live.Reset();
+    ch.view = 0;
+}
+
+// Bind order is per frame, bind count is per view. A requested occurrence
+// can be copied before a later pass overwrites the same pooled texture.
+static void bound(api::command_list *cmd, U count, const api::resource_view *views, api::resource_view)
+{
+    if (!armed || cmd->get_device() != owner || cmd->get_native() != uint64_t(immediate))
+        return;
+    for (U i = 0; i < channels; ++i)
+    {
+        auto &ch = state[i];
+        if (!ch.live || !ch.bind)
+            continue;
+        bool retained = false;
+        for (U j = 0; views && j < count; ++j)
+            retained |= views[j].handle == ch.view;
+        if (!retained)
+            enqueue(i);
+    }
+    for (U j = 0; views && j < count; ++j)
+    {
+        const auto handle = views[j].handle;
+        Candidate info;
+        bool inspect = false;
+        {
+            std::lock_guard lock(gate);
+            auto it = catalog.find(handle);
+            if (it == catalog.end())
+                continue;
+            auto &entry = it->second;
+            if (entry.last != frame + 1)
+            {
+                entry.last = frame + 1;
+                entry.info.firstBind = order + 1;
+                entry.info.binds = 0;
+            }
+            entry.info.lastBind = ++order;
+            ++entry.info.binds;
+            // Some hosts set their debug label after creating the view.
+            if (!entry.info.name[0] && (!entry.checked || frame + 1 - entry.checked >= 120))
+            {
+                inspect = true;
+                entry.checked = frame + 1;
+            }
+            info = entry.info;
+        }
+        if (inspect)
+        {
+            ComPtr<ID3D11Resource> resource;
+            reinterpret_cast<ID3D11RenderTargetView *>(handle)->GetResource(&resource);
+            if (resource)
+            {
+                Entry label;
+                identify(label, resource.Get());
+                std::lock_guard lock(gate);
+                auto it = catalog.find(handle);
+                if (it != catalog.end() && it->second.info.id == info.id)
+                    memcpy(it->second.info.name, label.info.name, sizeof(label.info.name));
+            }
+        }
+        for (auto &ch : state)
+        {
+            if (!ch.id || ch.id != info.id || (ch.bind && ch.bind != info.binds) || ch.live)
+                continue;
+            auto *view = reinterpret_cast<ID3D11RenderTargetView *>(handle);
+            ComPtr<ID3D11Resource> resource;
+            view->GetResource(&resource);
+            if (resource && SUCCEEDED(resource.As(&ch.live)))
+            {
+                ch.view = handle;
+                ch.format = info.format;
+            }
+        }
+    }
+}
+
+// Present publishes only the newest ready copy. Never block on a busy GPU
+// or invalidate peer slots when one instrument stops drawing.
+static void consume(U index)
+{
+    auto &ch = state[index];
+    auto &slot = out->slots[index];
+    Copy *readyCopy = nullptr;
+    D3D11_MAPPED_SUBRESOURCE map{};
+    for (auto &copy : ch.ring)
+    {
+        if (!copy.pending || (readyCopy && copy.when <= readyCopy->when))
+            continue;
+        if (Clock::now() - copy.when > std::chrono::milliseconds(250))
+        {
+            copy.pending = false;
+            ++slot.dropped;
+            continue;
+        }
+        D3D11_MAPPED_SUBRESOURCE candidate{};
+        auto hr = immediate->Map(copy.staging.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &candidate);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+            continue;
+        if (FAILED(hr))
+        {
+            copy.pending = false;
+            ++slot.dropped;
+            continue;
+        }
+        if (readyCopy)
+            immediate->Unmap(readyCopy->staging.Get(), 0);
+        map = candidate;
+        readyCopy = &copy;
+    }
+    if (!readyCopy)
+        return;
+    auto &copy = *readyCopy;
+    auto dst = reinterpret_cast<BYTE *>(out) + base + index * stride;
+    const U bytes = copy.width * copy.height * 4;
+    // Reserve address space for eight maximum-size views but only commit
+    // the real BGRA footprint of each selected instrument.
+    if (bytes <= ch.committed || VirtualAlloc(dst, bytes, MEM_COMMIT, PAGE_READWRITE))
+    {
+        ch.committed = (std::max)(bytes, ch.committed);
+        convert(dst, map, copy);
+        slot.width = copy.width;
+        slot.height = copy.height;
+        slot.stamp = GetTickCount();
+        slot.status = ready;
+        ++slot.copied;
+    }
+    else
+        slot.status = failed;
+    immediate->Unmap(copy.staging.Get(), 0);
+    for (auto &old : ch.ring)
+        if (old.pending && old.when <= copy.when)
+            old.pending = false;
+}
+
 static void present(api::command_queue *q, api::swapchain *chain, const api::rect *, const api::rect *, U,
                     const api::rect *)
 {
@@ -490,64 +526,83 @@ static void present(api::command_queue *q, api::swapchain *chain, const api::rec
             reset(primary, false);
         return;
     }
+    immediate = reinterpret_cast<ID3D11DeviceContext *>(q->get_native());
     armed = true;
     primary = chain;
-    std::array<Tex, 3> input;
-    U ids[3] = {};
-    auto *ctx = reinterpret_cast<ID3D11DeviceContext *>(q->get_native());
+    // Keep the catalog write short. Pixel conversion uses separate slot locks.
     InterlockedIncrement(&out->seq);
     ++out->presented;
-    choose(input, ids);
-    // A newer staging copy may still be in flight. Don't starve ready older
-    // samples by retrying the newest copy every time the GPU is busy.
-    Batch *pending[3] = {};
-    int n = 0;
-    for (auto &b : ring)
-        if (b.pending)
-        {
-            int i = n++;
-            while (i > 0 && pending[i - 1]->when < b.when)
-            {
-                pending[i] = pending[i - 1];
-                --i;
-            }
-            pending[i] = &b;
-        }
-    for (int i = 0; i < n; ++i)
     {
-        const auto serial = out->copied;
-        consume(ctx, *pending[i]);
-        if (out->copied == serial)
-            continue;
-        for (int j = i + 1; j < n; ++j)
+        std::lock_guard lock(gate);
+        ++frame;
+        order = 0;
+        // Prioritize selected and currently bound views over inactive ones
+        // when a scene contains more candidates than fit in the catalog.
+        U n = 0;
+        for (U pass = 0; pass < 3 && n < limit; ++pass)
         {
-            pending[j]->pending = false;
-            ++out->dropped;
-        }
-        break;
-    }
-    auto now = Clock::now();
-    if (input[0] &&
-        ((requested[1] == UINT32_MAX && requested[2] == UINT32_MAX) ||
-         (input[1] && (input[2] || requested[2] == UINT32_MAX))) &&
-        now >= nextCopy)
-    {
-        Batch *freeBatch = nullptr;
-        for (auto &b : ring)
-            if (!b.pending)
+            for (auto &[_, e] : catalog)
             {
-                freeBatch = &b;
-                break;
+                if (!e.last || frame - e.last > 180 || n == limit)
+                    continue;
+                bool selected = false;
+                for (const auto &ch : state)
+                    selected |= ch.id == e.info.id;
+                const U priority = selected ? 0 : e.last == frame ? 1 : 2;
+                if (pass != priority)
+                    continue;
+                e.info.age = frame - e.last;
+                out->list[n++] = e.info;
             }
-        if (freeBatch)
-            produce(ctx, *freeBatch, input, ids);
-        else
-            ++out->dropped;
-        // Sample at up to 45 Hz to avoid phase misses at the 30 Hz receiver.
-        const auto period = std::chrono::microseconds(22222);
-        nextCopy = (now - nextCopy > period ? now : nextCopy) + period;
+        }
+        out->count = n;
     }
     InterlockedIncrement(&out->seq);
+    for (U i = 0; i < channels; ++i)
+    {
+        auto &slot = out->slots[i];
+        auto &ch = state[i];
+        const U gen = slot.config;
+        const U id = slot.wanted, bind = slot.bind;
+        if ((gen & 1) || gen != slot.config)
+            continue;
+        InterlockedIncrement(&slot.seq);
+        if (gen != ch.config)
+        {
+            ch = {};
+            ch.config = slot.applied = gen;
+            ch.id = slot.id = id;
+            ch.bind = bind;
+            slot.stamp = slot.width = slot.height = 0;
+            slot.status = waiting;
+        }
+        if (ch.id)
+        {
+            bool found = false;
+            for (U j = 0; j < limit && j < out->count; ++j)
+                if (out->list[j].id == ch.id)
+                {
+                    found = true;
+                    ch.format = out->list[j].format;
+                    break;
+                }
+            if (!found || !supported(DXGI_FORMAT(ch.format)))
+            {
+                slot.status = found ? unsupported : missing;
+                slot.stamp = 0;
+                ch.live.Reset();
+                for (auto &copy : ch.ring)
+                    copy.pending = false;
+            }
+            else
+            {
+                consume(i);
+                if (ch.live)
+                    enqueue(i);
+            }
+        }
+        InterlockedIncrement(&slot.seq);
+    }
 }
 
 extern "C" __declspec(dllexport) const char *NAME = "GlassPad DX11";
