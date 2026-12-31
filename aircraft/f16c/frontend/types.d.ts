@@ -34,6 +34,7 @@ type F16DedCell = [column: number, row: number, text: string, inverse: boolean];
 
 /** One RWR bearing; power, code and signal are optional in the Lua payload. */
 interface F16RwrContact {
+  primary?: boolean;
   az: number;
   code?: string | null;
   power?: number | null;
@@ -41,7 +42,13 @@ interface F16RwrContact {
 }
 
 /** Where the current RWR contact list came from. */
-type F16RwrSource = "tws" | "params" | "empty" | "unavailable";
+type F16RwrSource =
+  | "tws"
+  | "params"
+  | "hmd"
+  | "restricted"
+  | "empty"
+  | "unavailable";
 
 /**
  * Selected-seat telemetry payload delivered on /aircraft/f16c/ws.
@@ -58,6 +65,8 @@ interface F16State {
   ded?: F16DedEntry[] | Record<string, never>;
   grid?: F16DedCell[];
   rwr?: string[] | Record<string, never>;
+  chaff?: number;
+  flare?: number;
   rwrMode?: string;
   rwrSource?: F16RwrSource;
   contacts?: F16RwrContact[] | null;
@@ -74,6 +83,8 @@ type F16Paint = Record<F16PaintKey, F16PaintSource>;
 
 /** Optional cap styling accepted by key(). */
 interface F16KeyOptions {
+  caption?: string;
+  direction?: string;
   on?: boolean;
   circle?: boolean;
   font?: number;
@@ -85,6 +96,16 @@ interface F16KeyOptions {
 
 /** Extra hit-target metadata spread into the rectangle recorded by zone(). */
 interface F16ZoneOptions {
+  cap?: {
+    label: string;
+    on: boolean;
+    circle: boolean;
+    grip: boolean;
+    dx: number;
+    dy: number;
+    caption?: string;
+    direction?: string;
+  };
   detent?: [F16Lever, number];
   shaft?: F16Lever;
   rocker?: [string, string];

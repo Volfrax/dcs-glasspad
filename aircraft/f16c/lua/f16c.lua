@@ -1,6 +1,6 @@
 -- F-16C Block 50. All indicators are read-only, using the stock cockpit.
 local M = {id = "f16c"}
-local lastPoll, paramSlots, paramCheck
+local lastPoll, paramSlots, paramCheck, helmet
 local args = {
     sym = 190, brt = 191, depr = 192, cont = 193, gain = 189, drift = 186,
     roll = 108, pitch = 109, master = 105, laser = 103, selector = 158,
@@ -15,7 +15,7 @@ end
 
 ---Drop the previous mission's timing and cockpit parameter handles.
 function M.reset()
-    lastPoll, paramSlots, paramCheck = nil, nil, nil
+    lastPoll, paramSlots, paramCheck, helmet = nil, nil, nil, nil
 end
 
 ---@param common table Shared export helpers
@@ -85,17 +85,93 @@ local function addContact(out, az, power, signal, unit)
         signal=type(signal) == "string" and signal or nil}
 end
 
+---Bind only names published by the running cockpit. Creating speculative
+---handles would leave fake parameters behind for other export clients.
+---@param dump string
+---@return table|nil
+local function bindHelmet(dump)
+    local function listed(name)
+        if not dump:find("%f[%w_]" .. name .. "%f[^%w_]") then return end
+        local ok, handle = pcall(get_param_handle, name)
+        if ok then return handle end
+    end
+    local h = {count=listed("HMD_IN_RWR_SHOW_NUM"), symbol=listed("HMD_F16_IN_RWR_PRIOR_SYMBOL")}
+    if not h.count then return end
+    for n=1,6 do
+        local slot = {}
+        for _, key in ipairs({"VALID", "AZIMUTH", "SYMBOL_1", "SYMBOL_2"}) do
+            slot[key] = listed("HMD_IN_RWR_THREAT_" .. key .. "_" .. n)
+        end
+        h[n] = slot
+    end
+    return h
+end
+
+---On 2.9.34 a single priority vector can be live while VALID_1 and both
+---generic symbol fields are zero. Only this case uses the packed priority
+---symbol (49054 means '16'). Every other slot must identify itself.
+---@param labels string[] Current ALR symbols, including duplicate types
+---@return table[]|nil
+---@return string|nil
+local function helmetContacts(labels)
+    if not helmet or #labels == 0 then return end
+    local count = helmet.count:get()
+    if not finite(count) or count < 1 or count > 6 or count%1 ~= 0 then return end
+    local out, remaining = {}, {}
+    for _, label in ipairs(labels) do remaining[label] = (remaining[label] or 0) + 1 end
+    for n=1,count do
+        local slot = helmet[n]
+        local ok, az, a, b, primary = pcall(function()
+            local angle = slot.AZIMUTH and slot.AZIMUTH:get()
+            if not finite(angle) or math.abs(angle) > 2*math.pi + 0.001 then return end
+            if count == 1 and helmet.symbol then
+                local packed = helmet.symbol:get()
+                if finite(packed) and packed > 0 and packed%1 == 0 then
+                    return angle, math.floor(packed/1000), packed%1000, true
+                end
+            end
+            if slot.VALID and slot.VALID:get() == 1 and slot.SYMBOL_1 and slot.SYMBOL_2 then
+                return angle, slot.SYMBOL_1:get(), slot.SYMBOL_2:get()
+            end
+        end)
+        if ok and finite(a) and finite(b) and a%1 == 0 and b%1 == 0
+                and a >= 0 and b >= 0 and a <= 126 and b <= 126 then
+            local code = string.char(a,b):gsub("[%z ]","")
+            if code:match("^[A-Z0-9]+$") and (remaining[code] or 0) > 0 then
+                remaining[code] = remaining[code] - 1
+                -- Helmet angles increase to port. Canvas angles increase clockwise.
+                out[#out+1] = {az=-az, code=code, primary=primary}
+            end
+        end
+    end
+    if #out > 0 then return out, "hmd" end
+end
+
+---Read only the visible CMDS fields. A blank or unpowered display has
+---unknown inventory. Numeric zero is a valid, distinct indication.
+---@param c table
+---@param state table
+local function readCmds(c, state)
+    for _, item in ipairs(indication(c, 16)) do
+        local field = item.name == "CMDS_CH_Amount" and "chaff"
+            or item.name == "CMDS_FL_Amount" and "flare"
+        if field and item.val:match("^%d%d?%d?$") then state[field] = tonumber(item.val) end
+    end
+end
+
 -- Some cockpit implementations expose their RWR through named parameters.
 -- get_param_handle may create a missing parameter. Bind only listed names,
 -- and only when we can check that the contact is actually active.
----@param now number Model time in seconds
----@return table[]|nil
-local function cockpitContacts(now)
+---@param now number
+---@param labels string[]
+---@return table[]|nil, string|nil
+local function cockpitContacts(now, labels)
     if type(list_cockpit_params) ~= "function" or type(get_param_handle) ~= "function" then return end
     if not paramSlots and (not paramCheck or now < paramCheck or now-paramCheck >= 15) then
         paramCheck = now
         local ok, dump = pcall(list_cockpit_params)
         if not ok or type(dump) ~= "string" then return end
+        helmet = bindHelmet(dump)
         local slots, seen = {}, {}
         for prefix in dump:gmatch("(RWR_CONTACT_%d+_)AZIMUTH%f[%W]") do
             if not seen[prefix] and dump:find(prefix.."POWER", 1, true)
@@ -116,9 +192,8 @@ local function cockpitContacts(now)
         end
         if #slots > 0 then paramSlots = slots end
     end
-    if not paramSlots then return end
     local out = {}
-    for _, s in ipairs(paramSlots) do
+    for _, s in ipairs(paramSlots or {}) do
         local ok, az, power, signal, unit = pcall(function()
             return s.AZIMUTH:get(), s.POWER:get(), s.SIGNAL:get(), s.UNIT_TYPE and s.UNIT_TYPE:get()
         end)
@@ -126,13 +201,18 @@ local function cockpitContacts(now)
             addContact(out, az, power, nil, unit)
         end
     end
-    return out
+    if #out > 0 then return out, "params" end
+    return helmetContacts(labels)
 end
 
----@param now number Model time in seconds
----@return table[]|nil contacts
----@return string source
-local function threats(now)
+---@param now number
+---@param labels string[]
+---@return table[]|nil, string
+local function threats(now, labels)
+    if type(LoIsSensorExportAllowed) == "function" then
+        local ok, allowed = pcall(LoIsSensorExportAllowed)
+        if not ok or not allowed then return nil, "restricted" end
+    end
     local available = false
     if type(LoGetTWSInfo) == "function" then
         local ok, tws = pcall(LoGetTWSInfo)
@@ -146,8 +226,8 @@ local function threats(now)
             if #out > 0 then return out, "tws" end
         end
     end
-    local ok, extra = pcall(cockpitContacts, now)
-    if ok and extra and #extra > 0 then return extra, "params" end
+    local ok, extra, source = pcall(cockpitContacts, now, labels)
+    if ok and extra and #extra > 0 then return extra, source end
     return nil, (available or paramSlots) and "empty" or "unavailable"
 end
 
@@ -184,8 +264,9 @@ local function collect(ctx, now, own)
         args={}, rwr={},
     }
     for name, id in pairs(args) do state.args[name] = c.readArg(id) end
-    state.contacts, state.rwrSource = threats(now)
     readRwr(c, state)
+    state.contacts, state.rwrSource = threats(now, state.rwr)
+    pcall(readCmds, c, state)
     local wire = c.encodeJsonValue(state)
     if #wire < 60000 then ctx.sendIfChanged("f16c", wire, now, wire) end
 end

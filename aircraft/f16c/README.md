@@ -9,7 +9,7 @@ A community-contributed **F-16C Block 50** touch panel for DCS GlassPad. It turn
 
 ## Preview / 效果图
 
-All images below are **rendered previews using simulated telemetry and placeholder instrument images**, to show the panel layout and the three visual styles. They are not live-flight screenshots. In use, the MFD and EHSI glass is filled by DCS's display-export feed.
+All images below are **rendered previews using simulated telemetry and placeholder instrument images**, to show the panel layout and three of the available styles. They are not live-flight screenshots. In use, the MFD and EHSI glass is filled by DCS's display-export feed.
 
 ### Default classic panel
 
@@ -23,6 +23,8 @@ Tap the bracket button in the lower-right corner of the ICP area (visible in the
 
 ### Other styles
 
+Tap the sliders in the top right of the RWR panel in the main view. Choose **标准库** for the shared GlassPad button layers, switch artwork, rocker surfaces and display fonts. **Volfrax** restores the classic finish. The choice is local to this browser and origin. It changes no DCS settings. A URL override such as `?style=standard` previews a skin without changing the saved choice.
+
 | Upstream GlassPad palette — add `?style=glasspad` | No textures — add `?style=clean` |
 |---|---|
 | ![GlassPad-palette F-16C panel](docs/preview/glasspad-main.png) | ![Clean F-16C panel](docs/preview/clean-main.png) |
@@ -34,7 +36,7 @@ An expanded ICP preview in the GlassPad palette is also available at [glasspad-e
 - **Touch controls for the F-16C forward controls:** ICP/COMM/NAV keys and four-way Data Control Switch, both MFD bezels (20 OSB touch targets per side), warning/arm switches, RWR/EWS area, fuel panel and EHSI mode key.
 - **Cockpit feedback in the browser:** DED text, switch positions, fuel readings/needles and a simplified RWR are drawn from DCS export data. MFD LEFT, MFD RIGHT and EHSI are shown as live video from DCS's own viewports.
 - **Fixed-ratio, one-glance layout:** the canvas is always 1200 × 834 logical units (2400 × 1668 backing pixels) scaled uniformly to fit the browser. Buttons stay aligned with the drawn panel at any aspect ratio.
-- **Three looks:** classic (default), upstream GlassPad palette via `?style=glasspad`, and clean via `?style=clean`.
+- **Four looks** include classic (default), standard via `?style=standard`, the cool palette via `?style=glasspad`, and clean via `?style=clean`.
 - **No DCS installation patch:** it uses Saved Games export scripts and a dedicated MonitorSetup profile owned by `backend/dcs_manager.py`. It does not use ReShade, process injection or VDD, and never edits `Cockpit/Scripts` files.
 
 ### Shared controls and artwork
@@ -54,7 +56,7 @@ The light-grey ICP rocker skin and metal toggle SVG layers come from [the upstre
 | Left and right | MFD LEFT and MFD RIGHT | Each has 20 OSB touch zones around the glass. Presses are momentary and turn grey while held. **Double-tap the glass** to enlarge that MFD; double-tap again to restore. |
 | Centre | ICP keypad and Data Control Switch | Tap a key, or tap/flick the four-way switch (UP / DOWN / RTN / SEQ). For a flick, hold inside the centre, move in a cardinal direction and release. Moving away cancels. The bracket key opens the expanded ICP/DED view. |
 | Centre, expanded | ICP thumbwheels, WX/FLIR, DRIFT C/O, GAIN and WARN RESET | Slide vertically on SYM, BRT, DEPR or CONT to turn; release to coast. Touch again to brake, or pause briefly before lifting for a precise stop. Tapping above/below the wheel's midpoint or using the mouse wheel steps by 5%. Travel stops at both ends, on exit and on disconnect. Tap the DRIFT C/O or GAIN legends, or drag their levers; WARN RESET is momentary. DCS may not model every control's cockpit effect. |
-| Bottom left | RWR (simplified) | Shows bearing-positioned contacts when DCS provides them. Threat letters/numbers are attached only when the observed names/counts agree; otherwise the panel uses `NO BRG` or `UNPAIRED` and never invents a direction. See [RWR limitations](#rwr-limitations). |
+| Bottom left | RWR (simplified) | Shows bearing-positioned contacts when DCS provides them. Each identified bearing consumes one matching symbol. Otherwise the panel uses `NO BRG` or `UNPAIRED` and never invents a direction. See [RWR limitations](#rwr-limitations). |
 | Bottom centre | EHSI and `M` key | The EHSI glass is live display-export video. `M` sends the cockpit EHSI mode-button press/release. |
 | Bottom right | Fuel total, needles and selector | Total fuel stays visible. Red `A/L` is the wide/long aft-left needle; white `F/R` is the narrow/short forward-right needle (fixed colours); `EXT WING` and `EXT CTR` operate the cockpit fuel selector. |
 
@@ -92,7 +94,11 @@ The browser is a trusted-LAN controller only. Do not port-forward it or expose i
 
 ## RWR limitations
 
-The RWR is a simplified drawing, not a pixel-accurate ALR-56. It reads TWS bearings when DCS provides them; otherwise it tries only a read-only fallback for populated `RWR_CONTACT` cockpit parameters and pairs labels only when symbols/counts agree. When no valid angle exists, it shows `NO BRG` or `UNPAIRED`. Live F-16C angle availability and sign convention still need flight validation. Do not rely on it as a tactical instrument.
+The simplified scope checks TWS emitters, populated cockpit contact parameters and finally helmet indications. The helmet fallback plots a matching priority symbol in a diamond at a fixed radius. Its radius conveys no range or power. Additional helmet slots require a valid flag, a finite azimuth and their own matching symbol. The recorded F-16C session provided only one such bearing at a time. Multiple simultaneous helmet bearings have only been exercised with simulated inputs.
+
+`NO BRG` lists symbols without a known direction. `UNPAIRED` means the available bearings could not all be matched to labels. List order never determines an angle.
+
+**CH** and **FL** show the visible chaff and flare quantities from CMDS indication 16 in all three layouts. Zero means depleted. Dashes mean missing or unreadable data. Update the F-16C Lua module along with the panel to receive these fields. Their behavior still needs a live cockpit check.
 
 ## Credits, assets and licence
 

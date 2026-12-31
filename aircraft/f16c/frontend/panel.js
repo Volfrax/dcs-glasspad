@@ -1,3 +1,9 @@
+import {
+  initialStyle,
+  setupAppearance,
+  keyLayers,
+  updateCounters,
+} from "./appearance.js";
 import { hatHit } from "/static/shared/primitives/hat.js";
 import { mount, mountDefault, sync } from "/static/shared/primitives.js";
 const canvasEl = document.querySelector("canvas");
@@ -8,16 +14,17 @@ if (!context) throw new Error("F-16C panel 2D context is unavailable");
 const canvas = canvasEl;
 const g = context;
 g.scale(2, 2);
-const style = new URLSearchParams(location.search).get("style");
-const clean = style === "clean",
-  classic = !clean && style !== "glasspad";
+let classic = false,
+  clean = false,
+  standard = false,
+  atlas = false,
+  revision = 0;
 const hardware = new Image();
-let atlas = false;
-if (classic) hardware.src = "/aircraft/f16c/static/hardware.png";
-const W = classic ? "#fff1d6" : "#f3f5f0",
-  M = classic ? "#d8ccb3" : "#adbdc6",
-  A = classic ? "#b9e09c" : "#6bdef7",
-  Y = "#ffbc67",
+hardware.src = "/aircraft/f16c/static/hardware.png";
+let W = "#fff1d6",
+  M = "#d8ccb3",
+  A = "#b9e09c";
+const Y = "#ffbc67",
   G = "#b2f888",
   D = "#05090b",
   P = "#171f26",
@@ -194,9 +201,11 @@ const paint = { panel: "#303845", key: "#596471", round: "#3a444e" };
  * @param {Record<string, string>} tints
  */
 async function coat(source, size, tints) {
+  const requested = revision;
   const img = new Image();
   img.src = "/static/textures/" + source + ".jpg?v=3";
   await img.decode();
+  if (requested !== revision) return;
   for (const [part, tint] of Object.entries(tints)) {
     if (part !== "panel" && part !== "key" && part !== "round") continue;
     const swatch = document.createElement("canvas");
@@ -208,28 +217,49 @@ async function coat(source, size, tints) {
     ctx.globalCompositeOperation = "multiply";
     ctx.drawImage(img, 0, 0, size * 2, size * 2);
     ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = classic
-      ? { panel: "#3d383431", key: "#918b8295", round: "#514e4b76" }[part]
-      : { panel: "#4c566044", key: "#89929b8a", round: "#65717e70" }[part];
+    ctx.fillStyle = standard
+      ? "#2028262e"
+      : classic
+        ? { panel: "#3d383431", key: "#918b8295", round: "#514e4b76" }[part]
+        : { panel: "#4c566044", key: "#89929b8a", round: "#65717e70" }[part];
     ctx.fillRect(0, 0, size * 2, size * 2);
     paint[part] = swatch;
   }
   draw();
 }
-const coats = clean
-  ? Promise.resolve()
-  : Promise.all([
-      classic
-        ? hardware.decode().then(() => {
-            atlas = true;
-            draw();
-          })
-        : null,
-      coat("panel_metal_weathered", 480, {
-        panel: classic ? "#888279" : "#687887",
-      }),
-      coat("key_powder_coat", 320, { key: "#b7d8df", round: "#91a8b4" }),
-    ]).catch(() => draw());
+/** Repaint locally and preserve the current video socket and layout.
+ * @param {string} style */
+function applyStyle(style) {
+  const ticket = ++revision;
+  classic = style === "classic";
+  clean = style === "clean";
+  standard = style === "standard";
+  atlas = false;
+  W = classic ? "#fff1d6" : "#f3f5f0";
+  M = classic ? "#d8ccb3" : standard ? "#ced4ce" : "#adbdc6";
+  A = classic || standard ? "#b9e09c" : "#6bdef7";
+  Object.assign(paint, { panel: "#303845", key: "#596471", round: "#3a444e" });
+  document.documentElement.dataset.skin = style;
+  unmountLayout();
+  draw();
+  if (clean) return;
+  if (classic)
+    hardware
+      .decode()
+      .then(() => {
+        if (ticket === revision) {
+          atlas = true;
+          draw();
+        }
+      })
+      .catch(() => {});
+  void coat("panel_metal_weathered", 480, {
+    panel: classic ? "#888279" : standard ? "#7e8781" : "#687887",
+  }).catch(() => {});
+  void coat("key_powder_coat", 320, { key: "#b7d8df", round: "#91a8b4" }).catch(
+    () => {},
+  );
+}
 // Use unlabelled hardware from the supplied reference, never its displayed values.
 /**
  * @param {number} sx
@@ -315,7 +345,35 @@ function key(id, x, y, w, h, label = "", opt = {}) {
   const push = down(id),
     cx = x + w / 2,
     cy = y + h / 2;
-  zone(id, x - px, y - py, w + 2 * px, h + 2 * py);
+  const layered = standard && id !== "expand";
+  zone(
+    id,
+    x - px,
+    y - py,
+    w + 2 * px,
+    h + 2 * py,
+    layered
+      ? {
+          cap: {
+            label,
+            on,
+            circle,
+            grip,
+            dx: (100 * px) / (w + 2 * px),
+            dy: (100 * py) / (h + 2 * py),
+            caption: opt.caption,
+            direction: opt.direction,
+          },
+        }
+      : {},
+  );
+  if (layered) {
+    if (id === "wing" || id === "center")
+      document
+        .querySelector('[data-gp-id="' + id + '"]')
+        ?.classList.toggle("lit-key", on);
+    return;
+  }
   /**
    * @param {number} inset
    * @param {number} dy
@@ -622,9 +680,9 @@ function keyboard(full) {
       size,
       size,
       i < 2 ? "" : s,
-      { circle: true, font: 15, px: 4, py: 4 },
+      { circle: true, font: 15, px: 4, py: 4, caption: "COM" },
     );
-    if (i < 2) {
+    if (!standard && i < 2) {
       txt(cx, cy - 7, "COM", full ? 12 : 13);
       txt(cx, cy + 8, s[3], full ? 15 : 16);
     }
@@ -655,11 +713,13 @@ function keyboard(full) {
     const w = full ? 47 : 65,
       h = full ? 47 : 54;
     key(act ? s : "digit" + code, cx - w / 2, cy - h / 2, w, h, act ? s : "", {
+      caption: s,
+      direction: { 2: "N", 4: "W", 6: "E", 8: "S", 0: "–" }[code],
       font: full ? 15 : 16,
       px: full ? 5 : 6,
       py: full ? 5 : 3.8,
     });
-    if (!act) {
+    if (!standard && !act) {
       const dir = { 2: "N", 4: "W", 6: "E", 8: "S", 0: "–" }[code];
       if (s) txt(cx, cy - (full ? 9 : 14), s, 13, W, w - 10);
       txt(cx, cy + (full ? 9 : 9.5), code, full ? 19 : 28);
@@ -911,29 +971,36 @@ function rwrTracks(data) {
   const bearings = Object.values(data?.contacts || {}).filter(
     (e) => Number.isFinite(e?.az) && Math.abs(e.az) <= Math.PI * 2 + 0.001,
   );
-  const uniform = new Set(labels).size === 1;
-  const hinted = bearings.map((e) => e.code || "");
-  const sortedLabels = [...labels].sort();
-  const match =
+  const helmet = data?.rwrSource === "hmd";
+  const tracks = [];
+  if (data?.rwrSource === "restricted")
+    return { tracks: [], mode, unplaced: [] };
+  const uniform =
     labels.length === bearings.length &&
-    (uniform ||
-      (hinted.every(Boolean) &&
-        [...hinted].sort().every((v, i) => v === sortedLabels[i])));
-  const tracks = bearings.map(({ az, power, signal, code }) => {
-    const r =
-      95 -
-      56 *
-        (typeof power === "number" && Number.isFinite(power)
-          ? bounded(power)
-          : 0);
-    return {
+    new Set(labels).size === 1 &&
+    bearings.every((e) => !e.code || e.code === labels[0]);
+  // Independent lists can be reordered and contain the same emitter type
+  // several times. Consume only one matching label per bearing.
+  for (const { az, power, signal, code, primary } of bearings) {
+    const at = code ? labels.indexOf(code) : uniform && !helmet ? 0 : -1;
+    if (helmet && at < 0) continue;
+    const label = at >= 0 ? labels.splice(at, 1)[0] : "";
+    const r = helmet
+      ? 85
+      : 95 -
+        56 *
+          (typeof power === "number" && Number.isFinite(power)
+            ? bounded(power)
+            : 0);
+    tracks.push({
       x: Math.sin(az) * r,
       y: -Math.cos(az) * r,
       signal,
-      label: match ? (uniform ? String(labels[0]) : code) : "",
-    };
-  });
-  return { tracks, mode, unplaced: match ? [] : labels };
+      label,
+      primary: helmet && !!primary,
+    });
+  }
+  return { tracks, mode, unplaced: labels };
 }
 
 /**
@@ -945,16 +1012,25 @@ function rwrTracks(data) {
 function rwr(x, y, w, h) {
   local(x, y, 1, () => {
     face(w, h);
-    txt(36, 24, "RWR", 15, M);
+    updateCounters(state, x, y, w, h);
+    if (h <= 250) txt(36, 24, "RWR", 15, M);
+    else txt(w / 2, 30, "RWR", 17, M);
     if (atlas) for (const sx of [18, w - 18]) screw(sx, h - 18, 8);
     const { tracks, mode, unplaced } = rwrTracks(state);
     const rows = Math.ceil(unplaced.length / 8);
+    const header = h > 250 ? 64 : 0;
     const space = rows ? 16 + 18 * rows : 0;
-    const r = Math.min(w / 2 - 13, (h - space) / 2 - 9);
+    const r = Math.min(w / 2 - 13, (h - header - space) / 2 - 9);
     if (rows) {
       const y = h - space + 4;
       const width = (w - 128) / 8;
-      txt(68, y + 8, tracks.length ? "UNPAIRED" : "NO BRG", 13, Y);
+      txt(
+        68,
+        y + 8,
+        tracks.length && state?.rwrSource !== "hmd" ? "UNPAIRED" : "NO BRG",
+        13,
+        Y,
+      );
       unplaced.forEach((s, i) =>
         txt(
           118 + (i % 8) * width,
@@ -966,7 +1042,7 @@ function rwr(x, y, w, h) {
         ),
       );
     }
-    local(w / 2, (h - space) / 2, r / 115, () => {
+    local(w / 2, (h + header - space) / 2, r / 115, () => {
       circ(0, 0, 115, "#07110e", "#364a46", 2);
       for (const i of [110, 57, 15]) circ(0, 0, i, null, "#57865c", 0.95);
       g.save();
@@ -979,8 +1055,8 @@ function rwr(x, y, w, h) {
       line(-8, 0, 8, 0, G, 1.6);
       line(-4, 7, 4, 7, G, 1.6);
       if (mode) txt(12, 11, mode, 12, G, 14);
-      for (const { x, y, signal, label } of tracks) {
-        const locked = signal === "lock",
+      for (const { x, y, signal, label, primary } of tracks) {
+        const locked = primary || signal === "lock",
           launch = signal === "missile_radio_guided";
         if (locked)
           path(
@@ -1205,6 +1281,7 @@ function draw() {
     fuel(836, 578, 358, 250);
   }
   mountLayout();
+  appearance.hidden = !!focusSide;
 }
 /**
  * @param {number | null | undefined} value
@@ -1588,6 +1665,7 @@ function mountZone(b) {
     height: b.h / 8.34 + "%",
   });
   controls?.append(el);
+  if (b.cap) keyLayers(el, b);
   if (b.shaft) return mountLever(el, b.shaft);
   if (b.rocker) return mountStepper(el, b.rocker);
   if (b.wheel) return mountWheel(el, b.wheel);
@@ -1813,6 +1891,7 @@ function connect() {
   });
   socket.connect();
 }
+const appearance = setupAppearance(applyStyle, releaseAll);
+applyStyle(initialStyle());
 connect();
-draw();
 connectVideo();

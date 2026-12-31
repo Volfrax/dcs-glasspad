@@ -11,7 +11,7 @@
     <title>GlassPad · F-16C · Volfrax</title>
     <link rel="stylesheet" href="/static/shared/base.css" />
     <link rel="stylesheet" href="/static/shared/primitives.css" />
-    <link rel="stylesheet" href="/aircraft/f16c/static/controls.css" />
+    <link rel="stylesheet" href="/aircraft/f16c/static/controls.css?v=32" />
     <style>
       body {
         margin: 0;
@@ -41,7 +41,50 @@
         aria-label="F-16C instrument panel"
       ></canvas>
       <div id="controls"></div>
+      <div class="cmds">
+        <span
+          id="chaff"
+          class="gp-layered"
+          data-gp-type="fixed_display"
+          data-gp-align="right"
+          data-gp-length="3"
+          aria-label="Chaff"
+          >--</span
+        >CH
+      </div>
+      <div class="cmds">
+        <span
+          id="flare"
+          class="gp-layered"
+          data-gp-type="fixed_display"
+          data-gp-align="right"
+          data-gp-length="3"
+          aria-label="Flare"
+          >--</span
+        >FL
+      </div>
+      <button id="appearance" type="button" aria-label="切换外观" title="外观">
+        <svg
+          viewBox="0 0 24 24"
+          width="23"
+          height="23"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          aria-hidden="true"
+        >
+          <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9" />
+          <circle cx="9" cy="6" r="2" />
+          <circle cx="15" cy="12" r="2" />
+          <circle cx="10" cy="18" r="2" />
+        </svg>
+      </button>
+      <dialog aria-label="面板外观">
+        <form method="dialog">
+          <strong>面板外观</strong><button aria-label="关闭">×</button>
+        </form>
+      </dialog>
     </main>
-    <script type="module" src="/aircraft/f16c/static/panel.js?v=15"></script>
+    <script type="module" src="/aircraft/f16c/static/panel.js?v=32"></script>
   </body>
 </html>
