@@ -96,8 +96,9 @@ class Ownership(unittest.TestCase):
                 raise PermissionError()
             create(path, data)
 
+        # Test rollback directly without triggering a real administrator prompt.
         with patch.object(m, "create", fail):
-            self.assertRaises(PermissionError, self.apply)
+            self.assertRaises(PermissionError, m.manage, self.folder, "install")
         self.assertEqual(list(self.folder.iterdir()), [self.folder / "DCS.exe"])
 
     def test_change_after_confirmation(self):
@@ -106,3 +107,87 @@ class Ownership(unittest.TestCase):
         (self.folder / "custom.ini").touch()
         self.assertRaises(ValueError, action)
         self.assertTrue((self.folder / m.DLL).exists())
+
+    def test_both_binary_directories(self):
+        """Explicit install choice and receipt-based removal stay in one bin."""
+        other = self.root / "bin-mt"
+        other.mkdir()
+        (other / "DCS.exe").touch()
+        preview, work = prepare_reshade(self.root, True, binary="bin-mt")
+        self.assertIn(str(other / m.ADD), preview)
+        work()
+        self.assertFalse((self.folder / m.ADD).exists())
+        self.apply(False)
+        self.assertFalse((other / m.ADD).exists())
+
+    def test_custom_runtime(self):
+        """Recognized non-pinned hosts get a warning and stay byte-identical."""
+        host = self.folder / m.DLL
+        host.write_bytes(b"existing build")
+        with patch.object(m, "runtime_version", return_value="6.x"):
+            preview, work = prepare_reshade(self.root, True)
+            self.assertIn("unverified", preview)
+            self.assertNotIn(str(host), preview)
+            work()
+        self.apply(False)
+        self.assertEqual(host.read_bytes(), b"existing build")
+
+    def test_runtime_changed(self):
+        """An unverified host cannot be swapped after the confirmation."""
+        host = self.folder / m.DLL
+        host.write_bytes(b"existing build")
+        with patch.object(m, "runtime_version", return_value="6.x"):
+            preview, work = prepare_reshade(self.root, True, lang="zh")
+            self.assertIn("尚未验证", preview)
+            host.write_bytes(b"replacement")
+            self.assertRaises(ValueError, work)
+        self.assertFalse((self.folder / m.MARK).exists())
+
+    def test_uac_roundtrip(self):
+        """Simulate access denial and run the exact child entry point unelevated."""
+        import shlex
+
+        import run_server
+
+        original = m.manage
+
+        def child(flag, args):
+            with patch.object(m, "manage", original):
+                self.assertEqual(
+                    run_server.main(
+                        [flag, *[x.strip('"') for x in shlex.split(args, posix=False)]]
+                    ),
+                    0,
+                )
+
+        with (
+            patch.object(m, "manage", side_effect=PermissionError),
+            patch(
+                "backend.vdd_manager.run_elevated_helper", side_effect=child
+            ) as elevate,
+        ):
+            self.apply()
+            self.apply(False)
+            self.assertEqual(elevate.call_count, 2)
+        self.assertFalse((self.folder / m.MARK).exists())
+
+    def test_uac_cancelled(self):
+        """Cancellation must not create files or report success."""
+        with (
+            patch.object(m, "manage", side_effect=PermissionError),
+            patch(
+                "backend.vdd_manager.run_elevated_helper", side_effect=PermissionError
+            ),
+            self.assertRaisesRegex(PermissionError, "管理员"),
+        ):
+            prepare_reshade(self.root, True, lang="zh")[1]()
+        self.assertFalse((self.folder / m.MARK).exists())
+
+    def test_wrong_confirmation(self):
+        """The elevated path must recompute and match the approved plan."""
+        from backend.dcs_manager import apply_elevated_reshade
+
+        self.assertRaises(
+            ValueError, apply_elevated_reshade, self.folder, "install", "bad"
+        )
+        self.assertFalse((self.folder / m.MARK).exists())

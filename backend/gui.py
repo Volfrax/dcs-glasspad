@@ -42,12 +42,13 @@ from backend.dcs_manager import (
     DcsInstallStatus,
     apply_export_mode,
     apply_vdd_graphics_options,
+    capture_folders,
     detect_dcs_install_dirs,
     detect_saved_games_dirs,
     inspect_dcs_status,
-    prepare_reshade,
     install_display_export,
     is_vdd_display_export_installed,
+    prepare_reshade,
     restore_vdd_graphics_options,
     uninstall_all,
     uninstall_display_export,
@@ -1088,7 +1089,15 @@ class GlassPadLauncherApp:
             return
         title = self._t("rs_add" if install else "rs_remove")
         try:
-            preview, work = prepare_reshade(Path(self.var_dcs_dir.get().strip()), install)
+            root = Path(self.var_dcs_dir.get().strip())
+            folders = capture_folders(root, install)
+            binary = None
+            if len(folders) > 1:
+                choice = messagebox.askyesnocancel(title, self._t("rs_choose"), parent=self.root)
+                if choice is None:
+                    return
+                binary = "bin" if choice else "bin-mt"
+            preview, work = prepare_reshade(root, install, binary=binary, lang=self.lang)
         except (ValueError, OSError, RuntimeError) as exc:
             messagebox.showerror(title, str(exc), parent=self.root)
             return
