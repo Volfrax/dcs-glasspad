@@ -1,0 +1,28 @@
+/* Each part rotates about the markings pivot. Keep filters on the stationary
+   wrapper so a raised grip casts its shadow in panel coordinates. */
+:where(.gp-layered:is([data-gp-type="selector"][data-gp-variant="circular"], [data-gp-type="encoder"], [data-gp-type="dial"]) > .gp-layer-rotor) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* A rotated grip can extend beyond the square image at diagonal detents. */
+:where(.gp-layer-rotor svg.gp-svg-layer) {
+  overflow: visible;
+}
+:where(.gp-layered:is([data-gp-type="selector"][data-gp-variant="circular"], [data-gp-type="encoder"], [data-gp-type="dial"]) > .gp-layer-rotor img.gp-svg-layer) {
+  transform-origin: var(--gp-origin-x, 50%) var(--gp-origin-y, 50%);
+  transform: rotate(var(--gp-angle, 0deg));
+}
+
+/* Center the head on the same detent as the linked labels. */
+:where(.gp-layered[data-gp-type="selector"] > .gp-layer-slider) {
+  position: absolute;
+  left: var(--gp-origin-x, 50%);
+  top: var(--gp-pos, 50%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+:where(.gp-layered[data-gp-type="selector"][data-gp-axis="horizontal"] > .gp-layer-slider) {
+  left: var(--gp-pos, 50%);
+  top: var(--gp-origin-y, 50%);
+}

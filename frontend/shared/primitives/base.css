@@ -6,7 +6,7 @@
 /* Input surfaces own their gestures. Screens can still host interactive overlays. */
 :is([data-gp-type="button"], [data-gp-type="rocker"], [data-gp-type="switch"],
     [data-gp-type="hat_4"], [data-gp-type="selector"],
-    [data-gp-type="scroll_wheel"], [data-gp-type="continuous_dial"]) {
+    [data-gp-type="scroll_wheel"], [data-gp-type="encoder"], [data-gp-type="dial"]) {
   touch-action: none;
   /* The control supplies its own feedback. Suppress Safari's dark tap overlay. */
   -webkit-tap-highlight-color: transparent;
@@ -15,7 +15,7 @@
   user-select: none;
 }
 
-:is([data-gp-type="lamp"], [data-gp-type="fixed_display"], [data-gp-type="static_artwork"],
+:is([data-gp-type="lamp"], [data-gp-type="fixed_display"],
     [data-gp-type="gauge_radial"], [data-gp-type="gauge_linear"]) {
   pointer-events: none;
 }
@@ -32,7 +32,6 @@
   container-type: size;
   padding: 0;
   border: 0;
-  border-radius: var(--gp-radius, 0);
   background: transparent;
   overflow: visible;
   outline-offset: 2px;
@@ -83,6 +82,20 @@
   height: 100%;
   display: block;
   pointer-events: none;
+}
+
+/* Stationary artwork can cover live controls. Keep labels and nested images
+   transparent to touches even if another layer style enables hit testing. */
+[data-gp-type="static_artwork"],
+[data-gp-type="static_artwork"] * {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+:where([data-gp-type="static_artwork"] > .gp-layer-markings) {
+  position: absolute;
+  inset: 0;
 }
 
 /* Shared illumination fade driven by the root's --gp-lit (0..1) property. */

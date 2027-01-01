@@ -30,7 +30,13 @@ Use `mountDefault` for common button, rocker and switch behavior. Use `mount` fo
 
 For changes to the shared library, start at [primitives.js](../frontend/shared/primitives.js). The [primitives folder](../frontend/shared/primitives/) keeps gesture handling in `interaction.js`, feedback timing in `sync.js`, shared visual updates in `display.js` and label placement in `markings.js`. Files named after a primitive contain its specific behavior or appearance. Wheels and continuous dials share `wheel.js`.
 
-Use aircraft static URLs for skin assets when serving through GlassPad. Export each panel in a relatively positioned box with its own fixed CSS `aspect-ratio: W / H`. Size the box to fit the available space. For a design rectangle (x, y, w, h), emit absolute left, top, width and height as percentages of W, H, W and H respectively. Use border-box sizing. Keep the hit surface axis-aligned and rotate or translate artwork inside it. Drag distances use displayed CSS pixels.
+Use aircraft static URLs for skin assets when serving through GlassPad. GlassPad follows a 3-layer frontend hierarchy:
+
+1. **Primitives** (`[data-gp-type="..."]`) — individual interactive inputs, displays, and artwork.
+2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units (`position: relative; box-sizing: border-box; container-type: size; aspect-ratio: var(--gp-aspect, 16 / 10);`) defined in `frontend/shared/primitives/panel.css`. All internal sizes and spacing scale uniformly via `cqw`, `cqh`, `cqmin`, or `%`. Internal layout (grid, flexbox, absolute `%` rectangles, SVG) is completely up to each aircraft.
+3. **Page Layout** — one or more `.gp-panel` units arranged on the tablet screen.
+
+For a design rectangle `(x, y, w, h)` inside a panel of size `W × H`, emit absolute left, top, width, and height as percentages of `W`, `H`, `W`, and `H` respectively. Use border-box sizing. Keep hit surfaces axis-aligned and rotate or translate artwork inside them. Drag distances use displayed CSS pixels.
 
 ## Start with the default behavior
 
@@ -144,7 +150,7 @@ For `optimistic`, a matching report normally ends the wait early. If you flip a 
 
 Set `timeoutMs` to change the 200 ms default in a custom binding. Values must match exactly by default. For rounded readings you can supply `equals: (target, sample) => Math.abs(target - sample) < 0.01`.
 
-For a bounded wheel, use `isActive: () => wheel.isUserActive()`. The library checks every 32 ms while a reading is waiting. Keep sending movement through `onDelta` and showing the local value through `onLocalValue`. Feed DCS readings to `receive()`. Start [Panel Studio](../panel_studio/README.md) to view the [working examples](http://localhost:8130/feedback.html) and [complete script](../panel_studio/feedback.js).
+The `dial` primitive already binds `while-active` internally. Pass every reading to `dial.setState({value})`. For a legacy bounded `scroll_wheel`, use `isActive: () => wheel.isUserActive()`. The library checks every 32 ms while a reading is waiting. Keep sending movement through `onDelta` and showing the local value through `onLocalValue`. Feed DCS readings to `receive()`. Start [Panel Studio](../panel_studio/README.md) to view the [working examples](http://localhost:8130/feedback.html) and [complete script](../panel_studio/feedback.js).
 
 ### Disconnecting and cleaning up
 
@@ -166,17 +172,17 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 | `hat_4` | `state` center, up, down, left or right | Contact |
 | `selector` | Integer `index` from 0 through count − 1, or −1 to clear | Selection, position and angle |
 | `scroll_wheel` | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
-| `continuous_dial` | `angle` in degrees for relative motion, `value` for bounded motion | `--gp-angle` in deg |
+| `dial` | Bounded by default. Relative mode sends signed deltas. | Bounded position or relative movement. See [Mounting a dial](#mounting-a-dial). |
 | `lamp` | `lit` as a Boolean or brightness from 0 to 1 | [Passive lens with shared button lighting](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp) |
 | `fixed_display` | `text` string or number | [Fixed character cells](#fixed-length-readouts) or plain text |
 | `screen` | Optional named `state` | Contact hook on the container, children untouched |
 | `gauge_radial` | `value` clamped to 0…1 | `--gp-value` and `--gp-angle` |
 | `gauge_linear` | `value` clamped to 0…1 | Unitless `--gp-value` |
-| `static_artwork` | No required state, optional named `state` | Passive artwork, labels or faceplate |
+| [`static_artwork`](UI_PRIMITIVE_VISUALS.md#static-artwork) | No required state, optional named `state` | Passive artwork, labels or faceplate. Touches pass through. |
 
 - The contact hook is `data-gp-state` on the root, exactly the supplied string. Lamp intensity accepts a Boolean or 0…1, clamps to that interval, sets unitless `--gp-lit` and writes `data-gp-lit="true"` above zero or `"false"` at zero. Match the value explicitly.
 - For `screen`, mount the wrapper. Pass its canvas directly to `GlassPad.createLiveStream` or update SVG and text children in aircraft code. Outputs register no input handlers. The screen allows child hit testing. Other outputs and artwork are pointer-transparent.
-- Angles use CSS degrees. `data-gp-start` defaults to 0 and `data-gp-sweep` to 360. Radial gauges and bounded dials use start + normalized fraction × sweep. A negative sweep reverses these instruments.
+- For `dial`, see [Mounting a dial](#mounting-a-dial) for angle defaults. Other angles use CSS degrees. `data-gp-start` defaults to 0 and `data-gp-sweep` to 360. Radial gauges and bounded dials use start + normalized fraction × sweep. A negative sweep reverses these instruments.
 
 ```css
 /* Example skin bindings. The aircraft specifies dimensions and transform origins. */
@@ -227,16 +233,173 @@ Mounting sets `--gp-count` and creates one direct `.gp-layer-content` child with
 
 Without `gp-layered`, the readout keeps a single text node and displays the first N Unicode code points. Supply the already formatted string for this plain version.
 
+## Selector, encoder and dial design
+
+Selectors, encoders and dials use the interactions below. See [Wheel and dial engine](#wheel-and-dial-engine) for the existing wheel API.
+
+Each primitive has one standard interaction across aircraft. Aircraft authors choose the physical layout, define positions or limits, supply [artwork](UI_PRIMITIVE_VISUALS.md#selectors-encoders-and-dials) and map commands and feedback to the simulator. The library handles gestures, immediate visual feedback and reconciliation with reported state.
+
+### Selector
+
+Use a selector for a finite list of positions. Swipe anywhere on the assembly, including the labels. Touching a label alone does not select it. Use the dominant axis as for a switch. Rotary selectors use horizontal swipes.
+
+| Input | Rotary | Horizontal track | Vertical track |
+|---|---|---|---|
+| Left click | Counterclockwise | Left | Down |
+| Right click | Clockwise | Right | Up |
+| Swipe left / right | Counterclockwise / clockwise | Left / right | Ignored |
+| Swipe up / down | Ignored | Ignored | Up / down |
+| Wheel up / down | Clockwise / counterclockwise | Right / left | Up / down |
+
+**Flick to move one position. Hold and drag to move several.** A mouse click or wheel notch always moves one detent.
+
+| Touch or pen gesture | What the selector does |
+| --- | --- |
+| Swipe 0.75 rem along the selector axis | Move one detent immediately. There is no delay for the first step. |
+| Keep swiping during the first 250 ms after touching down | Stay at that first detent, even on a long flick. Extra movement is discarded. |
+| Keep contact for at least 250 ms | Each additional 3 rem of travel moves one more detent in either direction. |
+
+You can also hold still for a quarter second before starting a long turn. Holding still never moves the selector. Travel is measured using the root font size at touch-down, independent of the size of the artwork. Lifting stops the selector immediately and resets the next swipe. Hard stops discard excess travel so you can reverse without dragging back past the end.
+
+The pointer moves immediately. A drag from 1 to 4 reports 2, 3 and 4 in order before lift, even if one browser event covered the entire distance. Each new gesture starts with the shorter first step.
+
+#### Wiring a selector
+
+Use `mount()` with `onDetent(index, step, event)`. The index starts at zero. The step is `+1` toward the next position or `-1` toward the previous one, including across a wrap. Send the index for an absolute command or the step for a relative command. Send only one of those per detent. There is no need to send another position on release.
+
+```html
+<div class="gp-assembly">
+  <div data-gp-type="selector" data-gp-id="fan" data-gp-count="4"
+       data-gp-axis="vertical" data-gp-spring="3:2"></div>
+  <div class="gp-strip" data-gp-linked>
+    <span><span>OFF</span></span><span><span>LOW</span></span>
+    <span><span>HIGH</span></span><span><span>TEST</span></span>
+  </div>
+</div>
+```
+
+```js
+const fan = document.querySelector('[data-gp-id="fan"]');
+if (!(fan instanceof HTMLElement)) throw new Error("Missing fan selector");
+const selector = mount(fan, {
+  selectorFeedback: "optimistic",
+  onDetent(index, step) {
+    sendFanPosition(index); // For a relative control, use the signed step instead.
+  },
+});
+
+// In the telemetry handler, supply the initial position and each later report.
+selector.setState({index: aircraft.fanPosition});
+```
+
+- **Layout.** Set `data-gp-count` to at least 2. Use `data-gp-axis="horizontal"` for a horizontal track. The default track is vertical. For a knob use `data-gp-variant="circular"`. Lay out positions in order from top to bottom, left to right or clockwise. The starting index defaults to 0. Supply `data-gp-selected` or call `setState({index})` to start elsewhere.
+- **End stops.** Both ends stop by default, including on a circular knob. Use `data-gp-wrap="true"` only if the last position connects to the first.
+- **Spring return.** In the example, holding TEST keeps the pointer at index 3. Releasing or cancelling sends one return to HIGH at index 2. List multiple pairs as `data-gp-spring="0:1 4:3"`. A wheel notch holds a spring position for 100 ms, or until the next input if sooner. A tap that never moved the selector sends nothing.
+- **Feedback.** With `selectorFeedback: "optimistic"`, the pointer follows the pilot during a drag. On release, the most recent request gets the shared 200 ms grace period. If DCS disagrees, the pointer returns to the latest reported index. An idle selector follows external changes immediately. Use `setState({index: -1})` to clear the selection on disconnect and stop input until a valid index arrives.
+- **Local previews.** Without simulator feedback, omit `selectorFeedback` or use `"local"`. The pointer stays where the pilot left it. An explicit `setState({index})` still changes the display silently. If you supply only `onSelect`, it receives `(index, event, undefined, step)` for each movement. When both handlers are present, only `onDetent` runs.
+
+### Encoder and dial
+
+Both use the same drag and inertia model as the existing thumbwheels. Drag slowly for precision. Flick and lift to coast with decaying velocity. Touch a moving control to brake immediately without triggering a push. Cancellation never starts a coast. Rotary artwork uses horizontal travel and thumbwheels follow their visible axis.
+
+**Encoder.** Accumulate fractional travel internally. Each complete click emits one signed increment or decrement. Both rotary and linear artwork step once per click. Process every whole click even during fast coasting. The encoder has no absolute target or end stops.
+
+- During one drag, moving +1.8 clicks emits +1 and retains +0.8. Another +0.2 emits the next click.
+- Ignore tiny reverse jitter. On a deliberate reversal, discard the previous fraction and measure a full click from the turning point. Reversing by 0.3 and then 0.7 produces one reverse click.
+- A coast continues the gesture and can use its remaining fraction. Clear the fraction on release without coasting, cancellation, braking or natural coast completion. A fresh touch always needs a full click.
+
+#### Mounting an encoder
+
+Use `data-gp-type="encoder"` with a unique `data-gp-id`. Rotary is the default. For a thumbwheel set `data-gp-variant="linear"`. Its axis defaults to vertical. Use `data-gp-axis="horizontal"` for a horizontal drum. See the [example panel](../aircraft/_examples/studio/panels.html#tpl-panel-encoders) and [artwork guide](UI_PRIMITIVE_VISUALS.md#encoder-feedback).
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+/**
+ * @param {HTMLElement} knob Encoder root.
+ * @param {(step: number) => void} sendStep Send one aircraft increment or decrement.
+ * @returns {MountedPrimitive} Handle for the mounted encoder.
+ */
+function bindEncoder(knob, sendStep) {
+  return mount(knob, {
+    onDelta(motion) {
+      if (!("count" in motion)) return;
+      // A fast swipe can cross several clicks in a single input event.
+      for (let i = 0; i < Math.abs(motion.count); i++) sendStep(Math.sign(motion.count));
+    },
+  });
+}
+```
+
+Encoders and dials change only through dragging or the mouse wheel. Neither mouse button changes the value on a stationary click. Touching a spinning control brakes it.
+
+On a rotary encoder, each 0.75 rem of travel produces one click. A linear encoder measures clicks in percent of the visible drum length. Set `--gp-click-travel: 10` for ten clicks per full slot (default 5% per click). Drag right or up to increment. Wheel up increments once and wheel down decrements once. Each jump covers exactly one click of drag distance. Partial travel leaves the artwork still. Route simulator feedback to the associated display. Call `stopEncoder()` to brake programmatically or `stopEncoder(true)` to also reset the visual count without sending commands.
+
+#### Mounting a dial
+
+Use `data-gp-type="dial"` with a unique ID. Set `data-gp-min` and `data-gp-max` to the aircraft's numeric limits (default 0 and 1). The maximum must exceed the minimum. Choose [rotary or linear artwork](UI_PRIMITIVE_VISUALS.md#dial-artwork) independently of these limits.
+
+Drag right on a knob or horizontal wheel, or up on a vertical wheel, to increase the value. A rotary dial covers its range in 15 rem. A linear dial defaults to one visible slot length for the full range. Set `--gp-surface-travel: 200` to require two slot lengths. The tread stays under the pointer while the value changes half as fast. A line painted on a single strip travels between its configured margins. A mouse wheel step changes it by 2% of the range. At a stop, excess movement is discarded so reversing works immediately.
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+/**
+ * @param {HTMLElement} root Dial with limits in aircraft units.
+ * @param {(value: number) => void} sendValue Send an absolute axis command.
+ * @returns {MountedWheel} Dial handle for telemetry and teardown.
+ */
+function bindDial(root, sendValue) {
+  const dial = mount(root, {
+    onDelta(motion) {
+      if ("value" in motion) sendValue(motion.value);
+    }
+  });
+  if (!("disposeDial" in dial)) throw new Error("Expected a dial");
+  return dial;
+}
+```
+
+The dial uses shared `while-active` synchronization. During a drag, coast, pending send or settling period (`data-gp-settle`, default 300 ms), it retains the latest valid reading. Once idle it applies that reading without waiting for another packet or sending a command. Call `dial.disposeDial()` when removing the control to cancel pending corrections. Use `onLocalValue` for immediate local feedback.
+
+#### Endless relative dials
+
+Use `data-gp-mode="relative"` when the aircraft accepts fractional changes and the wheel has no stops. A drag moves the artwork immediately. The shared wheel engine sends the accumulated change during motion and flushes any remainder when the wheel stops. Each message is an increment. Send it once, without adding it to the previous message.
+
+```js
+/**
+ * @param {HTMLElement} root Relative dial root.
+ * @param {(delta: number) => void} sendChange Send one signed adjustment.
+ * @returns {MountedPrimitive} Mounted dial.
+ */
+function bindRelativeDial(root, sendChange) {
+  return mount(root, {
+    onDelta(motion) {
+      if ("delta" in motion) sendChange(motion.delta);
+    }
+  });
+}
+```
+
+| Attribute | CSS override | Default | Meaning |
+|---|---|---|---|
+| `data-gp-scale` | `--gp-dial-scale` | 1 | Signed change for one slot length upward or rightward, or one clockwise revolution (15 rem of rightward drag). A negative value reverses the output direction only. |
+| `data-gp-notch` | `--gp-dial-notch` | 2 | Mouse wheel step as a percentage of one slot or revolution. |
+| `data-gp-flush` | — | 16 | Milliseconds between command batches during motion for both bounded and relative dials. |
+
+For example, a scale of −0.5 and a wheel step of 10% send −0.05 on wheel up and +0.05 on wheel down. Relative dials have no absolute position to reconcile. Route any resulting simulator readout to its own display. Only bounded dials use `while-active`. See [Dial artwork](UI_PRIMITIVE_VISUALS.md#dial-artwork) for the markup.
+
 ## Contacts and selectors
+
+See [Wiring a selector](#wiring-a-selector) for the gesture and command API.
 
 All handlers are optional. A primary mouse button, pen or finger captures the root. Different roots work simultaneously. Extra pointers on a busy root are ignored. During contact the root has `data-gp-dragging="true"`, removed on release. For these controls `data-gp-cancel-outside="true"` releases immediately on leaving the rectangle. The default keeps capture until lift. A pointer cancellation or lost capture always ends the contact. Cancellation does not undo earlier callbacks.
 
 - `onPress(position, event)` runs at pointer down. `onRelease(position, event, cancelled)` runs once at the end with the last sampled position. Use the cancellation flag for release-to-commit behavior. Always release held simulator keys.
 - A button reports `down` as the contact. A rocker reports the initial half, then `onSelect(position, event)` when the finger changes halves. `data-gp-axis` defaults to `vertical` (up to down). Use `horizontal` for left to right. Center is the aircraft's optional rest position.
 - Switches use the same axis. See the [two-layer switch example](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) for the markup and artwork. See [switch gestures](#switch-gestures) for mouse and touchscreen behavior.
-- Hats and selectors fire `onSelect(position, event)` immediately after press and on changes. The hat takes the dominant axis measured in fractions of the surface. The central radius of 0.2 reports `center`.
-- A selector requires `data-gp-count` ≥ 2. Use `data-gp-variant="linear"` (default) or `"circular"`. Position is a zero-based integer. Optional descendants with `data-gp-index="0"` through N − 1 override geometry where hit. A keyboard click on a detent reports its index through `onSelect`.
-- For [stationary panel markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings), mount the hardware inside a `.gp-assembly`. Its labels, pointer and nearest-position hit testing share the same coordinates. Custom travel spans, explicit stops and pivot offsets change these coordinates. Marked dials measure physical angles even in a rectangular control. By default, linear hit testing divides the axis into N equal bands. `--gp-pos` is the center percentage (index + 0.5) × 100 / N. Circular hit testing uses the nearest angle clockwise from twelve o'clock in normalized coordinates. Set start and a positive sweep ≤ 360. A full circle has N intervals, a partial arc has N − 1 and clamps to the nearer endpoint outside the arc. `--gp-angle` includes the start angle.
+- Hats fire `onSelect(position, event)` immediately after press and on changes. The hat takes the dominant axis measured in fractions of the surface. The central radius of 0.2 reports `center`.
+- For [stationary panel markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings), mount the selector inside a `.gp-assembly`. The labels and pointer share the same coordinates. Changing the span, stops or pivot changes the artwork without changing swipe distance. Indexed children reflect the selection. Their location does not determine which detent a swipe requests.
 - Selection writes `data-gp-selected` on the root and `data-gp-active="true"` or `"false"` on indexed children. Index −1 clears highlights and leaves the previous position and angle in place. Use a CSS fallback before the first selection.
 
 ### Switch gestures
@@ -344,7 +507,9 @@ Keyboard activation of a native button calls `onSelect(null, clickEvent, false)`
 
 ## Wheel and dial engine
 
-Both types use the same axis drag, flick, mouse notch and batching implementation. Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
+This section documents the existing `scroll_wheel` controls. For new panels use [encoder](#mounting-an-encoder) for discrete clicks or [dial](#mounting-a-dial) for continuous movement.
+
+Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
 
 | Attribute | Default | Meaning |
 |---|---|---|
@@ -357,15 +522,14 @@ Both types use the same axis drag, flick, mouse notch and batching implementatio
 | `data-gp-travel` | 0 | Pixels across bounded range, zero uses max(220, twice the width) |
 | `data-gp-detent` | 0 | Bounded snap radius around zero in value units |
 | `data-gp-period` | 0 | Drum texture repeat in pixels, zero leaves offset unwrapped |
-| `data-gp-degrees` | 1 | Signed nonzero degrees per physical pixel for relative dials |
-| `data-gp-flush` | 40 | Minimum milliseconds between batches during motion |
+| `data-gp-flush` | 40 | Minimum milliseconds between batches during motion. Stopping flushes any remaining change immediately. |
 | `data-gp-settle` | 300 | Milliseconds to remain busy after motion ends |
 
-Physical displacement increases down or right independently of logical inversion. Relative dials preserve accumulated rotation. Bounded controls also publish the raw `--gp-value` and normalized `--gp-pos` percentage. The bounded drum texture follows physical movement while its marker follows the value.
+Physical displacement increases down or right independently of logical inversion. Bounded controls also publish the raw `--gp-value` and normalized `--gp-pos` percentage. The bounded drum texture follows physical movement while its marker follows the value.
 
 - `onDelta(payload)` receives `{count}` for discrete signed whole steps, `{delta}` for relative float movement or `{value}` for an absolute bounded position. Float and bounded reports use four decimal places of precision. Final motion flushes immediately. Bounded mode also reports the final position on lift or coast end.
 - `isAtSoftLimit(direction)` returns true to block a logical direction (+1 or −1) and brake. The module derives this from its own limits or telemetry.
 - `onLocalValue(value)` reports bounded changes immediately for linked displays. `onInteractStart()` signals contact or a mouse notch. `onInteractStop()` signals the end of interaction including coasting.
-- `handle.isMoving()` covers drag and inertia. `handle.isUserActive()` also covers pending flushes and settling. Check it before applying delayed telemetry when local motion should take precedence. `setState` itself never waits.
+- `handle.isMoving()` covers drag and inertia. `handle.isUserActive()` also covers pending flushes and settling. Dials use this automatically through `while-active`. Legacy wheel handles apply `setState` immediately.
 - `handle.setLocalBoundedValue(value)` brakes, flushes prior movement, limits the requested position to the allowed range, displays it, calls `onLocalValue` and starts settling. The module sends any corresponding reset command.
 

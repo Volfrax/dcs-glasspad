@@ -172,22 +172,15 @@ export const c130AutopilotPanel = (() => {
     }
   }
 
-  /** REF and magnetic flaps reflect confirmed positions. Tapping either end toggles a flap. */
+  /** REF sends each detent as it moves. Magnetic flaps wait for confirmed positions. */
   function bindSwitches() {
     const ref = document.querySelector(".ref-vselect");
     if (!(ref instanceof HTMLElement)) throw new Error("Missing REF selector");
-    /** @param {number} index Detent confirmed by lifting the finger or activating a label. */
+    /** @param {number} index Requested REF detent. */
     function selectRef(index) {
       sendMsgFn({type: "ap_switch", seat: getSeatFn(), control: "ref_select", value: REF_MODES[index]});
     }
-    instruments.set("ref", mount(ref, {
-      onSelect: (index, event) => {
-        if (typeof index === "number" && event.type === "click") selectRef(index);
-      },
-      onRelease: (index, event, cancelled) => {
-        if (typeof index === "number" && !cancelled) selectRef(index);
-      },
-    }));
+    instruments.set("ref", mount(ref, {onDetent: selectRef, selectorFeedback: "optimistic"}));
     for (const el of document.querySelectorAll("[data-afcs-eng]")) {
       if (!(el instanceof HTMLElement)) continue;
       const key = el.dataset.afcsEng === "copilot" ? "eng_cp" : "eng_p";

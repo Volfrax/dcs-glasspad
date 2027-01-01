@@ -1,5 +1,6 @@
 /** Public API for cockpit inputs, displays and artwork. */
 import {layoutMarks} from "./primitives/markings.js";
+import {prepareLighting} from "./primitives/lighting.js";
 import {bindPointer} from "./primitives/interaction.js";
 import {display} from "./primitives/display.js";
 import {buttonHandlers} from "./primitives/button.js";
@@ -17,13 +18,13 @@ const outputs = new Set(["lamp", "fixed_display", "screen", "gauge_linear", "gau
  * Mount once after the skin and any explicit hit targets are in the DOM.
  * @param {HTMLElement} el Control root.
  * @param {PrimitiveHandlers} [handlers] Aircraft input callbacks.
- * @returns A wheel or a visual control with synchronous state updates.
+ * @returns A wheel or visual control. Dial feedback waits for local motion to settle.
  */
 export function mount(el, handlers = {}) {
   const d = el.dataset;
   const type = d.gpType;
   if (!type || !d.gpId) throw new Error("Missing primitive type or ID");
-  const wheel = type === "scroll_wheel" || type === "continuous_dial";
+  const wheel = type === "scroll_wheel" || type === "encoder" || type === "dial";
   if (!wheel && !contacts.has(type) && !outputs.has(type)) throw new Error("Unknown primitive type " + type);
 
   const count = Number(d.gpCount);
@@ -33,9 +34,10 @@ export function mount(el, handlers = {}) {
     throw new RangeError("Invalid selector geometry");
   }
   const geometry = layoutMarks(el, count);
+  prepareLighting(el);
   if (wheel) return new Wheel(el, handlers);
-  const handle = display(el, geometry);
-  if (contacts.has(type)) bindPointer(el, handlers, geometry);
+  const handle = display(el, geometry, handlers);
+  if (contacts.has(type) && type !== "selector") bindPointer(el, handlers);
   return handle;
 }
 
