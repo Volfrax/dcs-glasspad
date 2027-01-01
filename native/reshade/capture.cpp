@@ -1,7 +1,7 @@
 // GlassPad DX11 instruments. Only consumes public ReShade add-on events.
 // ReShade loads this DLL as GlassPad.addon64 in the DX11 host. Rendering stays
 // with the host. The add-on observes public view events and copies only the
-// textures requested by one local GlassPad worker (backend/reshade.py).
+// textures requested by one local GlassPad worker (reshade33.py).
 //
 // Lifecycle: start -> viewCreated/bound -> present -> reset/stop.
 // Copies run at unbind or present. Present publishes each ready slot independently.
@@ -31,7 +31,14 @@ using Tex = ComPtr<ID3D11Texture2D>;
 // values select the nth bind of this view and copy when it is unbound.
 static constexpr U side = 4096, stride = side * side * 4, channels = 8, limit = 128;
 static constexpr U magic = 0x47503235, base = 16384;
-enum Status : U { waiting, ready, missing, unsupported, failed };
+enum Status : U
+{
+    waiting,
+    ready,
+    missing,
+    unsupported,
+    failed
+};
 struct Candidate
 {
     U id, width, height, format, age, samples, firstBind, lastBind, binds, slice, deferred;
@@ -89,6 +96,613 @@ struct Channel
     U committed = 0;
 };
 static Channel state[channels];
+// Optional one-frame diagnostic. The client reads metadata, not target pixels.
+// Only the alpha distribution of static 512x512 shader inputs is sampled.
+// There is no swap-chain capture path in this build.
+// One opt-in observation, scoped to the two locally identified material sheets.
+// The producer never requests a swapchain image or alters the draw.
+namespace symbols
+{
+constexpr U limitDraws = 64, vbytes = 32768, ibytes = 4096;
+struct Draw
+{
+    U role, count, stride, indexSize, vertexBytes, indexBytes, instances, topology;
+    BYTE vertices[vbytes], indices[ibytes];
+    U sizes[14];
+    BYTE vs[14][4096];
+    U outputs[8][5];
+};
+// A discovery request only counts descriptors. Profiles explicitly enable geometry.
+struct Profile
+{
+    U width, height, maxVertices, multiple, indexedOnly, discover;
+};
+struct Candidate
+{
+    U width, height, format, indexed, vertices, instances, slot, hits;
+};
+static Profile profile;
+static Candidate candidates[256];
+static U candidateCount;
+struct Data
+{
+    U magic, sequence, count, skipped;
+    BYTE reference[2][64];
+    Draw items[limitDraws];
+    // The optional report lives outside the shared ABI v5 catalog.
+    alignas(4) BYTE report[3024];
+    Profile options;
+    U candidateCount;
+    Candidate candidates[256];
+};
+struct CopyPair
+{
+    ComPtr<ID3D11Buffer> v, i, cb[14];
+    U sizes[14];
+    U vertexLength, indexLength;
+};
+static ComPtr<ID3D11RenderTargetView> seen[limitDraws * 8];
+static U nseen;
+static CopyPair copies[limitDraws];
+static Tex matched[2];
+static Data *data;
+static HANDLE mapping;
+static U used, waits;
+static bool collecting;
+static BYTE signatures[128];
+static ULONGLONG retry;
+static bool cached()
+{
+    return data && (matched[0] || matched[1]) && !memcmp(signatures, data->reference, 128);
+}
+static void forget()
+{
+    for (auto &s : matched)
+        s.Reset();
+    retry = 0;
+}
+static bool ensure(ComPtr<ID3D11Buffer> &dst, const D3D11_BUFFER_DESC &cpu)
+{
+    if (dst)
+    {
+        D3D11_BUFFER_DESC old;
+        dst->GetDesc(&old);
+        if (old.ByteWidth == cpu.ByteWidth)
+            return true;
+        dst.Reset();
+    }
+    ComPtr<ID3D11Device> dev;
+    immediate->GetDevice(&dev);
+    return SUCCEEDED(dev->CreateBuffer(&cpu, nullptr, &dst));
+}
+static void init()
+{
+    wchar_t key[80];
+    swprintf_s(key, L"Local\\GlassPad-Symbols-v1-%lu", GetCurrentProcessId());
+    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Data), key);
+    if (!mapping)
+        return;
+    if (GetLastError() != ERROR_ALREADY_EXISTS)
+        data = static_cast<Data *>(MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Data)));
+    if (!data)
+    {
+        CloseHandle(mapping);
+        mapping = nullptr;
+        return;
+    }
+    data->magic = 0x39525752;
+}
+static void clear()
+{
+
+    while (nseen)
+        seen[--nseen].Reset();
+    used = waits = 0;
+    collecting = false;
+}
+static void close()
+{
+    clear();
+    forget();
+    for (auto &p : copies)
+        p = {};
+    if (data)
+    {
+        UnmapViewOfFile(data);
+        data = nullptr;
+    }
+    if (mapping)
+    {
+        CloseHandle(mapping);
+        mapping = nullptr;
+    }
+}
+static void classify(const Tex &source, const U *sums)
+{
+    if (!data)
+        return;
+    for (U role = 0; role < 2; role++)
+    {
+        U diff = 0, flip = 0, weight = 0;
+        for (U k = 0; k < 64; k++)
+        {
+            const int a = int(sums[k] / 1024);
+            weight += a;
+            diff += abs(a - int(signatures[role * 64 + k]));
+            flip += abs(a - int(signatures[role * 64 + (k ^ 56)]));
+        }
+        if (weight > 128 && (std::min)(diff, flip) <= 96)
+            matched[role] = source;
+    }
+}
+// Copy a bounded buffer range before DCS reuses its dynamic geometry.
+static bool stage(ID3D11Buffer *src, U offset, U bytes, ComPtr<ID3D11Buffer> &dst)
+{
+    D3D11_BUFFER_DESC d = {};
+    src->GetDesc(&d);
+    if (!bytes || offset > d.ByteWidth || bytes > d.ByteWidth - offset)
+        return false;
+    ComPtr<ID3D11Device> dev;
+    immediate->GetDevice(&dev);
+    D3D11_BUFFER_DESC cpu = {};
+    cpu.ByteWidth = bytes;
+    cpu.Usage = D3D11_USAGE_STAGING;
+    cpu.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (!ensure(dst, cpu))
+        return false;
+    D3D11_BOX range = {offset, 0, 0, offset + bytes, 1, 1};
+    immediate->CopySubresourceRegion(dst.Get(), 0, 0, 0, 0, src, 0, &range);
+    return true;
+}
+static void capture(U role, U n, U instances, U first, int32_t baseVertex, bool indexed)
+{
+    if (!n || n > 2048 || used >= limitDraws)
+    {
+        data->skipped++;
+        return;
+    }
+    ComPtr<ID3D11Buffer> vb, ib;
+    U stride = 0, vo = 0, io = 0, is = 0;
+    immediate->IAGetVertexBuffers(0, 1, &vb, &stride, &vo);
+    if (!vb || !stride || stride > 256)
+    {
+        data->skipped++;
+        return;
+    }
+    if (indexed)
+    {
+        DXGI_FORMAT fmt;
+        immediate->IAGetIndexBuffer(&ib, &fmt, &io);
+        is = fmt == DXGI_FORMAT_R16_UINT ? 2 : fmt == DXGI_FORMAT_R32_UINT ? 4 : 0;
+        if (!ib || !is || n * is > ibytes || uint64_t(first) * is + io > UINT32_MAX)
+        {
+            data->skipped++;
+            return;
+        }
+    }
+    D3D11_BUFFER_DESC d;
+    vb->GetDesc(&d);
+    const int64_t start = vo + (indexed ? int64_t(baseVertex) : int64_t(first)) * stride;
+    if (start < 0 || start >= d.ByteWidth)
+    {
+        data->skipped++;
+        return;
+    }
+    U length = (std::min)(U(d.ByteWidth - start), (std::min)(n * stride, vbytes));
+    length -= length % stride;
+    CopyPair &copy = copies[used];
+    if (!stage(vb.Get(), U(start), length, copy.v) || (indexed && !stage(ib.Get(), io + first * is, n * is, copy.i)))
+    {
+        copy = {};
+        data->skipped++;
+        return;
+    }
+    D3D11_PRIMITIVE_TOPOLOGY topology;
+    immediate->IAGetPrimitiveTopology(&topology);
+    Draw &draw = data->items[used++];
+    draw.role = role;
+    draw.stride = stride;
+    draw.indexSize = is;
+    draw.count = n;
+    draw.instances = instances;
+    draw.vertexBytes = copy.vertexLength = length;
+    draw.indexBytes = copy.indexLength = n * is;
+    draw.topology = U(topology);
+    // Snapshot the per-draw VS constants before the next label reuses them.
+    // Copy whole constant buffers; partial copies are invalid on DX11.0.
+    ID3D11Buffer *slots[14] = {};
+    immediate->VSGetConstantBuffers(0, 1, slots);
+    ComPtr<ID3D11Device> dev;
+    immediate->GetDevice(&dev);
+    for (U j = 0; j < 1; j++)
+    {
+        draw.sizes[j] = copy.sizes[j] = 0;
+        ComPtr<ID3D11Buffer> src;
+        src.Attach(slots[j]);
+        if (!src)
+            continue;
+        D3D11_BUFFER_DESC desc = {};
+        src->GetDesc(&desc);
+        if (!desc.ByteWidth || desc.ByteWidth > 65536)
+            continue;
+        D3D11_BUFFER_DESC cpu = {};
+        cpu.ByteWidth = desc.ByteWidth;
+        cpu.Usage = D3D11_USAGE_STAGING;
+        cpu.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (!ensure(copy.cb[j], cpu))
+            continue;
+        immediate->CopyResource(copy.cb[j].Get(), src.Get());
+        copy.sizes[j] = (std::min)(desc.ByteWidth, 128u);
+    }
+}
+static bool pull(ComPtr<ID3D11Buffer> &buffer, BYTE *out, U size)
+{
+    if (!size || !buffer)
+        return true;
+    D3D11_MAPPED_SUBRESOURCE map = {};
+    if (FAILED(immediate->Map(buffer.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map)))
+        return false;
+    memcpy(out, map.pData, size);
+    immediate->Unmap(buffer.Get(), 0);
+
+    return true;
+}
+static bool finish(U req)
+{
+    if (!data)
+        return true;
+    if (!waits++)
+    {
+        data->count = data->skipped = 0;
+        if (matched[0] || matched[1])
+        {
+            collecting = true;
+            return false;
+        }
+    }
+    collecting = false;
+    for (U i = 0; i < used; i++)
+    {
+        auto &d = data->items[i];
+        for (U j = 0; j < 1; j++)
+        {
+            const U n = copies[i].sizes[j];
+            if (!pull(copies[i].cb[j], d.vs[j], n))
+            {
+                if (waits < 6)
+                    return false;
+                d.sizes[j] = 0;
+            }
+            else
+                d.sizes[j] = n;
+        }
+        if (!pull(copies[i].v, d.vertices, copies[i].vertexLength) || !pull(copies[i].i, d.indices, copies[i].indexLength))
+        {
+            if (waits < 6)
+                return false;
+            d.vertexBytes = d.indexBytes = 0;
+            data->skipped++;
+        }
+    }
+    // A missing draw may indicate a new mission, or an off-axis cockpit.
+    if (!used && cached())
+    {
+        forget();
+        retry = GetTickCount64() + 3000;
+    }
+    data->count = used;
+    data->sequence = req;
+    return true;
+}
+} // namespace symbols
+
+namespace trace
+{
+constexpr U tag = 0x35525752, capacity = 30;
+struct Row
+{
+    U input, format, target, bind, width, height, outputFormat, draws, slot;
+    BYTE alpha[64];
+};
+struct Report
+{
+    U magic, rows, draws, dropped, pending, ignored;
+    Row row[capacity];
+};
+static_assert(sizeof(Report) == sizeof(symbols::Data::report));
+struct Sample
+{
+    Tex original, cpu;
+    U fmt = 0;
+};
+static Report report;
+static Sample samples[capacity];
+static U count = 0, request = 0, passes = 0;
+static std::atomic_bool active{false};
+static Report *shared()
+{
+    return reinterpret_cast<Report *>(symbols::data->report);
+}
+static void clear()
+{
+    active = false;
+    symbols::clear();
+    for (U i = 0; i < count; i++)
+        samples[i] = {};
+    count = request = passes = 0;
+    report = {};
+}
+static bool rgba(U f)
+{
+    return (f >= 27 && f <= 29) || f == 87 || f == 90 || f == 91;
+}
+
+// A view ID names the destination, not the static symbol sheet. Query it
+// at the draw rather than guessing from the order of previous bindings.
+static void observe(api::command_list *cmd, U nverts, U inst, U first, int32_t baseVertex, bool isIndexed)
+{
+    if (!active || cmd->get_device() != owner || cmd->get_native() != uint64_t(immediate))
+        return;
+    if (!symbols::profile.discover && ((symbols::profile.indexedOnly && !isIndexed) || inst != 1 ||
+                                       nverts > symbols::profile.maxVertices || nverts % symbols::profile.multiple))
+        return;
+    if (++report.draws > 40000)
+    {
+        ++report.dropped;
+        active = false;
+        return;
+    }
+    ID3D11ShaderResourceView *views[16] = {};
+    immediate->PSGetShaderResources(0, 16, views);
+    bool copied = false;
+    for (U slot = 0; slot < 16; slot++)
+    {
+        if (!views[slot])
+            continue;
+        ComPtr<ID3D11Resource> resource;
+        views[slot]->GetResource(&resource);
+        views[slot]->Release();
+        D3D11_RESOURCE_DIMENSION dim;
+        resource->GetType(&dim);
+        if (dim != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+            continue;
+        auto *texture = static_cast<ID3D11Texture2D *>(resource.Get());
+        if (symbols::collecting)
+        {
+            for (U role = 0; role < 2; role++)
+                if (!copied && texture == symbols::matched[role].Get())
+                {
+                    symbols::capture(role, nverts, inst, first, baseVertex, isIndexed);
+                    copied = true;
+                }
+            continue;
+        }
+        D3D11_TEXTURE2D_DESC d;
+        texture->GetDesc(&d);
+        if (symbols::profile.discover)
+        {
+            using namespace symbols;
+            symbols::Candidate key{d.Width, d.Height, U(d.Format), U(isIndexed), nverts, inst, slot, 1};
+            U i = 0;
+            while (i < candidateCount && memcmp(&candidates[i], &key, offsetof(symbols::Candidate, hits)))
+                ++i;
+            if (i < candidateCount)
+                ++candidates[i].hits;
+            else if (i < 256)
+                candidates[candidateCount++] = key;
+            else
+                ++report.dropped;
+            continue;
+        }
+        if (d.Width != symbols::profile.width || d.Height != symbols::profile.height || d.ArraySize != 1 ||
+            d.SampleDesc.Count != 1 ||
+            (d.BindFlags & (D3D11_BIND_RENDER_TARGET | D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_UNORDERED_ACCESS)))
+            continue;
+        if (!rgba(d.Format))
+        {
+            ++report.ignored;
+            continue;
+        }
+        U n = 0;
+        while (n < count && samples[n].original.Get() != texture)
+            ++n;
+        if (n == count)
+        {
+            if (count == capacity)
+            {
+                ++report.dropped;
+                continue;
+            }
+            samples[n].original = texture;
+            samples[n].fmt = d.Format;
+            ++count;
+        }
+        ComPtr<ID3D11RenderTargetView> target;
+        immediate->OMGetRenderTargets(1, &target, nullptr);
+        if (!target)
+            continue;
+        U id = 0, bind = 0;
+        {
+            std::lock_guard lock(gate);
+            auto it = catalog.find(reinterpret_cast<uint64_t>(target.Get()));
+            if (it != catalog.end())
+            {
+                id = it->second.info.id;
+                bind = it->second.info.binds;
+            }
+        }
+        ComPtr<ID3D11Resource> output;
+        target->GetResource(&output);
+        output->GetType(&dim);
+        if (dim != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+            continue;
+        static_cast<ID3D11Texture2D *>(output.Get())->GetDesc(&d);
+        U j = 0;
+        for (; j < report.rows; j++)
+        {
+            Row &r = report.row[j];
+            if (r.input == n && r.target == id && r.bind == bind && r.width == d.Width && r.height == d.Height &&
+                r.outputFormat == d.Format)
+            {
+                ++r.draws;
+                break;
+            }
+        }
+        if (j < report.rows)
+            continue;
+        if (report.rows == capacity)
+        {
+            ++report.dropped;
+            continue;
+        }
+        report.row[report.rows++] = {n, samples[n].fmt, id, bind, d.Width, d.Height, U(d.Format), 1, slot, {}};
+    }
+}
+static bool draw(api::command_list *cmd, U n, U inst, U first, U)
+{
+    observe(cmd, n, inst, first, 0, false);
+    return false;
+}
+static bool indexed(api::command_list *cmd, U n, U inst, U first, int32_t offset, U)
+{
+    observe(cmd, n, inst, first, offset, true);
+    return false;
+}
+
+static void tick()
+{
+    if (!symbols::data)
+        return;
+    auto *result = shared();
+    result->magic = tag;
+    auto *control = reinterpret_cast<volatile LONG *>(out->reserved);
+    const U req = control[0];
+    if (!req || req == U(control[1]))
+    {
+        if (request)
+            clear();
+        return;
+    }
+    if (request != req)
+    {
+        clear();
+        request = req;
+        auto &p = symbols::profile;
+        auto next = symbols::data->options;
+        if (memcmp(&next, &p, sizeof(p)))
+            symbols::forget();
+        p = next;
+        p.multiple = std::max(1u, p.multiple);
+        p.maxVertices = std::min(2048u, p.maxVertices);
+        symbols::candidateCount = symbols::data->candidateCount = 0;
+        symbols::data->count = symbols::data->skipped = 0;
+        if (p.discover)
+        {
+            active = true;
+            return;
+        }
+        if (symbols::cached())
+        {
+            symbols::collecting = true;
+            symbols::waits = 1;
+            passes = 1;
+        }
+        else if (symbols::data)
+        {
+            if (GetTickCount64() < symbols::retry)
+            {
+                symbols::data->count = 0;
+                symbols::data->sequence = req;
+                *result = report;
+                result->magic = tag;
+                InterlockedExchange(control + 1, LONG(request));
+                clear();
+                return;
+            }
+            symbols::forget();
+            symbols::retry = GetTickCount64() + 4000;
+            memcpy(symbols::signatures, symbols::data->reference, 128);
+        }
+        active = true;
+        return;
+    }
+    active = false;
+    if (symbols::profile.discover)
+    {
+        symbols::data->candidateCount = symbols::candidateCount;
+        memcpy(symbols::data->candidates, symbols::candidates, symbols::candidateCount * sizeof(symbols::Candidate));
+        symbols::data->sequence = req;
+        *result = report;
+        result->magic = tag;
+        InterlockedExchange(control + 1, LONG(req));
+        clear();
+        return;
+    }
+    if (++passes == 1)
+    {
+        ComPtr<ID3D11Device> dev;
+        immediate->GetDevice(&dev);
+        for (U i = 0; i < count; i++)
+        {
+            Sample &s = samples[i];
+            D3D11_TEXTURE2D_DESC d = {};
+            d.Width = symbols::profile.width;
+            d.Height = symbols::profile.height;
+            d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+            d.Format = DXGI_FORMAT(s.fmt);
+            d.Usage = D3D11_USAGE_STAGING;
+            d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            if (FAILED(dev->CreateTexture2D(&d, nullptr, &s.cpu)))
+            {
+                ++report.dropped;
+                continue;
+            }
+            immediate->CopySubresourceRegion(s.cpu.Get(), 0, 0, 0, 0, s.original.Get(), 0, nullptr);
+
+            ++report.pending;
+        }
+    }
+    else
+    {
+        for (U i = 0; i < count; i++)
+        {
+            Sample &s = samples[i];
+            if (!s.cpu)
+                continue;
+            D3D11_MAPPED_SUBRESOURCE map = {};
+            if (FAILED(immediate->Map(s.cpu.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map)))
+                continue;
+            U sums[64] = {};
+            for (U y = 0; y < 512; y += 2)
+            {
+                auto *line = static_cast<BYTE *>(map.pData) + (y * symbols::profile.height / 512) * map.RowPitch;
+                for (U x = 0; x < 512; x += 2)
+                    sums[(y / 64) * 8 + x / 64] += line[(x * symbols::profile.width / 512) * 4 + 3];
+            }
+            immediate->Unmap(s.cpu.Get(), 0);
+            symbols::classify(s.original, sums);
+            for (U j = 0; j < report.rows; j++)
+                if (report.row[j].input == i)
+                    for (U k = 0; k < 64; k++)
+                        report.row[j].alpha[k] = BYTE(sums[k] / 1024);
+            s.cpu.Reset();
+            --report.pending;
+        }
+    }
+    if (!report.pending || passes > 20)
+    {
+        if (!symbols::finish(request))
+        {
+            active = symbols::collecting;
+            return;
+        }
+        report.magic = tag;
+        *result = report;
+        InterlockedExchange(control + 1, LONG(request));
+        clear();
+    }
+}
+} // namespace trace
 
 // Workers own their recording state. Only ExecuteCommandList transfers
 // staging references to the immediate thread. Never Map a deferred context.
@@ -99,7 +713,11 @@ struct Recording
 static std::mutex recordingsGate;
 static std::atomic_bool hasRequests{false};
 static std::unordered_map<api::command_list *, Recording> recordings;
-struct Selection { U id, config, bind; Clock::time_point next; };
+struct Selection
+{
+    U id, config, bind;
+    Clock::time_point next;
+};
 static Selection wanted[channels];
 
 static void discardRecording(api::command_list *cmd)
@@ -116,7 +734,8 @@ static void start(api::device *device)
         return;
     wchar_t key[80];
     swprintf_s(key, L"Local\\GlassPad-DX11-v5-%lu", GetCurrentProcessId());
-    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_RESERVE, 0, base + channels * stride, key);
+    mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_RESERVE, 0,
+                                 base + channels * stride, key);
     if (!mapping)
         return;
     if (GetLastError() == ERROR_ALREADY_EXISTS)
@@ -139,6 +758,7 @@ static void start(api::device *device)
         CloseHandle(mapping);
         return;
     }
+    symbols::init();
     out->version = 5;
     owner = device;
     frame = 0;
@@ -152,6 +772,8 @@ static void reset(api::swapchain *chain, bool)
 {
     if (chain != primary)
         return;
+    trace::clear();
+    symbols::forget();
     armed = false;
     hasRequests = false;
     {
@@ -186,6 +808,7 @@ static void stop(api::device *device)
     if (device != owner)
         return;
     reset(primary, false);
+    symbols::close();
     out->signature = 0;
     owner = nullptr;
     immediate = nullptr;
@@ -201,6 +824,13 @@ static bool supported(DXGI_FORMAT f)
 {
     switch (f)
     {
+    case DXGI_FORMAT_R8_UNORM:
+    case DXGI_FORMAT_R8G8_UNORM:
+    case DXGI_FORMAT_R8G8_UINT:
+    case DXGI_FORMAT_R16_FLOAT:
+    case DXGI_FORMAT_R16G16_FLOAT:
+    case DXGI_FORMAT_R16G16_UNORM:
+    case DXGI_FORMAT_R32_FLOAT:
     case DXGI_FORMAT_R16G16B16A16_FLOAT:
     case DXGI_FORMAT_R8G8B8A8_TYPELESS:
     case DXGI_FORMAT_R8G8B8A8_UNORM:
@@ -313,8 +943,39 @@ static void convert(BYTE *dst, const D3D11_MAPPED_SUBRESOURCE &map, const Copy &
         for (U x = 0; x < copy.width; ++x)
         {
             BYTE *p = dst + 4 * x;
-            const U v = reinterpret_cast<const U *>(src)[x];
+            // Decode one/two-component views before any 32-bit loads.
+            // A scalar is represented as gray, never classified by green.
             p[3] = 255;
+            auto halfByte = [](uint16_t h) -> BYTE { return (h & 0x8000) ? 0 : intensity(h, 10); };
+            switch (copy.format)
+            {
+            case DXGI_FORMAT_R8_UNORM:
+                p[0] = p[1] = p[2] = src[x];
+                continue;
+            case DXGI_FORMAT_R8G8_UNORM:
+            case DXGI_FORMAT_R8G8_UINT:
+                p[0] = 0;
+                p[1] = src[x * 2 + 1];
+                p[2] = src[x * 2];
+                continue;
+            case DXGI_FORMAT_R16_FLOAT:
+                p[0] = p[1] = p[2] = halfByte(reinterpret_cast<const uint16_t *>(src)[x]);
+                continue;
+            case DXGI_FORMAT_R16G16_UNORM:
+            case DXGI_FORMAT_R16G16_FLOAT: {
+                const auto q = reinterpret_cast<const uint16_t *>(src) + 2 * x;
+                p[0] = 0;
+                for (U i = 0; i < 2; i++)
+                    p[2 - i] = copy.format == DXGI_FORMAT_R16G16_FLOAT ? halfByte(q[i]) : BYTE((U(q[i]) + 128u) / 257u);
+                continue;
+            }
+            case DXGI_FORMAT_R32_FLOAT: {
+                const float f = reinterpret_cast<const float *>(src)[x];
+                p[0] = p[1] = p[2] = f >= 1 ? 255 : f > 0 ? BYTE(f * 255 + .5f) : 0;
+                continue;
+            }
+            }
+            const U v = reinterpret_cast<const U *>(src)[x];
             if (copy.format == DXGI_FORMAT_R16G16B16A16_FLOAT)
             {
                 const auto half = reinterpret_cast<const uint16_t *>(src) + 4 * x;
@@ -355,8 +1016,8 @@ static bool produce(Channel &ch, Copy &copy, ID3D11DeviceContext *ctx)
     // as a destination for a subsequent immediate-context copy.
     if (copy.recorded)
         copy = {};
-    if (!copy.staging || copy.width != d.Width || copy.height != d.Height ||
-        copy.format != ch.format || msaa != bool(copy.resolved.Get()))
+    if (!copy.staging || copy.width != d.Width || copy.height != d.Height || copy.format != ch.format ||
+        msaa != bool(copy.resolved.Get()))
     {
         ComPtr<ID3D11Device> dev;
         ctx->GetDevice(&dev);
@@ -426,8 +1087,8 @@ static void enqueue(U index)
 
 // Finish the requested occurrence before a later pass reuses its texture.
 // A command list can be discarded or replayed, so keep its own staging copy.
-static void flushWorker(Recording &work, ID3D11DeviceContext *ctx, U count,
-                        const api::resource_view *views, bool closing)
+static void flushWorker(Recording &work, ID3D11DeviceContext *ctx, U count, const api::resource_view *views,
+                        bool closing)
 {
     for (auto &ch : work.slots)
     {
@@ -477,8 +1138,7 @@ static void secondary(api::command_list *dst, api::command_list *src)
     {
         const auto &recorded = it->second.slots[i];
         auto &ch = state[i];
-        if (!recorded.ring[0].pending || recorded.config != ch.config ||
-            recorded.id != ch.id || Clock::now() < ch.next)
+        if (!recorded.ring[0].pending || recorded.config != ch.config || recorded.id != ch.id || Clock::now() < ch.next)
             continue;
         for (auto &copy : ch.ring)
         {
@@ -671,6 +1331,7 @@ static void present(api::command_queue *q, api::swapchain *chain, const api::rec
         immediate = reinterpret_cast<ID3D11DeviceContext *>(q->get_native());
     armed = true;
     primary = chain;
+    trace::tick();
     // Keep the catalog write short. Pixel conversion uses separate slot locks.
     InterlockedIncrement(&out->seq);
     ++out->presented;
@@ -784,6 +1445,8 @@ BOOL WINAPI DllMain(HINSTANCE mod, DWORD reason, LPVOID)
         register_event<addon_event::execute_secondary_command_list>(secondary);
         register_event<addon_event::destroy_command_list>(discardRecording);
         register_event<addon_event::present>(present);
+        register_event<addon_event::draw>(trace::draw);
+        register_event<addon_event::draw_indexed>(trace::indexed);
         register_event<addon_event::destroy_swapchain>(reset);
     }
     else if (reason == DLL_PROCESS_DETACH)
