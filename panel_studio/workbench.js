@@ -8,8 +8,10 @@
 import {formatControlTokens, parseAspectRatio, requireEl, resolvePackUrl} from "./inspectors/helpers.js";
 import {
   inspectDynamicLighting,
+  inspectElevation,
   inspectLayerTree,
   inspectMarkings,
+  inspectWeathering,
   resetSharedInspectors,
 } from "./inspectors/appearance.js";
 import {createButtonInspector} from "./inspectors/button.js";
@@ -274,6 +276,8 @@ import {createGenericInspector} from "./inspectors/generic.js";
     ctx.panelEl.classList.remove("hidden");
     inspector.select(ctrl, ctx);
     inspectLayerTree(sharedHost, ctrl, ctx, sharedCleanups);
+    inspectElevation(sharedHost, ctrl, ctx, sharedCleanups);
+    inspectWeathering(sharedHost, ctrl, ctx, sharedCleanups);
     inspectDynamicLighting(sharedHost, ctrl, ctx, sharedCleanups);
     inspectMarkings(sharedHost, ctrl, ctx, sharedCleanups);
     syncUrlState();

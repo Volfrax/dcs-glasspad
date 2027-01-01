@@ -160,14 +160,15 @@ body {
 .gp-layered.hide-bg > .gp-layer-bg { visibility: hidden; }
 /* Outline logical layers, keeping the stationary overlay independent of drum motion. */
 .studio-hidden-layer { visibility: hidden !important; }
-.show-bounds :is(.gp-layer-dynamic, .gp-layer-rotor, .gp-drum-strip, .gp-layer-slider) {
+.studio-hidden-layer + .gp-wear-overlay { visibility: hidden !important; }
+[data-gp-type="switch"]:has(> .gp-layer-dynamic.studio-hidden-layer) > .gp-switch-shadow { visibility: hidden; }
+.show-bounds :is(.gp-layer-dynamic, .gp-drum-strip, .gp-drum-surface) {
   outline: 1.5px dashed #f2f5f7;
   outline-offset: -3px;
 }
 .gp-layered.hide-face > .gp-layer-face,
 .gp-layered.hide-face > .gp-layer-down,
 .gp-layered.hide-face > :is(.gp-half-a, .gp-half-b) > .gp-layer-face { visibility: hidden; }
-.gp-layered.hide-shaft > .gp-layer-shaft { visibility: hidden; }
 .gp-layered.hide-markings .gp-layer-markings { visibility: hidden; }
 .gp-layered.hide-illuminated .gp-layer-illuminated { visibility: hidden; }
 

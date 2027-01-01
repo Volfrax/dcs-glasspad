@@ -1,7 +1,7 @@
 <!-- Panel Studio reference panels for aircraft/_examples/. -->
 
 <template id="tpl-panel-buttons">
-  <section class="gp-panel ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Buttons Reference Panel">
+  <section class="gp-panel gp-plate ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Buttons Reference Panel">
     <div class="ex-buttons-grid">
       <div class="ex-cell">
         <span class="ex-plate-label">Symbol Lit (Square)</span>
@@ -49,7 +49,7 @@
       </div>
 
       <div class="ex-cell">
-        <div class="ex-subplate">
+        <div class="gp-panel gp-plate ex-subplate">
           <span class="ex-plate-label">SELECT Cluster</span>
           <div class="ex-jett-cluster">
             <button type="button" class="gp-layered fa18-jett-btn cluster-ctr" data-gp-type="button" data-gp-id="cluster_ctr" data-gp-state="up" data-gp-lit="false" aria-label="CTR">
@@ -112,7 +112,7 @@
       </div>
 
       <div class="ex-cell">
-        <div class="ex-subplate">
+        <div class="gp-panel gp-plate ex-subplate">
           <span class="ex-plate-label">Compact Warning</span>
           <button type="button" class="gp-layered master-warn-btn ex-warn-compact" data-gp-type="button" data-gp-id="compact_warn" data-gp-state="up" data-gp-lit="false" aria-label="Compact Master Warning">
             <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/master_warn_btn/bg_socket.svg" alt="" draggable="false" aria-hidden="true" />
@@ -139,7 +139,7 @@
 </template>
 
 <template id="tpl-panel-rockers">
-  <section class="gp-panel ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Rockers Reference Panel">
+  <section class="gp-panel gp-plate ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Rockers Reference Panel">
     <div class="ex-rockers-row">
       <div class="ex-cell">
         <span class="ex-plate-label">ICP ▲ / ▼</span>
@@ -191,7 +191,7 @@
     </div>
 
     <div class="ex-rockers-bottom">
-      <div class="ex-subplate">
+      <div class="gp-panel gp-plate ex-subplate">
         <span class="ex-plate-label">1:1 ICP Pair</span>
         <div style="display:flex; gap:2.5cqw; align-items:center;">
           <button type="button" class="gp-layered f16-icp-rocker ex-rocker-sm" data-gp-type="rocker" data-gp-id="pair_incdec" data-gp-axis="vertical" data-gp-state="center" aria-label="Compact INC/DEC">
@@ -211,7 +211,7 @@
 </template>
 
 <template id="tpl-panel-switch">
-  <section class="gp-panel ex-panel ex-switch-panel" style="--gp-aspect: 4 / 3;" aria-label="Switch Reference Panel">
+  <section class="gp-panel gp-plate ex-panel ex-switch-panel" style="--gp-aspect: 4 / 3;" aria-label="Switch Reference Panel">
     <div class="gp-assembly switch-demo" data-layout="side">
       <button
         type="button"
@@ -224,9 +224,11 @@
         aria-label="Battery toggle"
       >
         <img class="gp-svg-layer gp-layer-bg" src="/aircraft/_examples/static/assets/metal_toggle/base.svg" draggable="false" alt="" />
-        <img class="gp-svg-layer gp-layer-shaft" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-up.svg" alt="" />
-        <img class="gp-svg-layer gp-layer-shaft" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-center.svg" alt="" />
-        <img class="gp-svg-layer gp-layer-shaft" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-down.svg" alt="" />
+        <span class="gp-layer-dynamic">
+          <img class="gp-svg-layer" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-up.svg" alt="" />
+          <img class="gp-svg-layer" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-center.svg" alt="" />
+          <img class="gp-svg-layer" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-down.svg" alt="" />
+        </span>
       </button>
       <div class="gp-strip switch-title" data-gp-text="stacked" aria-hidden="true"><span><span>BATTERY</span></span></div>
       <div class="gp-strip side-labels" aria-hidden="true" data-gp-linked data-gp-align="left"><span><span>ON</span></span><span><span>AUTO</span></span><span><span>OFF</span></span></div>
@@ -236,7 +238,7 @@
 </template>
 
 <template id="tpl-panel-artwork">
-  <section class="gp-panel ex-panel ex-artwork" style="--gp-aspect: 16 / 10;" aria-label="Static artwork">
+  <section class="gp-panel gp-plate ex-panel ex-artwork" style="--gp-aspect: 16 / 10;" aria-label="Static artwork">
     <div class="gp-layered identification" data-gp-type="static_artwork" data-gp-id="nameplate">
       <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/identification/plate.svg" draggable="false" alt="">
       <div class="gp-layer-markings">
@@ -250,15 +252,15 @@
 </template>
 
 <template id="tpl-panel-dials">
-  <section class="gp-panel ex-panel ex-dials" style="--gp-aspect: 16 / 10;" aria-label="Analog dials">
+  <section class="gp-panel gp-plate ex-panel ex-dials" style="--gp-aspect: 16 / 10;" aria-label="Analog dials">
     <div class="dial-unit">
       <span>INTERCOM</span>
       <div class="gp-layered intercom-dial" data-gp-type="dial" data-gp-id="intercom" data-gp-variant="circular" data-gp-start="-135" data-gp-sweep="270" aria-label="Intercom volume">
-        <span class="gp-layer-rotor">
-          <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic">
+          <span class="gp-dynamic-part gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false">
           </span>
-          <span class="gp-rotor-part gp-raised gp-bevel gp-cast-shadow">
+          <span class="gp-dynamic-part gp-raised gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/grip.svg#art" alt="" draggable="false">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/dial/stripe.svg#art" alt="" draggable="false">
           </span>
@@ -269,11 +271,11 @@
       <span>TRIM</span>
       <div class="gp-layered trim-dial" data-gp-type="dial" data-gp-id="trim" data-gp-variant="circular"
            data-gp-mode="relative" aria-label="Relative trim adjustment">
-        <span class="gp-layer-rotor">
-          <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic">
+          <span class="gp-dynamic-part gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false">
           </span>
-          <span class="gp-rotor-part gp-raised gp-bevel gp-cast-shadow">
+          <span class="gp-dynamic-part gp-raised gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/grip.svg#art" alt="" draggable="false">
           </span>
         </span>
@@ -284,20 +286,20 @@
       <div class="gp-layered pitch-dial" data-gp-type="dial" data-gp-id="pitch" data-gp-variant="linear"
            data-gp-mode="relative" data-gp-scale="-0.5" data-gp-notch="10" aria-label="Relative pitch adjustment">
         <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
-        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic gp-bevel gp-cast-shadow">
           <span class="gp-drum-strip"></span>
-          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
         </span>
+        <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
       </div>
     </div>
     <div class="dial-unit">
       <span>BRT</span>
       <div class="gp-layered brightness-dial" data-gp-type="dial" data-gp-id="brightness" data-gp-variant="linear" aria-label="Brightness">
         <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
-        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic gp-bevel gp-cast-shadow">
           <span class="gp-drum-strip"></span>
-          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
         </span>
+        <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
         <img class="gp-layer-indicator" src="/aircraft/_examples/static/assets/dial/marker.svg" alt="" draggable="false">
       </div>
     </div>
@@ -305,35 +307,35 @@
       <span>TURN</span>
       <div class="gp-layered turn-dial" data-gp-type="dial" data-gp-variant="linear" data-gp-axis="horizontal" data-gp-id="turn" data-gp-min="-1" data-gp-max="1" data-gp-margin="3" aria-label="Turn">
         <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
-        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic gp-bevel gp-cast-shadow">
           <img class="gp-drum-surface gp-svg-layer" src="/aircraft/_examples/static/assets/dial/turn.svg" alt="" draggable="false">
-          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/dial/curvature.svg" alt="" draggable="false">
         </span>
+        <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/dial/curvature.svg" alt="" draggable="false">
       </div>
     </div>
   </section>
 </template>
 
 <template id="tpl-panel-encoders">
-  <section class="gp-panel ex-panel ex-encoders" style="--gp-aspect: 16 / 10;" aria-label="Encoders">
+  <section class="gp-panel gp-plate ex-panel ex-encoders" style="--gp-aspect: 16 / 10;" aria-label="Encoders">
     <div class="encoder-unit">
       <span>ALT</span>
       <div class="gp-layered alt-wheel" data-gp-type="encoder" data-gp-id="alt" data-gp-variant="linear" aria-label="Altitude wheel">
         <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
-        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic gp-bevel gp-cast-shadow">
           <span class="gp-drum-strip"></span>
-          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
         </span>
+        <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
       </div>
     </div>
     <div class="encoder-unit">
       <span>HDG</span>
       <div class="gp-layered heading-knob" data-gp-type="encoder" data-gp-id="hdg" data-gp-variant="circular" data-gp-degrees="12" aria-label="Heading knob">
-        <span class="gp-layer-rotor">
-          <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+        <span class="gp-layer-dynamic">
+          <span class="gp-dynamic-part gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false">
           </span>
-          <span class="gp-rotor-part gp-raised gp-bevel gp-cast-shadow">
+          <span class="gp-dynamic-part gp-raised gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/grip.svg#art" alt="" draggable="false">
           </span>
         </span>
@@ -343,12 +345,12 @@
 </template>
 
 <template id="tpl-panel-selectors">
-  <section class="gp-panel ex-panel ex-selectors-panel" style="--gp-aspect: 16 / 10;" aria-label="Selectors Reference Panel">
+  <section class="gp-panel gp-plate ex-panel ex-selectors-panel" style="--gp-aspect: 16 / 10;" aria-label="Selectors Reference Panel">
     <div class="master-stage">
       <div class="gp-assembly fan-demo">
         <div class="gp-layered fan-selector" data-gp-type="selector" data-gp-id="fan" data-gp-variant="linear" data-gp-count="4" data-gp-span="75" aria-label="Fan speed">
           <span class="gp-layer-bg"></span>
-          <span class="gp-layer-slider gp-bevel gp-cast-shadow">
+          <span class="gp-layer-dynamic gp-bevel gp-cast-shadow">
             <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/grip.svg" alt="" draggable="false" />
           </span>
         </div>
@@ -357,11 +359,11 @@
       </div>
       <div class="gp-assembly master-demo">
         <div class="gp-layered f16-master" data-gp-type="selector" data-gp-id="f16-master" data-gp-count="5" data-gp-variant="circular" data-gp-stops="-25 20 55 90 125" aria-label="F-16 MASTER">
-          <span class="gp-layer-rotor">
-            <span class="master-base gp-bevel gp-cast-shadow">
+          <span class="gp-layer-dynamic">
+            <span class="gp-dynamic-part master-base gp-bevel gp-cast-shadow">
               <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false" />
             </span>
-            <span class="master-grip gp-bevel gp-cast-shadow">
+            <span class="gp-dynamic-part master-grip gp-bevel gp-cast-shadow">
               <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/grip.svg#art" alt="" draggable="false" />
             </span>
           </span>
@@ -374,7 +376,7 @@
 </template>
 
 <template id="tpl-panel-lamps">
-  <section class="gp-panel ex-panel ex-lamps-panel" style="--gp-aspect: 3 / 2;" aria-label="Lamps Reference Panel">
+  <section class="gp-panel gp-plate ex-panel ex-lamps-panel" style="--gp-aspect: 3 / 2;" aria-label="Lamps Reference Panel">
     <div class="lamp-samples" data-studio-glow-vars="true">
       <div class="gp-layered studio-lamp green" data-gp-type="lamp" data-gp-id="lamp-nav" role="img" aria-label="NAV ARM">
         <span class="gp-layer-face"></span>
@@ -423,7 +425,7 @@
 </template>
 
 <template id="tpl-panel-screen">
-  <section class="gp-panel ex-panel ex-screen-panel" style="--gp-aspect: 4 / 3;" aria-label="Screen Reference Panel">
+  <section class="gp-panel gp-plate ex-panel ex-screen-panel" style="--gp-aspect: 4 / 3;" aria-label="Screen Reference Panel">
     <div class="gp-layered studio-screen" data-gp-type="screen" data-gp-id="studio-display" data-demo="hybrid">
       <div class="gp-layer-bg"></div>
       <canvas class="gp-layer-media" data-studio-sample="nav" width="1200" height="900" aria-label="Simulated navigation map"></canvas>
@@ -448,9 +450,9 @@
 </template>
 
 <template id="tpl-panel-fixed-displays">
-  <section class="gp-panel ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Fixed Displays Reference Panel">
+  <section class="gp-panel gp-plate ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Fixed Displays Reference Panel">
     <div class="ex-digits-grid">
-      <div class="readout-plate">
+      <div class="gp-panel gp-plate readout-plate">
         <b>HEADING</b>
         <div class="gp-layered example-readout heading" data-gp-type="fixed_display"
              data-gp-id="fixed-Heading" data-gp-length="3" data-gp-format="number"
@@ -460,7 +462,7 @@
         </div>
       </div>
 
-      <div class="readout-plate">
+      <div class="gp-panel gp-plate readout-plate">
         <b>ALTITUDE</b>
         <div class="gp-layered example-readout altitude" data-gp-type="fixed_display"
              data-gp-id="fixed-Altitude" data-gp-length="5" data-gp-format="number"
@@ -470,7 +472,7 @@
         </div>
       </div>
 
-      <div class="readout-plate">
+      <div class="gp-panel gp-plate readout-plate">
         <b>BARO</b>
         <div class="gp-layered example-readout baro" data-gp-type="fixed_display"
              data-gp-id="fixed-Baro" data-gp-length="4" data-gp-format="number"
@@ -480,7 +482,7 @@
         </div>
       </div>
 
-      <div class="readout-plate">
+      <div class="gp-panel gp-plate readout-plate">
         <b>RADIO</b>
         <div class="gp-layered example-readout radio" data-gp-type="fixed_display"
              data-gp-id="fixed-Radio" data-gp-length="6" data-gp-format="number"
@@ -490,7 +492,7 @@
         </div>
       </div>
 
-      <div class="readout-plate ex-digits-wide">
+      <div class="gp-panel gp-plate readout-plate ex-digits-wide">
         <b>STATUS</b>
         <div class="gp-layered example-readout status" data-gp-type="fixed_display"
              data-gp-id="fixed-Status" data-gp-length="6" data-gp-format="text"
@@ -504,7 +506,7 @@
 </template>
 
 <template id="tpl-panel-mixed">
-  <section class="gp-panel ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Mixed Cockpit Sample Panel">
+  <section class="gp-panel gp-plate ex-panel" style="--gp-aspect: 16 / 10;" aria-label="Mixed Cockpit Sample Panel">
     <div class="ex-mixed-grid">
       <div class="ex-mixed-col">
         <span class="ex-plate-label">PWR</span>
@@ -520,15 +522,17 @@
             aria-label="Power switch"
           >
             <img class="gp-svg-layer gp-layer-bg" src="/aircraft/_examples/static/assets/metal_toggle/base.svg" draggable="false" alt="" />
-            <img class="gp-svg-layer gp-layer-shaft" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-up.svg" alt="" />
-            <img class="gp-svg-layer gp-layer-shaft" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-center.svg" alt="" />
-            <img class="gp-svg-layer gp-layer-shaft" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-down.svg" alt="" />
+            <span class="gp-layer-dynamic">
+              <img class="gp-svg-layer" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-up.svg" alt="" />
+              <img class="gp-svg-layer" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-center.svg" alt="" />
+              <img class="gp-svg-layer" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-down.svg" alt="" />
+            </span>
           </button>
         </div>
       </div>
 
       <div class="ex-mixed-col">
-        <div class="readout-plate ex-mixed-readout">
+        <div class="gp-panel gp-plate readout-plate ex-mixed-readout">
           <b>COM 1</b>
           <div class="gp-layered example-readout radio" data-gp-type="fixed_display"
                data-gp-id="mixed_com1" data-gp-length="6" data-gp-format="number"

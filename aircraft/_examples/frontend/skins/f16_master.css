@@ -64,7 +64,7 @@
   background: #090b0e;
   box-shadow: inset 1cqmin 2cqmin 3cqmin #000, 0 1.5cqmin 1cqmin #ffffff38;
 }
-.fan-selector > .gp-layer-slider { width: 100%; aspect-ratio: 1; }
+.fan-selector > .gp-layer-dynamic { width: 100%; aspect-ratio: 1; }
 .fan-selector .gp-svg-layer { transform: rotate(90deg); }
 .fan-demo .fan-labels {
   --gp-x: 54%;

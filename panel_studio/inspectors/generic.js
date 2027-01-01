@@ -6,6 +6,7 @@
  */
 
 import {clearOverrides, formatOverrides, listen, requireEl} from "./helpers.js";
+import {inspectProperties} from "./appearance.js";
 
 /**
  * Create the generic fallback inspector.
@@ -44,6 +45,18 @@ export function createGenericInspector() {
           gaugeCode.textContent = v.toFixed(2);
           if (!("isMoving" in control.handle)) control.handle.setState({ value: v });
         }, cleanups);
+      }
+
+      const extraHost = p.querySelector("[data-extra-settings]");
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        if (control.type === "static_artwork") {
+          inspectProperties(extraHost, "Surface & Bevels", [
+            ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
+            ["Surface fill", "--gp-cap-bg", "transparent"],
+            ["Bevel", "--gp-bevel", "0", 0, 8, 0.1],
+          ], control, ctx, cleanups);
+        }
       }
 
       ctx.setTelemetry([

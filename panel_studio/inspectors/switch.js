@@ -309,7 +309,8 @@ export function createSwitchInspector() {
 
     resetControl(control, ctx) {
       clearOverrides(control);
-      control.el.classList.remove("hide-bg", "hide-shaft", "show-bounds");
+      void ctx.stage.refreshLighting(control.el);
+      control.el.classList.remove("hide-bg", "show-bounds");
       restoreDataset(control);
       const rt = getRuntime(control);
       rt.syncMode = "local";

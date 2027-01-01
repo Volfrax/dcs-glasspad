@@ -75,17 +75,18 @@ export function createEncoderInspector() {
           ["Degrees per click", "--gp-click-degrees", root.dataset.gpDegrees || "12", 1, 90, 0.5],
         ], true);
       }
-      if (ctx.stage.query(".gp-layer-drum", root)) {
+      if (root.dataset.gpVariant === "linear" && ctx.stage.query(".gp-layer-dynamic", root)) {
         group("Drum shape", [
           ["Side clearance", "--gp-drum-side", "3%", 0, 30, 0.5],
           ["End clearance", "--gp-drum-end", "1%", 0, 25, 0.5],
           ["End narrowing", "--gp-drum-taper", "10%", 0, 50],
           ["Curve length", "--gp-drum-curve", "21%", 0, 50],
+          ["Slot side inset", "--gp-slot-side", "9%", 0, 30, 0.5],
         ]);
       }
       if (ctx.stage.query(".gp-drum-strip", root)) {
         group("Artwork movement", [
-          ["Repeat length", "--gp-drum-period", "12cqmax", 1, 100, 0.1],
+          ["Repeat length", "--gp-drum-period", "38cqmin", 1, 100, 0.1],
           ["Slot % per click", "--gp-click-travel", "5", 0.1, 100, 0.1],
         ]);
       }
