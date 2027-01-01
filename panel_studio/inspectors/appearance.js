@@ -1,6 +1,8 @@
 /*
  * Shared Inspector UI builders for Panel Studio:
  * - inspectLayerTree: universal DOM-backed layer & SVG visibility tree
+ * - inspectHitArea: universal `--gp-hit-pad` editor & live hit-box overlay
+ * - inspectElevation: universal signed `--gp-elevation` control for rectangular primitives
  * - inspectDynamicLighting: universal .gp-bevel & .gp-cast-shadow section
  * - inspectMarkings: universal .gp-assembly / .gp-strip markings editor
  * - inspectProperties: collapsible CSS custom property group builder
@@ -58,54 +60,63 @@ function assetBasename(raw) {
 
 /**
  * Build a readable label and short tag badge for any DOM node inside a primitive.
+ * Role classes and ``[data-gp-position]`` take priority over tag names so images
+ * used as Background / Overlay always display their standardized layer role.
  * @param {Element} node Element from the stage iframe realm.
+ * @param {string} [controlType] Root primitive ``data-gp-type`` for context labels.
  * @returns {{ label: string, tag: string }} Display label and monospace badge text.
  */
-function describeLayerNode(node) {
+function describeLayerNode(node, controlType) {
   const tagName = node.tagName.toLowerCase();
   const cls = node.classList;
 
+  let mediaHint = "";
   if (tagName === "img") {
-    return { label: assetBasename(node.getAttribute("src")) || "Image", tag: "img" };
-  }
-  if (tagName === "svg") {
+    mediaHint = assetBasename(node.getAttribute("src"));
+  } else if (tagName === "svg") {
     const use = node.querySelector("use");
     const href = use?.getAttribute("href") || use?.getAttribute("xlink:href") || null;
-    return { label: assetBasename(href) || "Vector SVG", tag: "svg" };
-  }
-  if (tagName === "canvas") {
-    return { label: "Canvas feed", tag: "canvas" };
+    mediaHint = assetBasename(href) || "svg";
+  } else if (tagName === "canvas") {
+    mediaHint = "canvas";
   }
 
   /** @type {Array<[string, string]>} */
   const known = [
     ["gp-layer-bg", "Background"],
-    ["gp-layer-face", "Cap face"],
-    ["gp-layer-down", "Down override"],
-    ["gp-layer-up", "Up override"],
-    ["gp-layer-left", "Left override"],
-    ["gp-layer-right", "Right override"],
+    ["gp-layer-dynamic", "Dynamic"],
+    ["gp-layer-overlay", "Overlay"],
+    ["gp-dynamic-part", cls.contains("gp-raised") ? "Raised part" : "Part"],
+    ["gp-drum-strip", "Tread"],
+    ["gp-drum-surface", "Tread surface"],
+    ["gp-layer-indicator", "Indicator"],
+    ["gp-layer-face", controlType === "lamp" ? "Lens" : "Cap face"],
+    ["gp-layer-down", "State override (down)"],
+    ["gp-layer-up", "State override (up)"],
+    ["gp-layer-left", "State override (left)"],
+    ["gp-layer-right", "State override (right)"],
     ["gp-half-a", "Upper / Left half"],
     ["gp-half-b", "Lower / Right half"],
-    ["gp-layer-shaft", `Shaft (${node.getAttribute("data-gp-position") || "?"})`],
-    ["gp-layer-rotor", "Rotor"],
-    ["gp-layer-slider", "Slider"],
-    ["gp-layer-drum", "Drum window"],
-    ["gp-drum-strip", "Drum strip"],
-    ["gp-drum-surface", "Painted surface"],
-    ["gp-layer-indicator", "Position indicator"],
     ["gp-layer-media", "Media"],
-    ["gp-layer-content", "Content"],
+    ["gp-layer-content", controlType === "fixed_display" ? "Digits" : "Content"],
     ["gp-layer-markings", "Markings"],
     ["gp-layer-illuminated", "Illuminated"],
-    ["gp-layer-overlay", "Overlay"],
     ["gp-strip", describeStripLabel(node)],
   ];
   for (const [className, label] of known) {
     if (cls.contains(className)) {
-      return { label, tag: `.${className}` };
+      return { label, tag: mediaHint || `.${className}` };
     }
   }
+
+  const pos = node.getAttribute("data-gp-position");
+  if (pos) {
+    return { label: `Position (${pos})`, tag: mediaHint || `[data-gp-position="${pos}"]` };
+  }
+
+  if (tagName === "img") return { label: mediaHint || "Image", tag: "img" };
+  if (tagName === "svg") return { label: mediaHint || "Vector SVG", tag: "svg" };
+  if (tagName === "canvas") return { label: "Canvas feed", tag: "canvas" };
 
   const firstClass = Array.from(cls).find((c) => c !== "studio-hidden-layer" && c !== "show-bounds");
   if (firstClass) {
@@ -140,21 +151,79 @@ function isInternalNode(child) {
   const tag = child.tagName.toLowerCase();
   if (tag === "template" || tag === "style" || tag === "script") return true;
   if (child.classList.contains("gp-line-ruler") || child.classList.contains("gp-connector")) return true;
+  if (child.classList.contains("gp-switch-shadow") || child.classList.contains("gp-wear-overlay")) return true;
   if (child.classList.contains("gp-cell")) return true;
   if (tag === "svg" && child.querySelector("filter[data-gp-local]")) return true;
   return false;
 }
 
+const FOLD_STATE_STORAGE_KEY = "glasspad.panelStudio.foldState";
+
 /**
- * Create a collapsible ``<details class="ctrl-group ctrl-fold">`` container.
+ * Load previously toggled inspector fold section states from ``sessionStorage``
+ * so expanded/collapsed preferences survive primitive switches and page reloads.
+ * @returns {Map<string, boolean>} Saved map from fold section key to open state.
+ */
+function loadFoldState() {
+  /** @type {Map<string, boolean>} */
+  const state = new Map();
+  try {
+    const raw = window.sessionStorage.getItem(FOLD_STATE_STORAGE_KEY);
+    if (!raw) return state;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return state;
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "boolean") state.set(key, value);
+    }
+  } catch {
+    // Ignore storage access or parse errors; fall back to in-memory state.
+  }
+  return state;
+}
+
+/** Shared open/closed preferences across all primitives for this Studio session. */
+const foldState = loadFoldState();
+
+/**
+ * Persist a user-toggled inspector fold section state in memory and ``sessionStorage``.
+ * @param {string} key Fold section key (defaults to its summary title).
+ * @param {boolean} isOpen Whether the section is now expanded.
+ */
+function saveFoldState(key, isOpen) {
+  foldState.set(key, isOpen);
+  try {
+    window.sessionStorage.setItem(
+      FOLD_STATE_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(foldState))
+    );
+  } catch {
+    // Ignore quota or restricted-storage errors; in-memory state still works.
+  }
+}
+
+/**
+ * Create a collapsible ``<details class="ctrl-group ctrl-fold">`` container whose
+ * expanded/collapsed state is remembered across primitive selections, panel switches,
+ * resets, and reloads. Untouched sections keep their per-control default ``open`` value.
  * @param {string} title Summary heading text.
- * @param {boolean} open Whether the section starts expanded.
+ * @param {boolean} open Default expanded state used until the user toggles this section.
+ * @param {string} [key] Optional persistence key; defaults to ``title``.
  * @returns {{ details: HTMLDetailsElement, body: HTMLDivElement, summary: HTMLElement }} Built shell.
  */
-export function createFoldSection(title, open) {
+export function createFoldSection(title, open, key = title) {
   const details = document.createElement("details");
   details.className = "ctrl-group ctrl-fold";
-  details.open = open;
+  const initialOpen = foldState.has(key) ? Boolean(foldState.get(key)) : open;
+  details.open = initialOpen;
+
+  // Setting details.open = true queues an async "toggle" event in browsers; compare
+  // against lastOpen so only real user toggles are written into foldState.
+  let lastOpen = initialOpen;
+  details.addEventListener("toggle", () => {
+    if (details.open === lastOpen) return;
+    lastOpen = details.open;
+    saveFoldState(key, details.open);
+  });
 
   const summary = document.createElement("summary");
   summary.className = "ctrl-fold-summary";
@@ -203,7 +272,7 @@ export function inspectLayerTree(host, control, ctx, cleanups) {
    */
   function buildNode(node) {
     const visibleChildren = Array.from(node.children).filter((c) => !isInternalNode(c));
-    const info = describeLayerNode(node);
+    const info = describeLayerNode(node, control.type);
 
     const row = document.createElement("div");
     row.className = "layer-row";
@@ -255,6 +324,51 @@ export function inspectLayerTree(host, control, ctx, cleanups) {
     return group;
   }
 
+  /**
+   * Build a synthetic collapsible group row (e.g. "Dynamic" or "Assembly markings")
+   * with a master visibility checkbox controlling every direct child node.
+   * @param {string} title Group display label.
+   * @param {string} badgeText Monospace role badge.
+   * @param {Element[]} nodes Elements toggled together by the group checkbox.
+   * @returns {HTMLDetailsElement} Collapsible branch element.
+   */
+  function buildGroupBranch(title, badgeText, nodes) {
+    const grp = document.createElement("details");
+    grp.className = "layer-branch";
+    grp.open = true;
+    const grpSummary = document.createElement("summary");
+    grpSummary.className = "layer-branch-summary";
+    const headerRow = document.createElement("div");
+    headerRow.className = "layer-row";
+    const headerChk = document.createElement("input");
+    headerChk.type = "checkbox";
+    headerChk.checked = nodes.some((n) => !n.classList.contains("studio-hidden-layer"));
+    const childrenWrap = document.createElement("div");
+    childrenWrap.className = "layer-children";
+    listen(headerChk, "click", (ev) => ev.stopPropagation(), cleanups);
+    listen(headerChk, "change", () => {
+      for (const n of nodes) n.classList.toggle("studio-hidden-layer", !headerChk.checked);
+      for (const box of Array.from(childrenWrap.querySelectorAll('input[type="checkbox"]'))) {
+        if (box instanceof HTMLInputElement) box.checked = headerChk.checked;
+      }
+      headerRow.classList.toggle("is-hidden", !headerChk.checked);
+    }, cleanups);
+    headerRow.classList.toggle("is-hidden", !headerChk.checked);
+    const headerName = document.createElement("span");
+    headerName.className = "layer-name";
+    headerName.textContent = title;
+    const headerTag = document.createElement("code");
+    headerTag.className = "layer-tag";
+    headerTag.textContent = badgeText;
+    headerRow.append(headerChk, headerName, headerTag);
+    grpSummary.append(headerRow);
+    for (const n of nodes) childrenWrap.append(buildNode(n));
+    grp.append(grpSummary, childrenWrap);
+    return grp;
+  }
+
+  // Group top-level children into the canonical 3-layer stack:
+  // Background -> Dynamic -> Overlay.
   const rootChildren = Array.from(control.el.children).filter((c) => !isInternalNode(c));
   if (rootChildren.length === 0) {
     const empty = document.createElement("div");
@@ -262,9 +376,26 @@ export function inspectLayerTree(host, control, ctx, cleanups) {
     empty.textContent = "No child layers inside this control.";
     tree.append(empty);
   } else {
-    for (const child of rootChildren) {
-      tree.append(buildNode(child));
+    const bgNodes = rootChildren.filter((c) => c.classList.contains("gp-layer-bg"));
+    const overlayNodes = rootChildren.filter((c) => c.classList.contains("gp-layer-overlay"));
+    const middleNodes = rootChildren.filter(
+      (c) => !c.classList.contains("gp-layer-bg") && !c.classList.contains("gp-layer-overlay")
+    );
+
+    for (const bg of bgNodes) tree.append(buildNode(bg));
+
+    if (middleNodes.length > 0) {
+      if (
+        control.type === "static_artwork" ||
+        (middleNodes.length === 1 && middleNodes[0].classList.contains("gp-layer-dynamic"))
+      ) {
+        for (const n of middleNodes) tree.append(buildNode(n));
+      } else {
+        tree.append(buildGroupBranch("Dynamic", ".gp-layer-dynamic", middleNodes));
+      }
     }
+
+    for (const ov of overlayNodes) tree.append(buildNode(ov));
   }
 
   // Include sibling .gp-strip markings when mounted inside a .gp-assembly.
@@ -274,42 +405,150 @@ export function inspectLayerTree(host, control, ctx, cleanups) {
       (c) => c.classList.contains("gp-strip") && !isInternalNode(c)
     );
     if (strips.length > 0) {
-      const grp = document.createElement("details");
-      grp.className = "layer-branch";
-      grp.open = true;
-      const grpSummary = document.createElement("summary");
-      grpSummary.className = "layer-branch-summary";
-      const headerRow = document.createElement("div");
-      headerRow.className = "layer-row";
-      const headerChk = document.createElement("input");
-      headerChk.type = "checkbox";
-      headerChk.checked = strips.some((s) => !s.classList.contains("studio-hidden-layer"));
-      listen(headerChk, "click", (ev) => ev.stopPropagation(), cleanups);
-      listen(headerChk, "change", () => {
-        for (const s of strips) s.classList.toggle("studio-hidden-layer", !headerChk.checked);
-        for (const box of Array.from(childrenWrap.querySelectorAll('input[type="checkbox"]'))) {
-          if (box instanceof HTMLInputElement) box.checked = headerChk.checked;
-        }
-      }, cleanups);
-      const headerName = document.createElement("span");
-      headerName.className = "layer-name";
-      headerName.textContent = "Assembly markings";
-      const headerTag = document.createElement("code");
-      headerTag.className = "layer-tag";
-      headerTag.textContent = ".gp-strip";
-      headerRow.append(headerChk, headerName, headerTag);
-      grpSummary.append(headerRow);
-
-      const childrenWrap = document.createElement("div");
-      childrenWrap.className = "layer-children";
-      for (const s of strips) childrenWrap.append(buildNode(s));
-      grp.append(grpSummary, childrenWrap);
-      tree.append(grp);
+      tree.append(buildGroupBranch("Assembly markings", ".gp-strip", strips));
     }
   }
 
   cleanups.push(() => ctx.stage.setHoverElement(null));
   body.append(tree);
+  host.append(details);
+}
+
+const ELEVATION_TYPES = new Set([
+  "button",
+  "rocker",
+  "switch",
+  "lamp",
+  "screen",
+  "fixed_display",
+  "static_artwork",
+]);
+
+/**
+ * Render the universal signed Elevation (`--gp-elevation`) section for
+ * elevation-capable primitives (plus shaft shadow controls for ``switch``).
+ * @param {HTMLElement} host Container where the Elevation section is appended.
+ * @param {MountedStudioControl} control Selected control record.
+ * @param {InspectorContext} ctx Inspector context with stage bridge.
+ * @param {Array<() => void>} cleanups Disposer list drained on unselect.
+ */
+export function inspectElevation(host, control, ctx, cleanups) {
+  if (!ELEVATION_TYPES.has(control.type)) return;
+  if (control.type === "switch") {
+    inspectProperties(
+      host,
+      "Elevation",
+      [
+        ["Base elevation", "--gp-elevation", "1", -2, 2, 0.05],
+        ["Shaft elevation", "--gp-shaft-elevation", "2.5", 0, 5, 0.1],
+        ["Shaft light X", "--gp-shaft-light-x", "0.25", -1, 1, 0.02],
+        ["Elevation unit", "--gp-elevation-unit", ""],
+      ],
+      control,
+      ctx,
+      cleanups,
+      {
+        collapsible: true,
+        open: false,
+        refresh: () => {
+          void ctx.stage.refreshLighting(control.el);
+        },
+      }
+    );
+    return;
+  }
+  const defaultElev = control.type === "button" || control.type === "rocker" ? "1" : "0";
+  inspectProperties(
+    host,
+    "Elevation",
+    [
+      ["Elevation", "--gp-elevation", defaultElev, -2, 2, 0.05],
+      ["Elevation unit", "--gp-elevation-unit", ""],
+    ],
+    control,
+    ctx,
+    cleanups,
+    { collapsible: true, open: false }
+  );
+}
+
+const WEATHERING_TYPES = new Set([
+  "button",
+  "rocker",
+  "switch",
+  "selector",
+  "encoder",
+  "dial",
+  "lamp",
+  "static_artwork",
+]);
+
+const WEATHERING_DEFAULT_ON = new Set([
+  "button",
+  "rocker",
+  "switch",
+  "selector",
+  "encoder",
+  "dial",
+]);
+
+/**
+ * Render the universal Weathering (`--gp-wear`) section so any surface can
+ * subscribe to panel weathering, pick its blend mode/texture, and tune tile size.
+ * @param {HTMLElement} host Container where the Weathering section is appended.
+ * @param {MountedStudioControl} control Selected control record.
+ * @param {InspectorContext} ctx Inspector context with stage bridge.
+ * @param {Array<() => void>} cleanups Disposer list drained on unselect.
+ */
+export function inspectWeathering(host, control, ctx, cleanups) {
+  if (!WEATHERING_TYPES.has(control.type)) return;
+  const defaultWear = WEATHERING_DEFAULT_ON.has(control.type) ? "0.35" : "0";
+  const { details, body } = createFoldSection("Weathering", false);
+
+  inspectProperties(
+    body,
+    "Surface Wear",
+    [
+      ["Strength", "--gp-wear", defaultWear, 0, 1, 0.05],
+      ["Blend mode", "--gp-wear-blend", "normal", undefined, undefined, undefined, ["normal", "soft-light", "overlay", "multiply", "screen"]],
+      ["Tile size", "--gp-wear-size", ""],
+    ],
+    control,
+    ctx,
+    cleanups,
+    { collapsible: false }
+  );
+
+  // Clean texture picker mapping human-readable labels to shared CSS tokens.
+  const texRow = document.createElement("label");
+  texRow.className = "ctrl-head token-row";
+  const texCap = document.createElement("span");
+  const texTok = document.createElement("code");
+  texTok.className = "token-name";
+  texTok.textContent = "--gp-wear-texture";
+  texCap.append("Texture", texTok);
+
+  const texSelect = document.createElement("select");
+  texSelect.add(new Option("Surface scratches", "var(--tex-surface-wear)"));
+  texSelect.add(new Option("Panel wear", "var(--tex-panel-wear)"));
+  texSelect.add(new Option("Key grain", "var(--tex-key-grain)"));
+
+  const computedTex = ctx.stage.getComputedStyle(control.el).getPropertyValue("--gp-wear-texture").trim();
+  const inlineTex = control.el.style.getPropertyValue("--gp-wear-texture").trim();
+  const rawTex = inlineTex || computedTex;
+  if (rawTex.includes("key_powder_coat") || rawTex.includes("--tex-key-grain")) {
+    texSelect.value = "var(--tex-key-grain)";
+  } else if (rawTex.includes("panel_metal_weathered") || rawTex.includes("--tex-panel-wear")) {
+    texSelect.value = "var(--tex-panel-wear)";
+  } else {
+    texSelect.value = "var(--tex-surface-wear)";
+  }
+  listen(texSelect, "change", () => {
+    setOverride(control, "--gp-wear-texture", texSelect.value);
+  }, cleanups);
+  texRow.append(texCap, texSelect);
+  body.append(texRow);
+
   host.append(details);
 }
 
@@ -331,7 +570,7 @@ function ensureLightingSnapshot(control, ctx) {
 
   // Pick sensible default targets when a primitive hasn't opted in yet.
   const fallbackTargets = ctx.stage.queryAll(
-    ":scope > .gp-layer-face, :scope > .gp-layer-rotor, :scope > .gp-layer-slider, :scope > .gp-layer-shaft, :scope > :is(.gp-half-a, .gp-half-b) > .gp-layer-face",
+    ":scope > .gp-layer-face, :scope > .gp-layer-dynamic, :scope > :is(.gp-half-a, .gp-half-b) > .gp-layer-face",
     control.el
   );
   const defaultTargets = fallbackTargets.length > 0 ? fallbackTargets : [control.el];
@@ -445,6 +684,173 @@ export function inspectDynamicLighting(host, control, ctx, cleanups) {
     );
   }
 
+  host.append(details);
+}
+
+const INTERACTIVE_HIT_TYPES = new Set(["button", "rocker", "switch", "selector", "encoder", "dial"]);
+
+/**
+ * Parse a CSS hit-pad length (e.g. ``"12%"``, ``"-4px"``, ``"0"``) into a numeric
+ * value and unit, defaulting unitless values to ``"%"`` for slider editing.
+ * @param {string} raw Raw CSS custom property string.
+ * @returns {{ num: number, unit: string, text: string }} Parsed slider state.
+ */
+function parseHitPad(raw) {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(-?(?:\d*\.)?\d+)([a-z%]*)$/i);
+  if (!match) return { num: 0, unit: "%", text: "0%" };
+  const num = Number(match[1]);
+  const unit = match[2] || "%";
+  return { num: Number.isFinite(num) ? num : 0, unit, text: `${num}${unit}` };
+}
+
+/**
+ * Render a universal Hit Area inspector for interactive ``.gp-layered`` controls,
+ * exposing ``--gp-hit-pad-x``, ``--gp-hit-pad-y``, and per-side overrides plus a
+ * live hit-box preview toggle in the summary row.
+ * @param {HTMLElement} host Container where the Hit Area section is appended.
+ * @param {MountedStudioControl} control Selected control record.
+ * @param {InspectorContext} ctx Inspector context with stage bridge.
+ * @param {Array<() => void>} cleanups Disposer list drained on unselect.
+ */
+export function inspectHitArea(host, control, ctx, cleanups) {
+  if (!control.el.classList.contains("gp-layered") || !INTERACTIVE_HIT_TYPES.has(control.type)) {
+    return;
+  }
+
+  const { details, body, summary } = createFoldSection("Hit Area", false);
+
+  // Summary toggle mirrors "Bounds" in Layers so authors can inspect the hit box quickly.
+  const showLabel = document.createElement("label");
+  showLabel.className = "summary-toggle";
+  const showInput = document.createElement("input");
+  showInput.type = "checkbox";
+  showInput.checked = control.el.classList.contains("show-hit-box");
+  showLabel.append(showInput, "Show hit box");
+  listen(showLabel, "click", (ev) => ev.stopPropagation(), cleanups);
+  listen(showInput, "change", () => {
+    control.el.classList.toggle("show-hit-box", showInput.checked);
+  }, cleanups);
+  summary.append(showLabel);
+
+  const ensureVisible = () => {
+    if (!showInput.checked) {
+      showInput.checked = true;
+      control.el.classList.add("show-hit-box");
+    }
+  };
+
+  /**
+   * Remove an inline override for ``prop``, restoring any initial template value.
+   * @param {string} prop CSS custom property name.
+   */
+  const clearProp = (prop) => {
+    const orig = document.createElement("div").style;
+    orig.cssText = control.initialInlineStyle || "";
+    const origVal = orig.getPropertyValue(prop);
+    if (origVal) {
+      control.el.style.setProperty(prop, origVal, orig.getPropertyPriority(prop));
+    } else {
+      control.el.style.removeProperty(prop);
+    }
+    control.overrides.delete(prop);
+  };
+
+  const css = ctx.stage.getComputedStyle(control.el);
+  const rawUniform = css.getPropertyValue("--gp-hit-pad").trim() || "0%";
+  const initX = css.getPropertyValue("--gp-hit-pad-x").trim() || rawUniform;
+  const initY = css.getPropertyValue("--gp-hit-pad-y").trim() || rawUniform;
+
+  /**
+   * Build one hit-pad slider row and return its live DOM updater.
+   * @param {HTMLElement} container Parent container for the row.
+   * @param {string} label Short human label.
+   * @param {string} prop CSS custom property name.
+   * @param {string} initial Initial CSS value string.
+   * @param {(value: string) => void} onWrite Callback fired on slider drag.
+   * @returns {(value: string) => void} Helper to sync the slider readout to ``value``.
+   */
+  const addPadSlider = (container, label, prop, initial, onWrite) => {
+    const parsed = parseHitPad(initial);
+    const row = document.createElement("label");
+    row.className = "slider-row";
+    const caption = document.createElement("span");
+    const token = document.createElement("code");
+    token.className = "token-name";
+    token.textContent = prop;
+    caption.append(label, token);
+
+    const input = document.createElement("input");
+    input.type = "range";
+    input.name = prop;
+    input.min = String(Math.min(-20, parsed.num));
+    input.max = String(Math.max(80, parsed.num));
+    input.step = "1";
+    input.value = String(parsed.num);
+
+    const output = document.createElement("code");
+    output.textContent = parsed.text;
+    let activeUnit = parsed.unit;
+
+    listen(input, "input", () => {
+      const value = `${input.value.trim()}${activeUnit}`;
+      output.textContent = value;
+      ensureVisible();
+      onWrite(value);
+    }, cleanups);
+
+    row.append(caption, input, output);
+    container.append(row);
+
+    return (value) => {
+      const next = parseHitPad(value);
+      activeUnit = next.unit;
+      input.min = String(Math.min(-20, next.num));
+      input.max = String(Math.max(80, next.num));
+      input.value = String(next.num);
+      output.textContent = next.text;
+    };
+  };
+
+  /** @type {Array<(value: string) => void>} */
+  const syncSideX = [];
+  /** @type {Array<(value: string) => void>} */
+  const syncSideY = [];
+
+  addPadSlider(body, "Horizontal", "--gp-hit-pad-x", initX, (value) => {
+    clearProp("--gp-hit-pad-left");
+    clearProp("--gp-hit-pad-right");
+    setOverride(control, "--gp-hit-pad-x", value);
+    for (const sync of syncSideX) sync(value);
+  });
+  addPadSlider(body, "Vertical", "--gp-hit-pad-y", initY, (value) => {
+    clearProp("--gp-hit-pad-top");
+    clearProp("--gp-hit-pad-bottom");
+    setOverride(control, "--gp-hit-pad-y", value);
+    for (const sync of syncSideY) sync(value);
+  });
+
+  const sidesGroup = document.createElement("div");
+  sidesGroup.className = "ctrl-sub";
+  const sidesTitle = document.createElement("h4");
+  sidesTitle.className = "ctrl-subtitle";
+  sidesTitle.textContent = "Per-side overrides";
+  sidesGroup.append(sidesTitle);
+
+  /** @type {Array<[string, string, string, Array<(value: string) => void>]>} */
+  const sideSpecs = [
+    ["Top", "--gp-hit-pad-top", css.getPropertyValue("--gp-hit-pad-top").trim() || initY, syncSideY],
+    ["Right", "--gp-hit-pad-right", css.getPropertyValue("--gp-hit-pad-right").trim() || initX, syncSideX],
+    ["Bottom", "--gp-hit-pad-bottom", css.getPropertyValue("--gp-hit-pad-bottom").trim() || initY, syncSideY],
+    ["Left", "--gp-hit-pad-left", css.getPropertyValue("--gp-hit-pad-left").trim() || initX, syncSideX],
+  ];
+  for (const [label, prop, initial, bucket] of sideSpecs) {
+    bucket.push(addPadSlider(sidesGroup, label, prop, initial, (value) => {
+      setOverride(control, prop, value);
+    }));
+  }
+
+  body.append(sidesGroup);
   host.append(details);
 }
 
@@ -605,7 +1011,7 @@ export function inspectMarkings(host, control, ctx, cleanups) {
  * @param {InspectorContext} ctx Inspector context.
  */
 export function resetSharedInspectors(control, ctx) {
-  control.el.classList.remove("show-bounds", "studio-hidden-layer");
+  control.el.classList.remove("show-bounds", "show-hit-box", "studio-hidden-layer");
   for (const node of ctx.stage.queryAll(".studio-hidden-layer", control.el)) {
     node.classList.remove("studio-hidden-layer");
   }

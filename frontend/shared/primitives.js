@@ -5,13 +5,14 @@ import {bindPointer} from "./primitives/interaction.js";
 import {display} from "./primitives/display.js";
 import {buttonHandlers} from "./primitives/button.js";
 import {rockerHandlers} from "./primitives/rocker.js";
-import {switchPositions} from "./primitives/switch.js";
+import {prepareSwitchShadow, switchPositions} from "./primitives/switch.js";
+import {prepareWeathering} from "./primitives/weathering.js";
 import {Wheel} from "./primitives/wheel.js";
 import {sync} from "./primitives/sync.js";
 
 export {sync};
 
-const contacts = new Set(["button", "rocker", "hat_4", "switch", "selector"]);
+const contacts = new Set(["button", "rocker", "switch", "selector"]);
 const outputs = new Set(["lamp", "fixed_display", "screen", "gauge_linear", "gauge_radial", "static_artwork"]);
 
 /**
@@ -34,15 +35,21 @@ export function mount(el, handlers = {}) {
     throw new RangeError("Invalid selector geometry");
   }
   const geometry = layoutMarks(el, count);
+  if (type === "switch") prepareSwitchShadow(el);
   prepareLighting(el);
-  if (wheel) return new Wheel(el, handlers);
+  if (wheel) {
+    const handle = new Wheel(el, handlers);
+    prepareWeathering(el);
+    return handle;
+  }
   const handle = display(el, geometry, handlers);
+  prepareWeathering(el);
   if (contacts.has(type) && type !== "selector") bindPointer(el, handlers);
   return handle;
 }
 
 /**
- * Wire a spring-return button or rocker, or a maintained switch.
+ * Wire a spring-return button, rocker, or 4-way switch, or a maintained 1D switch.
  * @param {HTMLElement} el Control root with a type and ID.
  * @param {(position: string) => void} send Map each physical position to an aircraft command.
  * @returns {DefaultContact} Methods for game feedback, lighting and session changes.
@@ -52,6 +59,7 @@ export function mountDefault(el, send) {
   if (type !== "button" && type !== "rocker" && type !== "switch") {
     throw new TypeError("Expected a button, rocker or switch");
   }
+  const fourWay = type === "switch" && el.dataset.gpAxis === "4way";
   const lever = type === "switch" ? switchPositions(el) : null;
   const initial = lever?.initial ?? (type === "button" ? "up" : "center");
   let held = false;
@@ -71,9 +79,12 @@ export function mountDefault(el, send) {
       if (held) momentary?.onPress?.(value, event);
     },
     onSelect(value, event) {
-      if (lever && value === null) request(lever.next());
+      if (lever && !fourWay && value === null) request(lever.next());
       else if (held && lever && typeof value === "string") request(value);
       else if (held) momentary?.onSelect?.(value, event);
+    },
+    onSwitchRelease() {
+      if (fourWay && held) request("center");
     },
     onRelease(value, event, cancelled) {
       if (!held) return;
@@ -83,7 +94,7 @@ export function mountDefault(el, send) {
   });
   if ("isMoving" in handle) throw new TypeError("Expected a contact control");
   const position = sync({
-    mode: type === "switch" ? "optimistic" : "local",
+    mode: type === "switch" && !fourWay ? "optimistic" : "local",
     initial, send,
     render: state => handle.setState({state}),
   });

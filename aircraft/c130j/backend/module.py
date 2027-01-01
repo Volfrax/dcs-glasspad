@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-from aircraft.c130j.commands import (
+from aircraft.c130j.backend.commands import (
     AP_BUTTON_COMMANDS,
     AP_WHEEL_SPECS,
     CNI_COMMANDS,
@@ -19,15 +19,15 @@ from aircraft.c130j.commands import (
     VALID_SEATS,
     normalize_ap_state,
 )
-from aircraft.c130j.display_probe import (
+from aircraft.c130j.backend.display_probe import (
     C130J_VIEWPORT_KEYS,
     DisplayProbeManager,
     ProbeGroupOutcome,
 )
-from aircraft.c130j.highlight_tracker import HighlightTracker
-from aircraft.c130j.patch import C130J_GAME_PATCH, REL_DEFS_PATH
-from aircraft.c130j.protocol import is_patched_frame, parse_cni_indication
-from aircraft.c130j.schema import PageMatchResult, PageSchemaStore
+from aircraft.c130j.backend.highlight_tracker import HighlightTracker
+from aircraft.c130j.backend.patch import C130J_GAME_PATCH, REL_DEFS_PATH
+from aircraft.c130j.backend.protocol import is_patched_frame, parse_cni_indication
+from aircraft.c130j.backend.schema import PageMatchResult, PageSchemaStore
 from backend.aircraft_base import (
     AircraftBackend,
     AircraftMetadata,
@@ -46,7 +46,7 @@ from backend.config import (
 )
 
 AIRCRAFT_ID = "c130j"
-_AIRCRAFT_ROOT = Path(__file__).resolve().parent
+_AIRCRAFT_ROOT = Path(__file__).resolve().parent.parent
 
 # Soft rational tone curve that lifts DCS's dim cnibake output (G ~ 50-60)
 # into bright cockpit green (G ~ 198-208) while pinning near-black noise to 0.

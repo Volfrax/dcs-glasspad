@@ -242,12 +242,7 @@ export function createRockerInspector() {
           ["Rest shadow", "--gp-rest-shadow", "0.06", 0, 1, 0.01],
           ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
           ["Cap fill", "--gp-cap-bg", "#8c9296"],
-          ["Texture size", "--gp-cap-tex-size", "240px 240px"],
-          ["Texture blend", "--gp-cap-blend", "multiply", undefined, undefined, undefined, ["multiply", "normal", "overlay", "screen", "soft-light"]],
-          ["Bevel top", "--gp-bevel-top", "0"],
-          ["Bevel left", "--gp-bevel-left", "0"],
-          ["Bevel right", "--gp-bevel-right", "0"],
-          ["Bevel bottom", "--gp-bevel-bottom", "0"],
+          ["Bevel", "--gp-bevel", "2.5", 0, 8, 0.1],
         ], control, ctx, cleanups);
 
         inspectBooleanAttrs(extraHost, "Behavior Attributes", [

@@ -93,14 +93,15 @@ export function createDialInspector() {
           ["Full range travel", "--gp-surface-travel", d.gpSurfaceTravel ?? "100", 1, 500],
           ["Margin per end", "--gp-dial-margin", d.gpMargin ?? "0", 0, 50, .5],
         ]);
-        if (root.querySelector(".gp-layer-drum")) group("Drum shape", [
+        if (root.querySelector(".gp-layer-dynamic")) group("Drum shape", [
           ["Side clearance", "--gp-drum-side", "3%", 0, 30, .5],
           ["End clearance", "--gp-drum-end", "1%", 0, 25, .5],
           ["End narrowing", "--gp-drum-taper", "10%", 0, 50],
           ["Curve length", "--gp-drum-curve", "21%", 0, 50],
+          ["Slot side inset", "--gp-slot-side", "9%", 0, 30, .5],
         ]);
         if (root.querySelector(".gp-drum-strip")) group("Repeating artwork", [
-          ["Repeat length", "--gp-drum-period", "12cqmax", 1, 100, .1],
+          ["Repeat length", "--gp-drum-period", "38cqmin", 1, 100, .1],
         ]);
       }
       report(control, ctx);

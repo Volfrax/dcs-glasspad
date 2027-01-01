@@ -240,7 +240,7 @@ export function bindSelector(el, geometry, handlers) {
  */
 export function rotorVectors(el) {
   const ns = "http://www.w3.org/2000/svg";
-  for (const image of el.querySelectorAll('.gp-layer-rotor img.gp-svg-layer[src$="#art"]')) {
+  for (const image of el.querySelectorAll('.gp-layer-dynamic img.gp-svg-layer[src$="#art"]')) {
     const viewport = el.ownerDocument.createElementNS(ns, "svg");
     const part = el.ownerDocument.createElementNS(ns, "use");
     // A square 100-unit canvas maps the selector's percentage pivot directly.
@@ -253,7 +253,7 @@ export function rotorVectors(el) {
     viewport.append(part);
     image.replaceWith(viewport);
   }
-  return Array.from(el.querySelectorAll(".gp-layer-rotor svg.gp-svg-layer > use"));
+  return Array.from(el.querySelectorAll(".gp-layer-dynamic svg.gp-svg-layer > use"));
 }
 
 /**

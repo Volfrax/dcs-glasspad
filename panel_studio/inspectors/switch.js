@@ -1,17 +1,31 @@
 /*
  * Panel Studio — Non-destructive ``switch`` primitive inspector.
- * Supports multiple switches per panel, axis-aware 2/3-way travel, optional
- * marking layout controls (when present), and simulated game feedback sync.
+ * Supports multiple switches per panel, axis-aware 2/3-way travel, 4-way
+ * spring-return or latch inspection, optional marking layout controls, and
+ * simulated game feedback sync.
  */
 
 import {clearOverrides, formatOverrides, listen, requireEl, restoreDataset} from "./helpers.js";
 import {createFoldSection, inspectBooleanAttrs} from "./appearance.js";
+
+/** @type {readonly SwitchPosition[]} */
+const FOUR_WAY_CYCLE = ["center", "up", "right", "down", "left"];
+
+/**
+ * Check whether a switch control uses the 4-way cardinal axis.
+ * @param {MountedStudioControl} control Switch control record.
+ * @returns {boolean} True when ``data-gp-axis="4way"``.
+ */
+function isFourWay(control) {
+  return control.el.dataset.gpAxis === "4way";
+}
 
 /**
  * @typedef {{
  *   syncMode: "local" | "optimistic" | "authoritative",
  *   delayMs: number,
  *   reject: boolean,
+ *   springReturn: boolean,
  *   gameState: string,
  *   requested: string,
  *   sync: PrimitiveSync<string> | null,
@@ -27,12 +41,16 @@ import {createFoldSection, inspectBooleanAttrs} from "./appearance.js";
 function getRuntime(control) {
   let rt = /** @type {SwitchRuntime | undefined} */ (control.runtime.sw);
   if (!rt) {
+    const fourWay = isFourWay(control);
     const horizontal = control.el.dataset.gpAxis === "horizontal";
-    const fallback = control.el.dataset.gpCenter === "true" ? "center" : (horizontal ? "right" : "down");
+    const fallback = (fourWay || control.el.dataset.gpCenter === "true")
+      ? "center"
+      : (horizontal ? "right" : "down");
     rt = {
       syncMode: "local",
       delayMs: 400,
       reject: false,
+      springReturn: fourWay,
       gameState: control.el.dataset.gpState || fallback,
       requested: "—",
       sync: null,
@@ -71,6 +89,7 @@ export function createSwitchInspector() {
    */
   function syncUiState(control, ctx) {
     const rt = getRuntime(control);
+    const fourWay = isFourWay(control);
     const state = control.el.dataset.gpState || rt.gameState;
     const choices = Array.from(ctx.panelEl.querySelectorAll("button[data-toggle-state]"));
     for (const choice of choices) {
@@ -88,7 +107,7 @@ export function createSwitchInspector() {
       { key: "control", value: control.id },
       { key: "data-gp-state", value: state },
       { key: "data-gp-axis", value: control.el.dataset.gpAxis || "vertical" },
-      { key: "positions", value: control.el.dataset.gpCenter === "true" ? "3-way" : "2-way" },
+      { key: "positions", value: fourWay ? "4-way" : (control.el.dataset.gpCenter === "true" ? "3-way" : "2-way") },
       { key: "game", value: rt.gameState, wide: true },
     ]);
   }
@@ -102,9 +121,10 @@ export function createSwitchInspector() {
     const rt = getRuntime(control);
     rt.sync?.dispose();
     clearTimers(rt);
+    const fourWay = isFourWay(control);
     const horizontal = control.el.dataset.gpAxis === "horizontal";
     const lastPos = horizontal ? "right" : "down";
-    const fallback = control.el.dataset.gpCenter === "true" ? "center" : lastPos;
+    const fallback = (fourWay || control.el.dataset.gpCenter === "true") ? "center" : lastPos;
     rt.gameState = control.el.dataset.gpState || fallback;
     rt.requested = "—";
     const handle = /** @type {StudioContactHandle} */ (control.handle);
@@ -137,6 +157,15 @@ export function createSwitchInspector() {
       const rt = getRuntime(control);
       const handle = ctx.stage.mountContact(control.el, {
         onSelect(position) {
+          if (isFourWay(control)) {
+            if (position === null) {
+              const idx = FOUR_WAY_CYCLE.findIndex(pos => pos === control.el.dataset.gpState);
+              rt.sync?.request(FOUR_WAY_CYCLE[(idx + 1) % FOUR_WAY_CYCLE.length]);
+            } else if (typeof position === "string") {
+              rt.sync?.request(position);
+            }
+            return;
+          }
           const horizontal = control.el.dataset.gpAxis === "horizontal";
           const firstPos = horizontal ? "left" : "up";
           const lastPos = horizontal ? "right" : "down";
@@ -153,6 +182,11 @@ export function createSwitchInspector() {
             rt.sync?.request(position);
           }
         },
+        onSwitchRelease() {
+          if (isFourWay(control) && rt.springReturn) {
+            rt.sync?.request("center");
+          }
+        },
       });
       control.handle = handle;
       rebuildSync(control, ctx);
@@ -164,14 +198,20 @@ export function createSwitchInspector() {
       activeCtx = ctx;
       const p = ctx.panelEl;
       const rt = getRuntime(control);
+      const fourWay = isFourWay(control);
       const horizontal = control.el.dataset.gpAxis === "horizontal";
       const firstPos = horizontal ? "left" : "up";
       const lastPos = horizontal ? "right" : "down";
-      const three = control.el.dataset.gpCenter === "true";
 
       const layout = requireEl("switch-labels", HTMLSelectElement, p);
       const align = requireEl("switch-align", HTMLSelectElement, p);
       const lines = requireEl("switch-lines", HTMLInputElement, p);
+      const travelGroup = requireEl("switch-travel-group", HTMLElement, p);
+      const fourWayGroup = requireEl("switch-4way-group", HTMLElement, p);
+      const posLinear = requireEl("switch-pos-linear", HTMLElement, p);
+      const posFourWay = requireEl("switch-pos-4way", HTMLElement, p);
+      const springOn = requireEl("sw-spring-on", HTMLButtonElement, p);
+      const springOff = requireEl("sw-spring-off", HTMLButtonElement, p);
       const twoWay = requireEl("two-way", HTMLButtonElement, p);
       const threeWay = requireEl("three-way", HTMLButtonElement, p);
       const syncMode = requireEl("sync-mode", HTMLSelectElement, p);
@@ -180,6 +220,11 @@ export function createSwitchInspector() {
       const syncExternal = requireEl("sync-external", HTMLButtonElement, p);
       const syncMs = requireEl("sync-ms", HTMLOutputElement, p);
       const extraHost = p.querySelector("[data-extra-settings]");
+
+      travelGroup.classList.toggle("hidden", fourWay);
+      fourWayGroup.classList.toggle("hidden", !fourWay);
+      posLinear.classList.toggle("hidden", fourWay);
+      posFourWay.classList.toggle("hidden", !fourWay);
 
       const assemblyCandidate = control.el.closest(".gp-assembly");
       const assembly = assemblyCandidate && ctx.stage.isEl(assemblyCandidate) ? assemblyCandidate : null;
@@ -193,13 +238,24 @@ export function createSwitchInspector() {
         lines.checked = assembly.classList.contains("with-lines");
       }
 
+      const syncSpringUi = () => {
+        springOn.classList.toggle("active", rt.springReturn);
+        springOn.setAttribute("aria-pressed", String(rt.springReturn));
+        springOff.classList.toggle("active", !rt.springReturn);
+        springOff.setAttribute("aria-pressed", String(!rt.springReturn));
+      };
+
       const syncTravelUi = () => {
+        if (fourWay) {
+          syncSpringUi();
+          return;
+        }
         const isThree = control.el.dataset.gpCenter === "true";
         twoWay.classList.toggle("active", !isThree);
         twoWay.setAttribute("aria-pressed", String(!isThree));
         threeWay.classList.toggle("active", isThree);
         threeWay.setAttribute("aria-pressed", String(isThree));
-        for (const choice of Array.from(p.querySelectorAll("button[data-toggle-state]"))) {
+        for (const choice of Array.from(posLinear.querySelectorAll("button[data-toggle-state]"))) {
           const slot = choice.getAttribute("data-toggle-slot");
           if (slot === "first") {
             choice.setAttribute("data-toggle-state", firstPos);
@@ -234,6 +290,16 @@ export function createSwitchInspector() {
       listen(lines, "change", () => {
         if (assembly) assembly.classList.toggle("with-lines", lines.checked);
       }, cleanups);
+
+      for (const springBtn of [springOn, springOff]) {
+        listen(springBtn, "click", () => {
+          rt.springReturn = springBtn === springOn;
+          syncSpringUi();
+          if (rt.springReturn && control.el.dataset.gpState !== "center") {
+            rt.sync?.request("center");
+          }
+        }, cleanups);
+      }
 
       for (const modeBtn of [twoWay, threeWay]) {
         listen(modeBtn, "click", () => {
@@ -272,17 +338,25 @@ export function createSwitchInspector() {
         rt.reject = syncReject.checked;
       }, cleanups);
       listen(syncExternal, "click", () => {
-        rt.gameState = rt.gameState === firstPos ? lastPos : firstPos;
+        if (fourWay) {
+          const idx = FOUR_WAY_CYCLE.findIndex(pos => pos === rt.gameState);
+          rt.gameState = FOUR_WAY_CYCLE[(idx + 1) % FOUR_WAY_CYCLE.length];
+        } else {
+          rt.gameState = rt.gameState === firstPos ? lastPos : firstPos;
+        }
         rt.sync?.receive(rt.gameState);
         syncUiState(control, ctx);
       }, cleanups);
 
       if (extraHost instanceof HTMLElement) {
         extraHost.replaceChildren();
-        inspectBooleanAttrs(extraHost, "Behavior Attributes", [
-          { attr: "data-gp-reverse-mouse", label: "Reverse mouse buttons" },
-          { attr: "data-gp-cancel-outside", label: "Cancel on leave" },
-        ], control, cleanups);
+        const boolAttrs = fourWay
+          ? [{ attr: "data-gp-cancel-outside", label: "Cancel on leave" }]
+          : [
+              { attr: "data-gp-reverse-mouse", label: "Reverse mouse buttons" },
+              { attr: "data-gp-cancel-outside", label: "Cancel on leave" },
+            ];
+        inspectBooleanAttrs(extraHost, "Behavior Attributes", boolAttrs, control, cleanups);
 
         const { details, body } = createFoldSection("Contract Attributes", false);
         const info = document.createElement("div");
@@ -309,11 +383,13 @@ export function createSwitchInspector() {
 
     resetControl(control, ctx) {
       clearOverrides(control);
-      control.el.classList.remove("hide-bg", "hide-shaft", "show-bounds");
+      void ctx.stage.refreshLighting(control.el);
+      control.el.classList.remove("hide-bg", "show-bounds");
       restoreDataset(control);
       const rt = getRuntime(control);
       rt.syncMode = "local";
       rt.reject = false;
+      rt.springReturn = isFourWay(control);
       rebuildSync(control, ctx);
       const handle = /** @type {StudioContactHandle} */ (control.handle);
       handle.setState({ state: rt.gameState });
