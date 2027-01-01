@@ -41,7 +41,7 @@ An expanded ICP preview in the GlassPad palette is also available at [glasspad-e
 
 ### Shared controls and artwork
 
-Every touch zone is mounted through GlassPad’s [primitive library](../../docs/UI_PRIMITIVES.md). The canvas retains the existing panel geometry, legends and instrument rendering. Shared buttons and rockers handle press and release. The switches use shared gestures with optimistic feedback, the DCS four-way switch uses the hat primitive, and all four thumbwheels use the bounded wheel engine. Tap a switch label to select a specific position or swipe the shaft one detent. The two fuel keys send a latched selection. The bracket and double-tap gestures change the local view only.
+Every touch zone is mounted through GlassPad’s [primitive library](../../docs/UI_PRIMITIVES.md). The canvas retains the existing panel geometry, legends and instrument rendering. Shared buttons and rockers handle press and release. The switches use shared gestures with optimistic feedback, the ICP Dobber uses the shared spring-return `switch` with `data-gp-axis="4way"`, and all four thumbwheels use the bounded wheel engine. Tap a switch label to select a specific position or swipe the shaft one detent. The two fuel keys send a latched selection. The bracket and double-tap gestures change the local view only.
 
 The light-grey ICP rocker skin and metal toggle SVG layers come from [the upstream examples](../_examples/frontend/). The module ships its own copies because the reference package is excluded from aircraft releases. The weathered panel and powder-coated caps continue to use the shared textures. See [control visuals](../../docs/UI_PRIMITIVE_VISUALS.md) for the layer conventions.
 
