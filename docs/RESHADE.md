@@ -121,6 +121,32 @@ def sample_displays(service=capture, seconds=3):
 
 For a standalone host, put the runtime and add-on beside its executable in an isolated directory. Import `CaptureService` from `backend.reshade` and call `sample_displays(CaptureService(find_pid=lambda: pid))` with its PID. Create the right view first to check ordering. Expect PNGs keyed by `left` and `right`. Omit the right view and the example should still return `left`. In GlassPad use the shared `capture` instance. It starts with the first subscription, rechecks the PID every 400 ms and stops after the last subscription closes.
 
+### Recover after a mission reload
+
+DCS can recreate some render targets while keeping the same process and other views alive. An ID from the previous mission can disappear even when the shared mapping is healthy. Resolve each instrument against the current catalog and keep any reference display on its own subscription.
+
+Use `subscribe_candidates` when several views are plausible and the aircraft can validate their pixels. For the fixture above, this example deliberately offers both displays to the left channel and distinguishes them by the red marker.
+
+~~~python
+def possible_displays(rows):
+    return [row.id for row in rows
+            if row.name in {"Left", "Right"} and row.age < 5
+            and (row.width, row.height) == (512, 512)]
+
+def left_marker(image):
+    offset = (8 * image.width + 8) * 4
+    blue, green, red = image.bgra[offset:offset + 3]
+    return red > 100 and red > max(blue, green)
+
+with capture.subscribe_candidates(possible_displays, left_marker) as left:
+    # In the application, keep the subscription open for the channel lifetime.
+    status, image = left.latest()
+~~~
+
+The callback supplies IDs or `Target` objects in preference order. Only one slot is used. The worker keeps the selected view across catalog reordering, drops vanished IDs and tries the next candidate on failed validation, missing, stale or unsupported data, or a readback timeout of 800 ms. After all candidates fail it releases the slot for one poll before retrying. A producer disconnect resets probe history. Other subscriptions continue independently.
+
+The validator runs on every new image. A real aircraft adapter needs evidence that distinguishes its displays, even after a page swap. A common resolution or a nonempty image alone is insufficient. If the only reliable evidence is a matching high-resolution reference, compare against a fresh reference and reject ambiguous matches. Keep expensive comparisons off the polling thread. Test by reloading a mission without exiting DCS and checking both sides against the cockpit.
+
 ### Stream integration
 
 `ViewportStreamer._capture_targets_once` in `backend/viewport_stream.py` currently resolves rectangles and crops a window. To route direct images into this path, add an optional provider **before** rectangle resolution. This is the remaining integration step.

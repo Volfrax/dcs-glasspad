@@ -3,6 +3,7 @@
 import ctypes as ct
 import sys
 import unittest
+from unittest.mock import patch
 
 if sys.platform != "win32":
     raise unittest.SkipTest("Windows shared memory reader")
@@ -17,6 +18,7 @@ from backend.reshade import (
     SLOT,
     STRIDE,
     Reader,
+    CaptureService,
     Target,
     ticks,
 )
@@ -87,3 +89,61 @@ class SlotProtocol(unittest.TestCase):
             slot = SLOT.unpack_from(self.buffer, HEADER.size + i * SLOT.size)
             self.assertEqual(slot[1], 0 if i == 3 else i + 1)
         self.assertRaises(IndexError, self.reader.poll, CHANNELS, 1)
+
+    def test_reacquire(self):
+        """Discard stale IDs, reject blank probes and preserve healthy peers."""
+
+        service = CaptureService(find_pid=lambda: 42)
+        with patch("threading.Thread.start"):
+            display = service.subscribe_candidates(
+                lambda rows: [Target(r.id, 1) for r in rows],
+                lambda image: image.bgra[0] == 7,
+            )
+            peer = service.subscribe(lambda rows: 8, lambda image: True)
+
+        def poll(*ids):
+            row = self.reader.catalog()[0]
+            display._poll(self.reader, [row._replace(id=i) for i in ids])
+
+        def publish(key, pixel):
+            self.buffer[BASE] = bytes([pixel])
+            self.publish(0, Target(key, 1), ticks())
+
+        poll(7)
+        publish(7, 7)
+        poll(7)
+        self.assertEqual(display.latest()[0], "ready")
+        peer._poll(self.reader, [])
+        self.publish(1, Target(8), ticks())
+        peer._poll(self.reader, [])
+        old_peer = peer.latest()[1]
+
+        poll(20, 23)
+        self.assertEqual(display.latest(), ("waiting", None))
+        publish(20, 0)
+        poll(20, 23)
+        self.assertEqual(display.latest(), ("rejected", None))
+        poll(20, 23)
+        publish(23, 7)
+        poll(20, 23)
+        self.assertEqual(display.latest()[0], "ready")
+        poll(20, 23, 25)
+        self.assertEqual(self.reader.requests[0][1], Target(23, 1))
+        self.assertIs(peer.latest()[1], old_peer)
+        poll()
+        self.assertIsNone(display.latest()[1])
+        display._offline()
+        with patch("backend.reshade.time.monotonic", return_value=1):
+            poll(40, 41)
+        with patch("backend.reshade.time.monotonic", return_value=2):
+            poll(40, 41)
+            poll(40, 41)
+        self.assertEqual(self.reader.requests[0][1], Target(41, 1))
+        self.publish(0, Target(41, 1), ticks(), 3)
+        poll(41)
+        poll(41)
+        self.assertEqual(self.reader.requests[0][1], Target(0))
+        poll(41)
+        self.assertEqual(self.reader.requests[0][1], Target(41, 1))
+        display.close()
+        peer.close()

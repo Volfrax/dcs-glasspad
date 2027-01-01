@@ -241,6 +241,20 @@ class CaptureService:
         self.clients = {}
         self.thread = None
 
+    def subscribe_candidates(self, candidates, validate):
+        """Try replacement views independently after mission or device changes.
+
+        Args:
+            candidates: Callable returning a finite ordered iterable of plausible
+                IDs or Targets from the current catalog for this instrument.
+            validate: Aircraft-specific image check. Only accepted frames reach
+                subscribers. Reject ambiguous images, including during reloads.
+
+        Returns:
+            A subscription using one slot regardless of the number of candidates.
+        """
+        return self.subscribe(_Candidates(candidates), validate)
+
     def subscribe(self, select, validate):
         """Reserve one channel and return a context-managed subscription.
 
@@ -288,7 +302,7 @@ class CaptureService:
                                 reader.close()
                                 reader = None
                             for client in active.values():
-                                client.result = ("offline", None)
+                                client._offline()
                         if pid and reader is None:
                             reader = Reader(pid)
                     if reader:
@@ -305,11 +319,61 @@ class CaptureService:
                         reader.close()
                         reader = None
                     for client in active.values():
-                        client.result = ("offline", None)
+                        client._offline()
                 time.sleep(max(0.001, self.interval - (time.monotonic() - start)))
         finally:
             if reader:
                 reader.close()
+
+
+class _Candidates:
+    """Keep a verified view across reordering and rotate past failed probes."""
+
+    def __init__(self, candidates):
+        self.candidates = candidates
+        self.current = None
+        self.tried = set()
+        self.deadline = 0.0
+
+    def reset(self):
+        """IDs are scoped to a single producer lifetime."""
+        self.current = None
+        self.tried.clear()
+
+    def __call__(self, rows):
+        """Never request a disappeared ID, even if an adapter cached it."""
+        live = {row.id for row in rows}
+        choices = []
+        for value in self.candidates(rows):
+            target = Target(value) if isinstance(value, int) else value
+            if target.id in live and target not in choices:
+                choices.append(target)
+        if not choices:
+            self.reset()
+            return None
+        if self.current not in choices:
+            self.tried.intersection_update(choices)
+            if len(self.tried) == len(choices):
+                # Release even a single stuck target for one poll. Retrying
+                # the same ID without a release reuses its failed generation.
+                self.reset()
+                return None
+            self.current = next(t for t in choices if t not in self.tried)
+            self.deadline = time.monotonic() + 0.8
+        return self.current
+
+    def observe(self, status):
+        """Allow asynchronous GPU readback to settle without blocking peers."""
+        if self.current is None:
+            return
+        if status == "ready":
+            self.tried.clear()
+            self.deadline = time.monotonic() + 0.8
+        elif status in ("rejected", "missing", "unsupported", "failed", "stale") or (
+            time.monotonic() >= self.deadline
+        ):
+            self.tried.add(self.current)
+            self.current = None
 
 
 class Subscription:
@@ -322,6 +386,12 @@ class Subscription:
         self.select, self.validate = select, validate
         self.result = ("offline", None)
 
+    def _offline(self):
+        """Discard probe history when a producer disappears or changes PID."""
+        self.result = ("offline", None)
+        if isinstance(self.select, _Candidates):
+            self.select.reset()
+
     def _poll(self, reader, rows):
         """Isolate module errors and stale selections to this instrument."""
         try:
@@ -329,6 +399,8 @@ class Subscription:
             status, image = reader.poll(self.index, target)
             if image and not self.validate(image):
                 status, image = "rejected", None
+            if isinstance(self.select, _Candidates):
+                self.select.observe(status)
             if status != "unchanged":
                 self.result = status, image
         except Unavailable:
