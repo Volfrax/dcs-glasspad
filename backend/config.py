@@ -194,6 +194,8 @@ class RuntimeSettings:
     vdd_strip_height: int = DEFAULT_VDD_STRIP_HEIGHT
     display_export_live_feed: bool = False
     display_export_live_feed_fps: int = DEFAULT_LIVE_FEED_FPS
+    tablet_usb: bool = False
+    tablet_ip: str = ""
     default_aircraft: str = ""
     config_path: Path | None = None
 
@@ -511,6 +513,8 @@ def load_runtime_settings(config_path: Path | None = None) -> RuntimeSettings:
         display_export_live_feed_fps=_parse_bounded_int(
             parser, "display_export", "live_feed_fps", DEFAULT_LIVE_FEED_FPS, min_value=1, max_value=60
         ),
+        tablet_usb=parser.getboolean("server", "tablet_usb", fallback=False),
+        tablet_ip=parser.get("server", "tablet_ip", fallback="").strip(),
         default_aircraft=default_aircraft,
         config_path=target,
     )

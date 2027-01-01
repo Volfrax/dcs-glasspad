@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from backend import dcs_manager as manager
-from backend.screen_capture import Win32DcsCapturer
+from backend.screen_capture import ViewportRect, Win32DcsCapturer
 from backend.viewport_stream import encode_bgra_to_png
 from backend.vdd_manager import enumerate_monitors
 
@@ -22,6 +22,14 @@ def plan(monitors):
     if not main:
         raise ValueError("Primary display not found")
     w, h = main.width, main.height
+    # Prefer the dedicated strip when DCS clamps a window to the Windows desktop.
+    # Match the entire extended desktop even when the tile is smaller than the strip.
+    for m in monitors:
+        if (m.is_vdd and not m.is_primary and m.x == 0 and m.y == h
+                and m.width == w and m.height >= 240):
+            tile = min(512, m.height, w // 3)
+            return dict(width=w, height=h, tile=tile, origin=[0, 0],
+                        canvas=[w, h + m.height], strip=[0, h], horizontal=True)
     tile = min(512, h // 3, w // 3)
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         x, y = min(0, dx * tile), min(0, dy * tile)
@@ -99,10 +107,18 @@ def crop_tiles(frame, cfg):
     x, y = cfg["strip"]
     size = cfg["tile"]
     data = frame.frame_buffer
+    import numpy as np
+
+    # A mapped frame expires at callback return. Copy once into owned storage.
+    output = bytearray(3 * size * size * 4)
+    tiles = np.frombuffer(output, dtype=np.uint8).reshape(3, size, size, 4)
     if cfg["horizontal"]:
-        return b"".join(data[y:y+size, i:i+size].copy().tobytes()
-                        for i in range(x, x+3*size, size))
-    return data[y:y+3*size, x:x+size].copy().tobytes()
+        for i, tile in enumerate(tiles):
+            start = x + i * size
+            tile[:] = data[y:y+size, start:start+size]
+    else:
+        tiles.reshape(3*size, size, 4)[:] = data[y:y+3*size, x:x+size]
+    return output
 
 
 def mfd_insets(pixels, size):
@@ -116,6 +132,15 @@ def mfd_insets(pixels, size):
         yield 0 if not pad or any(edge[:, :, :3].max() > 30 for edge in border) else pad
 
 
+def tile_changes(previous, pixels):
+    if previous is None:
+        return (True, True, True)
+    block = len(pixels) // 3
+    view = memoryview(pixels)
+    return tuple(not previous.startswith(view[i:i+block], i)
+                 for i in range(0, len(pixels), block))
+
+
 class WindowStrip:
     """Capture one window, including occluded and off-desktop pixels. Never grab the desktop."""
 
@@ -124,14 +149,20 @@ class WindowStrip:
 
         self.latest = None
         self.ready = threading.Event()
+        self.counts = (0, 0, 0, 0)
         self.closed = False
         self.started = time.monotonic()
         capture = WindowsCapture(window_hwnd=hwnd, cursor_capture=False, draw_border=False,
-                                 minimum_update_interval=max(14, 440 // fps))
+                                 minimum_update_interval=max(8, 440 // fps))
 
         @capture.event
         def on_frame_arrived(frame, control):
-            self.latest = (time.monotonic(), crop_tiles(frame, cfg))
+            stamp = time.monotonic()
+            pixels = crop_tiles(frame, cfg)
+            if pixels is not None:
+                changes = tile_changes(self.latest[1] if self.latest else None, pixels)
+                self.counts = tuple(a+b for a,b in zip(self.counts, (1, *changes)))
+            self.latest = (stamp, pixels)
             self.ready.set()
 
         @capture.event
@@ -164,6 +195,89 @@ class WindowStrip:
             self.latest = None
 
 
+class VirtualStrip:
+    """Sample only the dedicated export area. Fall back to WGC on overlap."""
+
+    def __init__(self, capture, hwnd, pid, cfg, fps):
+        self.capture, self.hwnd, self.pid = capture, hwnd, pid
+        self.cfg, self.fps = cfg, fps
+        self.rect = ViewportRect(*cfg["strip"], 3*cfg["tile"], cfg["tile"])
+        self.started = time.monotonic()
+        self.closed = False
+        self.fallback = None
+        self.counts = (0, 0, 0, 0)
+        self.precise = ctypes.windll.winmm.timeBeginPeriod(1) == 0
+
+    def clear(self, rect=None):
+        # Check the complete z-order above DCS as well as point ownership.
+        user = ctypes.windll.user32
+        hwnd = ctypes.c_void_p(self.hwnd)
+        rect = rect or self.rect
+        if user.IsIconic(hwnd) or not user.IsWindowVisible(hwnd):
+            return False
+        pos = ctypes.wintypes.POINT()
+        client = ctypes.wintypes.RECT()
+        if (not user.ClientToScreen(hwnd, ctypes.byref(pos)) or pos.x or pos.y
+                or not user.GetClientRect(hwnd, ctypes.byref(client))
+                or [client.right, client.bottom] != self.cfg["canvas"]
+                or self.capture.is_rect_occluded(rect, self.pid)):
+            return False
+        above = user.GetWindow
+        above.restype = ctypes.wintypes.HWND
+        bounds = ctypes.wintypes.RECT()
+        for _ in range(256):
+            other = above(hwnd, 3)  # GW_HWNDPREV
+            if not other:
+                return True
+            hwnd = ctypes.c_void_p(other)
+            if not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd):
+                continue
+            if not user.GetWindowRect(hwnd, ctypes.byref(bounds)):
+                return False
+            if (bounds.left < rect.right and bounds.right > rect.x and
+                    bounds.top < rect.bottom and bounds.bottom > rect.y):
+                return False
+        return False
+
+    def read(self, previous):
+        import numpy as np
+
+        rect = self.rect
+        # Some topmost overlays extend a one-pixel border past the primary.
+        if not self.clear(rect):
+            rect = ViewportRect(rect.x, rect.y+1, rect.width, rect.height-1)
+        raw = self.capture.capture_rect_bgra(rect) if self.clear(rect) else None
+        if raw and self.clear(rect):
+            if self.fallback:
+                self.fallback.close()
+                self.fallback = None
+            n = self.rect.height
+            rows = np.frombuffer(raw, np.uint8).reshape(rect.height, 3, n, 4)
+            pixels = bytearray(3*n*n*4)
+            tiles = np.frombuffer(pixels, np.uint8).reshape(3, n, n, 4)
+            tiles[:, n-rect.height:] = rows.swapaxes(0, 1)
+            self.counts = tuple(a+b for a,b in zip(self.counts, (1,*tile_changes(previous,pixels))))
+            return time.monotonic(), pixels
+        if not self.fallback:
+            try:
+                self.fallback = WindowStrip(self.hwnd, self.cfg, self.fps)
+                self.started = self.fallback.started
+            except Exception:
+                self.closed = True
+                return None
+        self.closed = self.fallback.closed
+        self.counts = self.fallback.counts
+        return self.fallback.read(previous)
+
+    def close(self):
+        if self.fallback:
+            self.fallback.close()
+            self.fallback = None
+        if self.precise:
+            ctypes.windll.winmm.timeEndPeriod(1)
+            self.precise = False
+
+
 class InstrumentFeed:
     def __init__(self, folder, fps=30):
         self.folder = Path(folder)
@@ -175,6 +289,11 @@ class InstrumentFeed:
         self.insets = (0, 0)
         self.cached = None
         self.next_check = 0
+        self.compact = False
+        self.changed_tiles = ()
+        self.jpeg_remaining = 0
+        self.jpeg_available = True
+        self.last_png_size = 0
 
     def close(self):
         if self.session:
@@ -227,7 +346,13 @@ class InstrumentFeed:
         if self.source != (hwnd, pid, cfg):
             self.close()
             try:
-                self.session = WindowStrip(hwnd, cfg, self.fps)
+                if (cfg["horizontal"] and cfg["origin"] == [0, 0]
+                        and any(m.is_vdd and not m.is_primary and [m.x, m.y] == cfg["strip"]
+                                and m.width >= cfg["tile"]*3 and m.height >= cfg["tile"]
+                                for m in enumerate_monitors())):
+                    self.session = VirtualStrip(self.capture, hwnd, pid, cfg, self.fps)
+                else:
+                    self.session = WindowStrip(hwnd, cfg, self.fps)
             except Exception:  # native binding also raises plain Exception on HWND teardown
                 logger.warning("Could not start Windows Graphics Capture", exc_info=True)
                 return "CHECK WINDOW CAPTURE"
@@ -245,10 +370,46 @@ class InstrumentFeed:
         if self.previous == pixels:
             self.previous = pixels
             return "unchanged"
-        self.previous = pixels
         size = cfg["tile"]
+        self.changed_tiles = tile_changes(self.previous, pixels)
+        self.previous = pixels
         self.insets = tuple(mfd_insets(pixels, size))
-        return encode_bgra_to_png(size, size*3, pixels)
+        if self.compact and size > 320:
+            # Send a lighter strip only when the last frame took too long to deliver.
+            # Black backgrounds and fine text compress well as a palette PNG.
+            try:
+                from io import BytesIO
+                from PIL import Image
+                image = Image.frombytes("RGB", (size, size*3), bytes(pixels), "raw", "BGRX")
+                image = image.resize((320, 960), Image.Resampling.BILINEAR)
+                image = image.quantize(128, method=Image.Quantize.FASTOCTREE, dither=0)
+                output = BytesIO()
+                image.save(output, format="PNG", compress_level=2)
+                self.insets = tuple(round(x*320/size) for x in self.insets)
+                return output.getvalue()
+            except ImportError:
+                pass  # Pillow is optional on minimal installations.
+        # Dense sensor video can exceed the USB frame budget. Keep full
+        # resolution and 4:4:4 text edges, and periodically retry lossless PNG.
+        if self.jpeg_remaining and self.jpeg_available:
+            self.jpeg_remaining -= 1
+            try:
+                import cv2
+                import numpy as np
+                image = np.frombuffer(pixels, np.uint8).reshape(size*3, size, 4)
+                params = [cv2.IMWRITE_JPEG_QUALITY, 90, cv2.IMWRITE_JPEG_SAMPLING_FACTOR,
+                          cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444]
+                ok, encoded = cv2.imencode(".jpg", image, params)
+                if ok:
+                    if encoded.nbytes < 95000:
+                        self.jpeg_remaining = 0
+                    return encoded.tobytes()
+            except Exception:
+                logger.debug("Optional USB JPEG encoder unavailable", exc_info=True)
+            self.jpeg_available = False
+        png = encode_bgra_to_png(size, size*3, pixels, fast_rows=True)
+        self.last_png_size = len(png)
+        return png
 
 
 def describe(folder, lang):

@@ -10,6 +10,9 @@ least one client is watching.
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import sys
+from functools import lru_cache
 import logging
 import struct
 import time
@@ -39,12 +42,50 @@ def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
 
 
+@lru_cache(maxsize=1)
+def _native_deflate():
+    """Use the optional libdeflate shipped by Windows Conda, if available."""
+    path = Path(sys.base_prefix) / "Library" / "bin" / "deflate.dll"
+    if sys.platform != "win32" or not path.is_file():
+        return None
+    try:
+        lib = ctypes.CDLL(str(path))
+        ptr, size = ctypes.c_void_p, ctypes.c_size_t
+        lib.libdeflate_alloc_compressor.argtypes = [ctypes.c_int]
+        lib.libdeflate_alloc_compressor.restype = ptr
+        lib.libdeflate_free_compressor.argtypes = [ptr]
+        lib.libdeflate_free_compressor.restype = None
+        lib.libdeflate_zlib_compress.argtypes = [ptr, ptr, size, ptr, size]
+        lib.libdeflate_zlib_compress.restype = size
+        return lib
+    except (OSError, AttributeError):
+        return None
+
+
+def _compress_rows(rows):
+    """Compress contiguous NumPy rows with independent per-call state."""
+    lib = _native_deflate()
+    compressor = lib.libdeflate_alloc_compressor(1) if lib else None
+    if compressor:
+        try:
+            # Dense images which exceed this buffer fall back to standard zlib.
+            output = ctypes.create_string_buffer(rows.nbytes + 65536)
+            used = lib.libdeflate_zlib_compress(
+                compressor, rows.ctypes.data, rows.nbytes, output, len(output))
+            if used:
+                return output[:used]
+        finally:
+            lib.libdeflate_free_compressor(compressor)
+    return zlib.compress(memoryview(rows).cast("B"), level=1)
+
+
 def encode_bgra_to_png(
     width: int,
     height: int,
     bgra: bytes | bytearray,
     *,
     tone_lut: bytes | None = None,
+    fast_rows: bool = False,
 ) -> bytes:
     """Encode a top-down 32-bit BGRA buffer into a lossless RGB PNG image.
 
@@ -52,6 +93,7 @@ def encode_bgra_to_png(
         width: Image width in pixels.
         height: Image height in pixels.
         bgra: Raw top-down BGRA bytes of length ``width * height * 4``.
+        fast_rows: Use NumPy to pack high-rate captures in one allocation.
         tone_lut: Optional 256-byte lookup table applied via ``bytes.translate()``
             to brighten dim cockpit viewport exports.
 
@@ -62,18 +104,27 @@ def encode_bgra_to_png(
     if len(bgra) != n_px * 4:
         raise ValueError(f"Expected {n_px * 4} BGRA bytes for {width}x{height}, got {len(bgra)}")
 
-    src = bytes(bgra)
+    src = bgra if fast_rows else bytes(bgra)
     if tone_lut is not None and len(tone_lut) == 256:
         src = src.translate(tone_lut)
 
-    rgb = bytearray(n_px * 3)
-    rgb[0::3] = src[2::4]
-    rgb[1::3] = src[1::4]
-    rgb[2::3] = src[0::4]
+    if fast_rows:
+        import numpy as np
+        channels = np.frombuffer(src, dtype=np.uint8).reshape(height, width, 4)
+        rows = np.empty((height, 1 + width * 3), dtype=np.uint8)
+        rows[:, 0] = 0
+        for channel in range(3):
+            rows[:, channel+1::3] = channels[:, :, 2-channel]
+        compressed = _compress_rows(rows)
+    else:
+        rgb = bytearray(n_px * 3)
+        rgb[0::3] = src[2::4]
+        rgb[1::3] = src[1::4]
+        rgb[2::3] = src[0::4]
 
-    stride = width * 3
-    raw_rows = b"".join(b"\x00" + bytes(rgb[row * stride : (row + 1) * stride]) for row in range(height))
-    compressed = zlib.compress(raw_rows, level=1)
+        stride = width * 3
+        raw_rows = b"".join(b"\x00" + bytes(rgb[row * stride : (row + 1) * stride]) for row in range(height))
+        compressed = zlib.compress(raw_rows, level=1)
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (

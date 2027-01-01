@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GlassPad USB 监测</title>
+<style>
+*{box-sizing:border-box}body{font:17px/1.6 system-ui;background:#0b141b;color:#e9f1f7;margin:0}main{max-width:940px;margin:8vh auto;padding:25px}header{color:#7dddd0;letter-spacing:3px;font-weight:600;font-size:14px}h1{font-size:30px;line-height:1.4}p,footer{color:#aac0ce}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:30px 0}article{background:#142531;border:1px solid #354453;border-radius:15px;padding:20px;font-size:15px}strong{font-size:38px;display:block;color:#7dddd0;font-weight:500;font-variant-numeric:tabular-nums}footer{border-top:1px solid #354453;margin-top:45px;padding-top:18px;font-size:15px}code{color:white}
+</style><main><header>DCS GLASSPAD　/　USB</header>
+<h1 id="status">正在检查 USB 连接…</h1><p id="desc"></p>
+<section><article>往返延迟中位数 · ms<strong id="delay">—</strong></article><article>往返延迟 P95 · ms<strong id="tail">—</strong></article><article><span id="caption">合并图像解码</span> · 帧/秒<strong id="frames">—</strong></article><article>视频请求 · 次/秒<strong id="rate">—</strong></article><article>左 MFD 更新 · 帧/秒<strong id="left">—</strong></article><article>右 MFD 更新 · 帧/秒<strong id="right">—</strong></article></section>
+<p id="game"></p><p id="source"></p><p id="timing"></p>
+<footer>延迟来自电脑与 iPad 接收脚本之间最近 30 次握手，不含屏幕显示耗时。新版按最近 10 秒内浏览器完成解码并请求下一帧的次数计算帧率，旧版按图像传输大小估算，静止画面不重复计数。左右屏分别统计解码后有像素变化的画面。仅统计 USB，建议只开一个面板。<br>再次使用时在 a-Shell mini 运行 <code>python3 ~/Documents/gp.py</code>。</footer></main>
+<script>
+const set=(key,value)=>document.getElementById(key).textContent=value;
+let historyData=[];
+async function poll(){
+ try{
+ const [s,g]=await Promise.all(['/api/usb','/api/health'].map(async p=>(await fetch(p,{cache:'no-store'})).json()));
+ const panels=s.panels ?? s.streams;
+ set('caption',s.panels===undefined?'变化画面估算':'合并图像解码');
+ const good=s.state==='USB', t=performance.now(), samples=s.rtt_ms.slice(-30).sort((a,b)=>a-b);
+ set('status',good?(panels?'USB 面板已连接':'iPad 接收端已连接'):s.state.startsWith('Connect one')?'等待 USB 设备':'等待 iPad 接收端');
+ if(s.state==='idle')set('status','USB 未启用');
+ if(s.state==='Apple service unavailable')set('status','请在电脑上打开 Apple 设备');
+ set('desc',good?'已通过 USB 传输 '+(s.bytes/1048576).toFixed(2)+' MB，当前连接数 '+s.streams:s.state.startsWith('Connect one')?'请连接一台已解锁的 iPad，并检查 Apple 设备应用是否识别。':'保持 Apple 设备运行，在 iPad 打开 a-Shell mini 并运行接收脚本。');
+ set('game',g.connected?'DCS 已连接　·　'+g.dcs_aircraft+'　·　目标 '+g.instrument_fps_target+' 帧/秒':'等待 DCS 飞行数据，进入任务并解除暂停后再测试帧率。');
+ if(historyData.length && (historyData[0].s.capture_mode!==s.capture_mode||historyData[0].s.session!==s.session||historyData[0].fps!==g.instrument_fps_target))historyData=[];
+ if(!good||!panels||!g.connected)historyData=[];
+ else historyData.push({t,s,fps:g.instrument_fps_target});
+ while(historyData.length>11)historyData.shift();
+ for(const [id,q] of [['delay',.5],['tail',.95]])set(id,good&&samples.length?samples[Math.ceil(samples.length*q)-1].toFixed(2):'—');
+ const a=historyData[0];
+ for(const [id,k] of [['frames','frames'],['rate','video_requests']])set(id,a&&t-a.t>1500?Math.max(0,(s[k]-a.s[k])*1000/(t-a.t)).toFixed(1):'—');
+ for(const [i,id] of ['left','right'].entries())set(id,a&&t-a.t>1500&&a.s.tile_frames?.length>i&&s.tile_frames?.length>i?Math.max(0,(s.tile_frames[i]-a.s.tile_frames[i])*1000/(t-a.t)).toFixed(1):'—');
+ const raw=s.source_counts, prev=a?.s.source_counts;
+ const valid=panels===1&&raw?.length>=3&&prev?.length>=3&&raw[0]>=prev[0]&&t-a.t>1500;
+ const speed=i=>((raw[i]-prev[i])*1000/(t-a.t)).toFixed(1);
+ set('source',valid?(s.capture_mode==='strip'?'虚拟屏仪表区域':'DCS 窗口')+'每秒采集 '+speed(0)+' 帧　·　左屏变化 '+speed(1)+' 帧　·　右屏变化 '+speed(2)+' 帧':'');
+ const median=values=>{
+   const recent=values.slice(-30).sort((x,y)=>x-y);
+   return ((recent[(recent.length-1)>>1]+recent[recent.length>>1])/2).toFixed(1);
+ };
+ set('timing',valid&&s.prepare_ms?.length&&s.ack_ms?.length&&s.frames>a.s.frames?
+   '最近 30 帧中位耗时　·　取帧及编码 '+median(s.prepare_ms)+' ms　·　发送至解码确认 '+median(s.ack_ms)+' ms':'');
+ }catch{set('status','等待 GlassPad 启动');historyData=[];for(const k of ['delay','tail','rate','frames','left','right','game','desc','source','timing'])set(k,'—')}
+ setTimeout(poll,1000)
+}
+poll()
+</script></html>

@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GlassPad USB</title>
+<style>body{background:#10191e;color:#f4f6f8;font:19px/1.6 system-ui;margin:7% auto;max-width:700px;padding:0 24px}small{color:#75dfc6;letter-spacing:3px}textarea{font:15px/1.5 monospace;background:#1e303b;border:1px solid #415561;border-radius:10px;padding:14px;color:white;width:100%;box-sizing:border-box}button{background:#7ce1c0;color:#112920;border:none;padding:12px 25px;font:bold 18px system-ui;border-radius:10px}code{color:#82dfcf}a{color:#91ccff}</style>
+<small>DCS GLASSPAD / USB</small><h1>在 iPad 上启动接收端</h1>
+<p>首次使用请在电脑上打开「Apple 设备」，选中 iPad，再选「文件 → a-Shell mini → 添加文件」。将项目 <code>tools/ipad_usb</code> 里的 <a href="gp.py" download>gp.py</a> 放入文稿目录。已传过脚本的 iPad 可跳过这一步。</p>
+<p>连接数据线，解锁 iPad，在 a-Shell mini 中执行以下命令。</p>
+<textarea rows="2" readonly id="cmd">python3 ~/Documents/gp.py</textarea>
+<p><button onclick="const c=document.getElementById('cmd');c.focus();c.select();c.setSelectionRange(0,c.value.length);this.textContent=document.execCommand('copy')?'已复制':'请长按选中文字复制'">复制启动命令</button>　<a href="usb-status.html">查看 USB 监测</a></p>
+<p>保持 a-Shell mini 在前台。若已显示 USB connected 但未自动打开面板，可与 Safari 分屏，在 iPad 访问 <code>http://127.0.0.1:8130/</code>。无需开个人热点。</p></html>

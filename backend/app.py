@@ -8,6 +8,8 @@ frontend under ``/aircraft/<id>/``, and serves the active default aircraft on
 from __future__ import annotations
 
 import argparse
+import io
+import zipfile
 import asyncio
 import logging
 import socket
@@ -21,10 +23,12 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import FRONTEND_DIR, RuntimeSettings, load_runtime_settings
+from backend.config import BUNDLE_DIR, FRONTEND_DIR, RuntimeSettings, load_runtime_settings
 from backend.dcs_bridge import DcsUdpBridge
 from backend.registry import discover_aircraft, list_aircraft, resolve_aircraft_id
 from backend.viewport_stream import ViewportStreamer
+from backend.tablet_relay import TabletRelay
+from backend.ipad_usb import AcknowledgedStream, UsbLink
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -177,8 +181,13 @@ def create_app(
             bridge.subscribe(aid, cb)
 
         try:
+            await app.state.tablet.start()
+            if active_settings.tablet_usb:
+                app.state.usb.start()
             yield
         finally:
+            await app.state.usb.stop()
+            await app.state.tablet.stop()
             for aid, cb in callbacks.items():
                 bridge.unsubscribe(aid, cb)
             await streamer.stop()
@@ -188,6 +197,39 @@ def create_app(
     app = FastAPI(title="DCS GlassPad", lifespan=lifespan)
     app.state.modules = modules
     app.state.bridge = bridge
+    app.state.tablet = TabletRelay(active_settings)
+    app.state.usb = UsbLink(active_settings.http_port)
+
+    @app.get("/api/usb")
+    async def usb_diagnostics():
+        """Report only aggregate link statistics. No device identifier or content."""
+        link = app.state.usb
+        return {"session": link.session, "panels": link.panels, "state": link.state, "rtt_ms": list(link.rtt), "streams": len(link.clients),
+                "requests": link.requests, "bytes": link.transferred,
+                "frames": link.frames, "video_requests": link.video_requests,
+                "capture_mode": link.capture_mode, "source_counts": link.source_counts, "jpeg_frames": link.jpeg_frames,
+                "prepare_ms": list(link.prepare_ms), "ack_ms": list(link.ack_ms),
+                "tile_frames": list(link.tile_frames)}
+
+
+    receiver = BUNDLE_DIR / "tools" / "ipad_usb" / "gp.py"
+
+    @app.get("/static/gp.py")
+    @app.get("/static/shared/gp.py")
+    async def ipad_receiver():
+        """Serve the same client that ships with the release."""
+        return FileResponse(receiver, filename="gp.py", headers={"Cache-Control": "no-store"})
+
+    @app.get("/static/gp.zip")
+    async def ipad_archive():
+        """Keep the Safari ZIP download in sync with the original script."""
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(receiver, "gp.py")
+        return Response(payload.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": "attachment; filename=gp.zip",
+                                 "Cache-Control": "no-store"})
+
     app.state.streamer = streamer
     app.state.registry = registry
     app.state.loop = None
@@ -262,9 +304,11 @@ def create_app(
         backend = bridge.get_backend(aircraft_id)
         channel = mod.metadata.default_channel
         registry.add(ws, aircraft_id, channel)
-        await ws.send_json(_state_for(aircraft_id, channel))
-
+        usb_client = app.state.usb.owns(ws)
+        if usb_client:
+            app.state.usb.panels += 1
         try:
+            await ws.send_json(_state_for(aircraft_id, channel))
             while True:
                 msg = await ws.receive_json()
                 if not isinstance(msg, dict):
@@ -285,6 +329,8 @@ def create_app(
             logger.exception("WebSocket handler error (aircraft=%s)", aircraft_id)
             registry.remove(ws)
         finally:
+            if usb_client:
+                app.state.usb.panels -= 1
             # Allow a controller to release buttons owned by this WebSocket task.
             if cleanup := getattr(backend, "release_client", None):
                 cleanup(bridge.connected and mod.matches_dcs_aircraft(bridge.dcs_aircraft_name))
@@ -309,7 +355,8 @@ def create_app(
         await ws.accept()
         backend = bridge.get_backend(aircraft_id)
         if handler := getattr(backend, "stream_window", None):
-            await handler(ws, lambda: bridge.connected and mod.matches_dcs_aircraft(bridge.dcs_aircraft_name))
+            stream = AcknowledgedStream(ws, app.state.usb) if app.state.usb.owns(ws) else ws
+            await handler(stream, lambda: bridge.connected and mod.matches_dcs_aircraft(bridge.dcs_aircraft_name))
             return
         await streamer.add_client(ws, aircraft_id, mod.metadata.default_channel)
         try:
