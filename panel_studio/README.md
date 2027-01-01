@@ -23,7 +23,7 @@ Keep the server running while testing. Press **Ctrl+C** in the terminal to stop 
 
 Panel Studio models GlassPad's 3-layer frontend hierarchy:
 
-1. **Primitives** (`[data-gp-type="..."]`) — individual controls and readouts (`button`, `rocker`, `switch`, `selector`, `encoder`, `lamp`, `screen`, `fixed_display`, etc.).
+1. **Primitives** (`[data-gp-type="..."]`) — individual controls and readouts (`button`, `rocker`, `switch`, `selector`, `encoder`, `dial`, `lamp`, `screen`, `fixed_display`, etc.).
 2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units that scale uniformly via container-relative units (`cqw`, `cqh`, `cqmin`, `%`).
 3. **Page Layout** — one or more panels arranged together for a tablet screen.
 

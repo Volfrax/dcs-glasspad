@@ -17,6 +17,7 @@ import {createRockerInspector} from "./inspectors/rocker.js";
 import {createSwitchInspector} from "./inspectors/switch.js";
 import {createSelectorInspector} from "./inspectors/selector.js";
 import {createEncoderInspector} from "./inspectors/encoder.js";
+import {createDialInspector} from "./inspectors/dial.js";
 import {createLampInspector} from "./inspectors/lamp.js";
 import {createScreenInspector} from "./inspectors/screen.js";
 import {createFixedDisplayInspector} from "./inspectors/fixed_display.js";
@@ -65,6 +66,7 @@ import {createGenericInspector} from "./inspectors/generic.js";
     switch: createSwitchInspector(),
     selector: createSelectorInspector(),
     encoder: createEncoderInspector(),
+    dial: createDialInspector(),
     lamp: createLampInspector(),
     screen: createScreenInspector(),
     fixed_display: createFixedDisplayInspector(),

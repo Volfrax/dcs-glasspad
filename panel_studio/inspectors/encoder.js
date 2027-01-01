@@ -86,7 +86,7 @@ export function createEncoderInspector() {
       if (ctx.stage.query(".gp-drum-strip", root)) {
         group("Artwork movement", [
           ["Repeat length", "--gp-drum-period", "12cqmax", 1, 100, 0.1],
-          ["Travel per click", "--gp-drum-step", "2.4cqmax", 0.1, 50, 0.1],
+          ["Slot % per click", "--gp-click-travel", "5", 0.1, 100, 0.1],
         ]);
       }
       report(control, ctx);

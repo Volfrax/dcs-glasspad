@@ -12,8 +12,10 @@
     "/aircraft/_examples/static/skins/markings.css",
     "/aircraft/_examples/static/skins/f16_master.css",
     "/aircraft/_examples/static/skins/encoder.css",
+    "/aircraft/_examples/static/skins/dial.css",
     "/aircraft/_examples/static/skins/screen.css",
     "/aircraft/_examples/static/skins/fixed_display.css",
+    "/aircraft/_examples/static/skins/identification.css",
     "./example_panels.css"
   ],
   "templates": "./panels.html",
@@ -67,6 +69,14 @@
       "aspect": "16 / 10"
     },
     {
+      "id": "dials",
+      "tabLabel": "DIALS",
+      "title": "Analog dials",
+      "hint": "Drag or scroll to adjust. Use Value to preview a simulator update.",
+      "template": "tpl-panel-dials",
+      "aspect": "16 / 10"
+    },
+    {
       "id": "lamps",
       "tabLabel": "LAMPS",
       "title": "Lamps & Annunciators Panel",
@@ -91,6 +101,14 @@
       "title": "Fixed Displays Panel",
       "hint": "Click any readout to edit its value, formatting, font, cell gap, or rib width.",
       "template": "tpl-panel-fixed-displays",
+      "aspect": "16 / 10"
+    },
+    {
+      "id": "artwork",
+      "tabLabel": "ARTWORK",
+      "title": "Static Artwork",
+      "hint": "Select the plate and toggle its background, markings and overlay in Layers.",
+      "template": "tpl-panel-artwork",
       "aspect": "16 / 10"
     },
     {

@@ -245,6 +245,15 @@
         </section>
 
         <!-- Encoder inspector -->
+        <section class="ctrl-panel hidden" data-ctrl-panel="dial">
+          <div class="ctrl-group">
+            <h3>Dial</h3>
+            <label class="slider-row"><span>Value</span><input id="dial-value" type="range" step="any"><code id="dial-reading"></code></label>
+            <div class="ctrl-head"><span>Range</span><code id="dial-limits"></code></div>
+          </div>
+          <div id="dial-settings" class="ctrl-stack"></div>
+        </section>
+
         <section class="ctrl-panel hidden" data-ctrl-panel="encoder">
           <div class="ctrl-group">
             <h3>Encoder</h3>

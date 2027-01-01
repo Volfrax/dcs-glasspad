@@ -1,3 +1,4 @@
+import {sync} from "./sync.js";
 import {rotorVectors} from "./selector.js";
 import {refreshBevel} from "./lighting.js";
 
@@ -20,26 +21,35 @@ export class Wheel {
     this.el = el;
     const d = el.dataset;
     this.encoder = d.gpType === "encoder";
-    this.rotary = this.encoder && d.gpVariant !== "linear";
+    this.dial = d.gpType === "dial";
+    this.rotary = (this.encoder || this.dial) && d.gpVariant !== "linear";
     this.vectors = this.rotary ? rotorVectors(el) : [];
     this.orientation = this.rotary ? "horizontal" : d.gpAxis || "vertical";
-    this.mode = this.encoder ? "discrete" : d.gpMode || "discrete";
+    this.mode = this.dial ? "bounded" : this.encoder ? "discrete" : d.gpMode || "discrete";
     this.clicks = 0;
     this.direction = 0;
     this.reverseTravel = 0;
     this.hasTravel = false;
     this.startPos = 0;
-    this.invertDrag = !this.encoder && d.gpInvert === "true";
+    this.invertDrag = !this.encoder && !this.dial && d.gpInvert === "true";
     this.pxPerStep = Number(d.gpStep ?? 18);
     this.stepScale = Number(d.gpScale ?? 0.1);
-    this.minVal = Number(d.gpMin ?? -1);
+    this.minVal = Number(d.gpMin ?? (this.dial ? 0 : -1));
     this.maxVal = Number(d.gpMax ?? 1);
     this.centerDetent = Number(d.gpDetent ?? 0);
     this.flushIntervalMs = Number(d.gpFlush ?? FLUSH_INTERVAL_MS);
     this.fullTravelPx = Number(d.gpTravel ?? 0);
     this.settleMs = Number(d.gpSettle ?? 300);
     this.period = Number(d.gpPeriod ?? 0);
-    this.degrees = this.rotary ? this._clickAngle() : Number(d.gpDegrees ?? 1);
+    this.degrees = this.rotary && this.encoder ? this._clickAngle() : Number(d.gpDegrees ?? 1);
+    this.startAngle = -135;
+    this.sweep = 270;
+    this.margin = 0;
+    this.surfaceTravel = 1;
+    this.stripTravel = 1;
+    this.drumSpan = 1;
+    this.drumTurns = 0;
+    if (this.dial && !Number.isFinite(this.maxVal - this.minVal)) throw new RangeError("Invalid dial endpoints");
     if (!["discrete", "float", "bounded"].includes(this.mode) ||
         !(this.pxPerStep > 0 && this.maxVal > this.minVal && Number.isFinite(this.degrees) && this.degrees !== 0)) {
       throw new RangeError("Invalid wheel calibration");
@@ -70,8 +80,15 @@ export class Wheel {
     this.settleUntil = 0;
     this.cachedSpanPx = 0;
 
+    // Let the shared policy retain the latest correction until motion settles.
+    this.dialFeedback = this.dial ? sync({
+      mode: "while-active", initial: this.boundedValue,
+      isActive: () => this.isUserActive(),
+      render: value => this._applyState({value}),
+    }) : null;
     this._bindEvents();
-    this._paintDrum();
+    if (this.dial) this.refreshDialSkin();
+    else this._paintDrum();
   }
 
   /** @returns {boolean} True during pointer motion or coasting, excluding the settle delay. */
@@ -98,8 +115,22 @@ export class Wheel {
    * @param {{value?:number, offset?:number, angle?:number}} patch Absolute bounded value, pixels or degrees.
    */
   setState(patch) {
+    if (this.dialFeedback) {
+      const value = patch.value;
+      if (value !== undefined && Number.isFinite(value)) this.dialFeedback.receive(value);
+      return;
+    }
+    this._applyState(patch);
+  }
+
+  /**
+   * Apply an accepted correction without echoing it to the simulator.
+   * @param {{value?:number, offset?:number, angle?:number}} patch Wheel position.
+   */
+  _applyState(patch) {
     const {value, offset, angle} = patch;
     if (value !== undefined && this.mode === "bounded") {
+      if (this.dial && (!Number.isFinite(value) || value === this.boundedValue)) return;
       this.boundedValue = Math.max(this.minVal, Math.min(this.maxVal, value));
       this.unsnapped = this.boundedValue;
     }
@@ -135,10 +166,7 @@ export class Wheel {
       ev.preventDefault();
       if (this.dragging || ev.button !== 0) return;
       this.hasTravel = false;
-      if (this.encoder) {
-        const root = this.el.ownerDocument.documentElement;
-        this.pxPerStep = .75 * parseFloat(getComputedStyle(root).fontSize);
-      }
+      if (this.encoder || this.dial) this._measureTravel();
       // Touch-to-brake: stop any coasting motion immediately without triggering pushes.
       this._stopInertia();
       this.dragging = true;
@@ -193,12 +221,12 @@ export class Wheel {
       }
       // Short event intervals can inflate release velocity. Ignore finger
       // jitter and scale encoder flick thresholds with the gesture distance.
-      if (this.encoder) {
+      if (this.encoder || this.dial) {
         const limit = MAX_ENCODER_CLICKS_S * this.pxPerStep;
         this.velocityPxS = Math.max(-limit, Math.min(limit, this.velocityPxS));
         if (Math.abs(this.lastPos - this.startPos) < this.pxPerStep * .25) this.velocityPxS = 0;
       }
-      const flickSpeed = this.encoder ? 7.5 * this.pxPerStep : MIN_FLICK_VEL_PX_S;
+      const flickSpeed = this.encoder || this.dial ? 7.5 * this.pxPerStep : MIN_FLICK_VEL_PX_S;
       if (ev.type !== "pointerup" || idleMs > 60 || Math.abs(this.velocityPxS) < flickSpeed) {
         this.velocityPxS = 0;
         this._flushFinal(now);
@@ -227,8 +255,14 @@ export class Wheel {
           if (this.onInteractStop) this.onInteractStop();
           return;
         }
-        if (this.encoder) {
-          this._encoderTicks(Math.sign(Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? -ev.deltaY : ev.deltaX));
+        if (this.encoder || this.dial) {
+          const direction = Math.sign(Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? -ev.deltaY : ev.deltaX);
+          this._measureTravel();
+          if (this.encoder) this._encoderTicks(direction);
+          else {
+            // Express a notch as a fraction of the range, independent of artwork size.
+            this._applyVisualDelta(direction * this.fullTravelPx / 50 * (this.orientation === "vertical" ? -1 : 1), performance.now());
+          }
           this._flushFinal();
           this.onInteractStop?.();
           return;
@@ -243,6 +277,29 @@ export class Wheel {
       },
       { passive: false }
     );
+  }
+
+  /** Measure once per gesture in the same screen coordinates as the pointer. */
+  _measureTravel() {
+    const root = this.el.ownerDocument.documentElement;
+    this.pxPerStep = .75 * parseFloat(getComputedStyle(root).fontSize);
+    if (this.rotary) {
+      this.fullTravelPx = 20 * this.pxPerStep;
+      return;
+    }
+    const drum = this.el.querySelector(".gp-layer-drum") ?? this.el;
+    const bounds = drum.getBoundingClientRect();
+    const span = this.orientation === "vertical" ? bounds.height : bounds.width;
+    this.drumSpan = span || 20 * this.pxPerStep;
+    if (this.encoder) {
+      const percent = parseFloat(getComputedStyle(this.el).getPropertyValue("--gp-click-travel"));
+      this.pxPerStep = this.drumSpan * (Number.isFinite(percent) && percent > 0 ? percent / 100 : .05);
+    } else {
+      // A painted strip loses one margin at each end. A tiled surface can
+      // travel independently of the separate indicator.
+      const travel = drum.querySelector(".gp-drum-surface") ? this.stripTravel : this.surfaceTravel;
+      this.fullTravelPx = this.drumSpan * travel;
+    }
   }
 
   /**
@@ -284,10 +341,11 @@ export class Wheel {
       if (this.minVal <= 0 && this.maxVal >= 0 && this.centerDetent > 0 && Math.abs(next) <= this.centerDetent) {
         next = 0;
       }
-      if (Math.abs(next - this.boundedValue) > 1e-5) {
+      if (this.dial && (next === this.minVal || next === this.maxVal)) this.velocityPxS = 0;
+      if (this.dial ? next !== this.boundedValue : Math.abs(next - this.boundedValue) > 1e-5) {
         this.boundedValue = next;
         this.boundedDirty = true;
-        this.visualOffsetPx += rawDeltaPx;
+        if (!this.dial) this.visualOffsetPx += rawDeltaPx;
         if (this.onLocalValue) this.onLocalValue(this.boundedValue);
       } else {
         // Stop coasting immediately at hard end stops.
@@ -332,11 +390,11 @@ export class Wheel {
     const decay = Math.exp(-INERTIA_FRICTION * dtSec);
     // Integrate the decay over the frame so identical encoder flicks travel
     // the same distance on displays with different refresh rates.
-    const deltaPx = this.velocityPxS * (this.encoder ? (1 - decay) / INERTIA_FRICTION : dtSec);
+    const deltaPx = this.velocityPxS * (this.encoder || this.dial ? (1 - decay) / INERTIA_FRICTION : dtSec);
     this.velocityPxS *= decay;
     this._applyVisualDelta(deltaPx, nowMs);
 
-    const stopSpeed = this.encoder ? 1.5 * this.pxPerStep : STOP_VEL_PX_S;
+    const stopSpeed = this.encoder || this.dial ? 1.5 * this.pxPerStep : STOP_VEL_PX_S;
     if (Math.abs(this.velocityPxS) < stopSpeed) {
       this.velocityPxS = 0;
       this.rafId = 0;
@@ -354,7 +412,7 @@ export class Wheel {
   _flushFinal(nowMs = performance.now()) {
     if (this.encoder) this._clearTravel();
     this.settleUntil = nowMs + this.settleMs;
-    if (this.mode === "bounded") {
+    if (this.mode === "bounded" && !this.dial) {
       this.boundedDirty = true;
     }
     this._flushPending(true, nowMs);
@@ -422,7 +480,7 @@ export class Wheel {
     } else if (this.mode === "bounded") {
       if (!this.boundedDirty) return;
       this.boundedDirty = false;
-      this.onDelta?.({ value: Number(this.boundedValue.toFixed(4)) });
+      this.onDelta?.({ value: this.dial ? this.boundedValue : Number(this.boundedValue.toFixed(4)) });
       this.lastFlushTime = nowMs;
     }
   }
@@ -430,7 +488,25 @@ export class Wheel {
 
   /** Publish physical movement separately from the bounded position marker. */
   _paintDrum() {
+    if (this.dial) {
+      // Input, coasting and simulated state all use this same absolute mapping.
+      const fraction = (this.boundedValue - this.minVal) / (this.maxVal - this.minVal);
+      const style = this.el.style;
+      style.setProperty("--gp-value", String(this.boundedValue));
+      style.setProperty("--gp-pos", fraction * 100 + "%");
+      if (this.rotary) {
+        const angle = this.startAngle + fraction * this.sweep;
+        style.setProperty("--gp-angle", angle + "deg");
+        for (const part of this.vectors) part.setAttribute("transform", `rotate(${angle} 50 50)`);
+      } else {
+        const along = this.orientation === "horizontal" ? fraction : 1 - fraction;
+        style.setProperty("--gp-along", String(along));
+        style.setProperty("--gp-marker", String(this.margin + along * (1 - 2 * this.margin)));
+      }
+      return;
+    }
     if (this.encoder) {
+      if (!this.rotary) this.el.style.setProperty("--gp-drum-offset", String(this.drumTurns));
       const angle = (this.clicks * this.degrees) % 360;
       this.el.style.setProperty("--gp-clicks", String(this.clicks));
       if (this.rotary) {
@@ -493,6 +569,8 @@ export class Wheel {
   /** @param {number} ticks Whole signed clicks since the previous paint. */
   _encoderTicks(ticks) {
     this.clicks += ticks;
+    // Each visible jump covers exactly the pointer travel that earned it.
+    if (!this.rotary) this.drumTurns += ticks * this.pxPerStep / this.drumSpan;
     this._paintDrum();
     this.onDelta?.({count: ticks});
   }
@@ -511,12 +589,47 @@ export class Wheel {
     this._paintDrum();
   }
 
+  /** Recompute dial geometry after a skin edit, preserving the current value. */
+  refreshDialSkin() {
+    if (!this.dial) return;
+    const css = getComputedStyle(this.el);
+    const d = this.el.dataset;
+    /** @param {string} key CSS property. @param {string | undefined} raw Attribute.
+     * @param {number} fallback Default geometry. @returns {number} Finite setting. */
+    const read = (key, raw, fallback) => {
+      const value = parseFloat(css.getPropertyValue(key).trim() || raw || "");
+      return Number.isFinite(value) ? value : fallback;
+    };
+    this.startAngle = read("--gp-dial-start", d.gpStart, -135);
+    this.sweep = read("--gp-dial-sweep", d.gpSweep, 270);
+    this.margin = Math.max(0, Math.min(.5, read("--gp-dial-margin", d.gpMargin, 0) / 100));
+    const travel = read("--gp-surface-travel", d.gpSurfaceTravel, 100) / 100;
+    this.surfaceTravel = travel > 0 ? travel : 1;
+    // Impossible margins must never leave a moving input with a frozen strip.
+    const usable = this.surfaceTravel - 2 * this.margin;
+    this.stripTravel = usable > 0 ? usable : this.surfaceTravel;
+    this.el.style.setProperty("--gp-tile-travel", String(this.surfaceTravel));
+    this.el.style.setProperty("--gp-strip-travel", String(this.stripTravel));
+    this._paintDrum();
+  }
+
+  /** Release pending feedback and motion when removing the dial. */
+  disposeDial() {
+    this.dialFeedback?.dispose();
+    this.stopDial();
+  }
+
+  /** Cancel pending preview motion when the host removes a dial. */
+  stopDial() {
+    if (this.dial) this._stopInertia();
+  }
+
   /** @param {boolean} [reset] Restore the initial artwork after braking. */
   stopEncoder(reset = false) {
     if (!this.encoder) return;
     this._stopInertia();
     if (reset) {
-      this.clicks = 0;
+      this.clicks = this.drumTurns = 0;
       this._paintDrum();
     }
   }

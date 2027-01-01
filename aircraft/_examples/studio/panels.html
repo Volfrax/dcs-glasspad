@@ -235,6 +235,60 @@
   </section>
 </template>
 
+<template id="tpl-panel-artwork">
+  <section class="gp-panel ex-panel ex-artwork" style="--gp-aspect: 16 / 10;" aria-label="Static artwork">
+    <div class="gp-layered identification" data-gp-type="static_artwork" data-gp-id="nameplate">
+      <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/identification/plate.svg" draggable="false" alt="">
+      <div class="gp-layer-markings">
+        <strong>FLIGHT CONTROL</strong>
+        <span>TYPE <b>AFCS</b></span>
+        <span>SERIAL <b>0042</b></span>
+      </div>
+      <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/identification/fasteners.svg" draggable="false" alt="">
+    </div>
+  </section>
+</template>
+
+<template id="tpl-panel-dials">
+  <section class="gp-panel ex-panel ex-dials" style="--gp-aspect: 16 / 10;" aria-label="Analog dials">
+    <div class="dial-unit">
+      <span>INTERCOM</span>
+      <div class="gp-layered intercom-dial" data-gp-type="dial" data-gp-id="intercom" data-gp-variant="circular" data-gp-start="-135" data-gp-sweep="270" aria-label="Intercom volume">
+        <span class="gp-layer-rotor">
+          <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false">
+          </span>
+          <span class="gp-rotor-part gp-raised gp-bevel gp-cast-shadow">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/grip.svg#art" alt="" draggable="false">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/dial/stripe.svg#art" alt="" draggable="false">
+          </span>
+        </span>
+      </div>
+    </div>
+    <div class="dial-unit">
+      <span>BRT</span>
+      <div class="gp-layered brightness-dial" data-gp-type="dial" data-gp-id="brightness" data-gp-variant="linear" aria-label="Brightness">
+        <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
+        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+          <span class="gp-drum-strip"></span>
+          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
+        </span>
+        <img class="gp-layer-indicator" src="/aircraft/_examples/static/assets/dial/marker.svg" alt="" draggable="false">
+      </div>
+    </div>
+    <div class="dial-unit">
+      <span>TURN</span>
+      <div class="gp-layered turn-dial" data-gp-type="dial" data-gp-variant="linear" data-gp-axis="horizontal" data-gp-id="turn" data-gp-min="-1" data-gp-max="1" data-gp-margin="3" aria-label="Turn">
+        <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
+        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+          <img class="gp-drum-surface gp-svg-layer" src="/aircraft/_examples/static/assets/dial/turn.svg" alt="" draggable="false">
+          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/dial/curvature.svg" alt="" draggable="false">
+        </span>
+      </div>
+    </div>
+  </section>
+</template>
+
 <template id="tpl-panel-encoders">
   <section class="gp-panel ex-panel ex-encoders" style="--gp-aspect: 16 / 10;" aria-label="Encoders">
     <div class="encoder-unit">

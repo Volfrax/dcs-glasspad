@@ -12,6 +12,7 @@ type StudioPrimitiveKind =
   | "switch"
   | "selector"
   | "encoder"
+  | "dial"
   | "lamp"
   | "screen"
   | "fixed_display";

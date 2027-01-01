@@ -150,7 +150,7 @@ For `optimistic`, a matching report normally ends the wait early. If you flip a 
 
 Set `timeoutMs` to change the 200 ms default in a custom binding. Values must match exactly by default. For rounded readings you can supply `equals: (target, sample) => Math.abs(target - sample) < 0.01`.
 
-For a bounded wheel, use `isActive: () => wheel.isUserActive()`. The library checks every 32 ms while a reading is waiting. Keep sending movement through `onDelta` and showing the local value through `onLocalValue`. Feed DCS readings to `receive()`. Start [Panel Studio](../panel_studio/README.md) to view the [working examples](http://localhost:8130/feedback.html) and [complete script](../panel_studio/feedback.js).
+The `dial` primitive already binds `while-active` internally. Pass every reading to `dial.setState({value})`. For a legacy bounded `scroll_wheel`, use `isActive: () => wheel.isUserActive()`. The library checks every 32 ms while a reading is waiting. Keep sending movement through `onDelta` and showing the local value through `onLocalValue`. Feed DCS readings to `receive()`. Start [Panel Studio](../panel_studio/README.md) to view the [working examples](http://localhost:8130/feedback.html) and [complete script](../panel_studio/feedback.js).
 
 ### Disconnecting and cleaning up
 
@@ -172,17 +172,18 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 | `hat_4` | `state` center, up, down, left or right | Contact |
 | `selector` | Integer `index` from 0 through count − 1, or −1 to clear | Selection, position and angle |
 | `scroll_wheel` | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
+| `dial` | `value` within the configured limits | `--gp-value`, `--gp-pos` and either `--gp-angle` or `--gp-along` |
 | `continuous_dial` | `angle` in degrees for relative motion, `value` for bounded motion | `--gp-angle` in deg |
 | `lamp` | `lit` as a Boolean or brightness from 0 to 1 | [Passive lens with shared button lighting](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp) |
 | `fixed_display` | `text` string or number | [Fixed character cells](#fixed-length-readouts) or plain text |
 | `screen` | Optional named `state` | Contact hook on the container, children untouched |
 | `gauge_radial` | `value` clamped to 0…1 | `--gp-value` and `--gp-angle` |
 | `gauge_linear` | `value` clamped to 0…1 | Unitless `--gp-value` |
-| `static_artwork` | No required state, optional named `state` | Passive artwork, labels or faceplate |
+| [`static_artwork`](UI_PRIMITIVE_VISUALS.md#static-artwork) | No required state, optional named `state` | Passive artwork, labels or faceplate. Touches pass through. |
 
 - The contact hook is `data-gp-state` on the root, exactly the supplied string. Lamp intensity accepts a Boolean or 0…1, clamps to that interval, sets unitless `--gp-lit` and writes `data-gp-lit="true"` above zero or `"false"` at zero. Match the value explicitly.
 - For `screen`, mount the wrapper. Pass its canvas directly to `GlassPad.createLiveStream` or update SVG and text children in aircraft code. Outputs register no input handlers. The screen allows child hit testing. Other outputs and artwork are pointer-transparent.
-- Angles use CSS degrees. `data-gp-start` defaults to 0 and `data-gp-sweep` to 360. Radial gauges and bounded dials use start + normalized fraction × sweep. A negative sweep reverses these instruments.
+- For `dial`, see [Mounting a dial](#mounting-a-dial) for angle defaults. Other angles use CSS degrees. `data-gp-start` defaults to 0 and `data-gp-sweep` to 360. Radial gauges and bounded dials use start + normalized fraction × sweep. A negative sweep reverses these instruments.
 
 ```css
 /* Example skin bindings. The aircraft specifies dimensions and transform origins. */
@@ -235,7 +236,7 @@ Without `gp-layered`, the readout keeps a single text node and displays the firs
 
 ## Selector, encoder and dial design
 
-Selectors and encoders use the interaction described below. The dial design is planned. See [Wheel and dial engine](#wheel-and-dial-engine) for the existing wheel API.
+Selectors, encoders and dials use the interactions below. See [Wheel and dial engine](#wheel-and-dial-engine) for the existing wheel API.
 
 Each primitive has one standard interaction across aircraft. Aircraft authors choose the physical layout, define positions or limits, supply [artwork](UI_PRIMITIVE_VISUALS.md#selectors-encoders-and-dials) and map commands and feedback to the simulator. The library handles gestures, immediate visual feedback and reconciliation with reported state.
 
@@ -302,7 +303,7 @@ selector.setState({index: aircraft.fanPosition});
 
 Both use the same drag and inertia model as the existing thumbwheels. Drag slowly for precision. Flick and lift to coast with decaying velocity. Touch a moving control to brake immediately without triggering a push. Cancellation never starts a coast. Rotary artwork uses horizontal travel and thumbwheels follow their visible axis.
 
-**Encoder.** Accumulate fractional travel internally. Each complete click advances the artwork and emits one signed increment or decrement. Process every whole click even during fast coasting. The encoder has no absolute target or end stops.
+**Encoder.** Accumulate fractional travel internally. Each complete click emits one signed increment or decrement. Both rotary and linear artwork step once per click. Process every whole click even during fast coasting. The encoder has no absolute target or end stops.
 
 - During one drag, moving +1.8 clicks emits +1 and retains +0.8. Another +0.2 emits the next click.
 - Ignore tiny reverse jitter. On a deliberate reversal, discard the previous fraction and measure a full click from the turning point. Reversing by 0.3 and then 0.7 produces one reverse click.
@@ -333,9 +334,34 @@ function bindEncoder(knob, sendStep) {
 
 Encoders and dials change only through dragging or the mouse wheel. Neither mouse button changes the value on a stationary click. Touching a spinning control brakes it.
 
-On an encoder, each 0.75 rem of travel produces one click. Drag right or up to increment. Wheel up increments once and wheel down decrements once. The artwork tracks the signed count locally. Route simulator feedback to the associated display. Call `stopEncoder()` to brake programmatically or `stopEncoder(true)` to also reset the visual count without sending commands.
+On a rotary encoder, each 0.75 rem of travel produces one click. A linear encoder measures clicks in percent of the visible drum length. Set `--gp-click-travel: 10` for ten clicks per full slot (default 5% per click). Drag right or up to increment. Wheel up increments once and wheel down decrements once. Each jump covers exactly one click of drag distance. Partial travel leaves the artwork still. Route simulator feedback to the associated display. Call `stopEncoder()` to brake programmatically or `stopEncoder(true)` to also reset the visual count without sending commands.
 
-**Dial (planned).** Apply movement continuously to a bounded floating-point value, such as brightness from 0 to 1. Update the artwork smoothly during dragging and coasting. At either limit, stop inertia and discard excess travel so the first movement back changes the value.
+#### Mounting a dial
+
+Use `data-gp-type="dial"` with a unique ID. Set `data-gp-min` and `data-gp-max` to the aircraft's numeric limits (default 0 and 1). The maximum must exceed the minimum. Choose [rotary or linear artwork](UI_PRIMITIVE_VISUALS.md#dial-artwork) independently of these limits.
+
+Drag right on a knob or horizontal wheel, or up on a vertical wheel, to increase the value. A rotary dial covers its range in 15 rem. A linear dial defaults to one visible slot length for the full range. Set `--gp-surface-travel: 200` to require two slot lengths. The tread stays under the pointer while the value changes half as fast. A line painted on a single strip travels between its configured margins. A mouse wheel step changes it by 2% of the range. At a stop, excess movement is discarded so reversing works immediately.
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+/**
+ * @param {HTMLElement} root Dial with limits in aircraft units.
+ * @param {(value: number) => void} sendValue Send an absolute axis command.
+ * @returns {MountedWheel} Dial handle for telemetry and teardown.
+ */
+function bindDial(root, sendValue) {
+  const dial = mount(root, {
+    onDelta(motion) {
+      if ("value" in motion) sendValue(motion.value);
+    }
+  });
+  if (!("disposeDial" in dial)) throw new Error("Expected a dial");
+  return dial;
+}
+```
+
+The dial uses shared `while-active` synchronization. During a drag, coast, pending send or settling period (`data-gp-settle`, default 300 ms), it retains the latest valid reading. Once idle it applies that reading without waiting for another packet or sending a command. Call `dial.disposeDial()` when removing the control to cancel pending corrections. Use `onLocalValue` for immediate local feedback.
 
 ## Contacts and selectors
 
@@ -479,6 +505,6 @@ Physical displacement increases down or right independently of logical inversion
 - `onDelta(payload)` receives `{count}` for discrete signed whole steps, `{delta}` for relative float movement or `{value}` for an absolute bounded position. Float and bounded reports use four decimal places of precision. Final motion flushes immediately. Bounded mode also reports the final position on lift or coast end.
 - `isAtSoftLimit(direction)` returns true to block a logical direction (+1 or −1) and brake. The module derives this from its own limits or telemetry.
 - `onLocalValue(value)` reports bounded changes immediately for linked displays. `onInteractStart()` signals contact or a mouse notch. `onInteractStop()` signals the end of interaction including coasting.
-- `handle.isMoving()` covers drag and inertia. `handle.isUserActive()` also covers pending flushes and settling. Check it before applying delayed telemetry when local motion should take precedence. `setState` itself never waits.
+- `handle.isMoving()` covers drag and inertia. `handle.isUserActive()` also covers pending flushes and settling. Dials use this automatically through `while-active`. Legacy wheel handles apply `setState` immediately.
 - `handle.setLocalBoundedValue(value)` brakes, flushes prior movement, limits the requested position to the allowed range, displays it, calls `onLocalValue` and starts settling. The module sends any corresponding reset command.
 

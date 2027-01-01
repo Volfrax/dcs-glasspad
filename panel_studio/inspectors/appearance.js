@@ -92,6 +92,8 @@ function describeLayerNode(node) {
     ["gp-layer-slider", "Slider"],
     ["gp-layer-drum", "Drum window"],
     ["gp-drum-strip", "Drum strip"],
+    ["gp-drum-surface", "Painted surface"],
+    ["gp-layer-indicator", "Position indicator"],
     ["gp-layer-media", "Media"],
     ["gp-layer-content", "Content"],
     ["gp-layer-markings", "Markings"],

@@ -24,6 +24,10 @@
   color: #e6ebe4;
 }
 
+/* The panel sets placement and size. The plate skin owns its lettering. */
+.ex-artwork { align-items: center; justify-content: center; }
+.ex-artwork .identification { width: 54cqh; height: 18cqh; }
+
 .ex-plate-label {
   font-family: var(--font-cond);
   font-size: 3cqh;
@@ -170,6 +174,25 @@
 }
 .encoder-unit .heading-knob { width: 24cqh; height: 24cqh; }
 .encoder-unit .alt-wheel { width: 10cqh; height: 28cqh; }
+
+/* Keep the labels on one baseline and the controls centered below them. */
+.ex-panel.ex-dials {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-evenly;
+}
+.dial-unit {
+  display: grid;
+  grid-template-rows: auto 31cqh;
+  place-items: center;
+  gap: 4cqh;
+  color: #e4e2cf;
+  font: 600 3.6cqh/1 var(--font-cond);
+  letter-spacing: .05em;
+}
+.dial-unit .intercom-dial { width: 24cqh; height: 24cqh; }
+.dial-unit .brightness-dial { width: 11cqh; height: 31cqh; }
+.dial-unit .turn-dial { width: 35cqh; height: 12cqh; }
 
 /* ---------- Selectors Panel (16:10) ---------- */
 .ex-selectors-panel {

@@ -20,14 +20,14 @@ The implemented `data-gp-type` primitives defined in [UI_PRIMITIVES.md](UI_PRIMI
 | **Input** | `hat_4` | Planned | Pending |
 | **Input** | [`selector`](#selectors-encoders-and-dials) | Rotary example | [`selector.css`](../frontend/shared/primitives/selector.css) |
 | **Input** | [`encoder`](#encoder-feedback) | Rotary and linear | [`encoder.css`](../frontend/shared/primitives/encoder.css) |
-| **Input** | [`dial`](#selectors-encoders-and-dials) | Design agreed | Pending |
+| **Input** | [`dial`](#dial-artwork) | Rotary and linear examples | [`dial.css`](../frontend/shared/primitives/dial.css) |
 | **Output** *(non-interactive)* | [`lamp`](#primitive-4-lamp) | Implemented | [`illumination.css`](../frontend/shared/primitives/illumination.css) |
 | **Output** *(non-interactive)* | `indicator` | Planned | Pending |
 | **Output** *(non-interactive)* | [`fixed_display`](#primitive-6-fixed_display) | Implemented | [`fixed_display.css`](../frontend/shared/primitives/fixed_display.css) |
 | **Output** *(non-interactive)* | [`screen`](#primitive-5-screen) | Implemented | [`screen.css`](../frontend/shared/primitives/screen.css) |
 | **Output** *(non-interactive)* | `gauge_radial` | Planned | Pending |
 | **Output** *(non-interactive)* | `gauge_linear` | Planned | Pending |
-| **Passive** | `static_artwork` | Planned | Pending |
+| **Passive** | [`static_artwork`](#static-artwork) | Identification plate | [`base.css`](../frontend/shared/primitives/base.css) |
 
 ---
 
@@ -795,12 +795,12 @@ In Panel Studio, choose **Examples → Digits**. Try `12345` on Heading to see t
 
 ## Selectors, encoders and dials
 
-Choose the behavior first, then choose the artwork. A scroll wheel (thumbwheel) is a way to draw either an encoder or a dial. These are design targets. See the [interaction design](UI_PRIMITIVES.md#selector-encoder-and-dial-design) for gesture rules and links to the current API.
+Choose the behavior first, then choose the artwork. A scroll wheel (thumbwheel) is a way to draw either an encoder or a dial. See the [interaction design](UI_PRIMITIVES.md#selector-encoder-and-dial-design) for gesture rules and links to the current API.
 
 | Control | What moves | Rotary artwork | Linear artwork |
 |---|---|---|---|
 | Selector | One of a fixed set of positions | Pointer snaps to a marked angle | Handle snaps to a marked position |
-| Encoder | Unlimited clicks in either direction | Knob snaps by a fixed angle per click | Knurled drum advances a fixed distance per click |
+| Encoder | Unlimited clicks in either direction | Knob snaps by a fixed angle per click | Drum jumps by the distance required for one click |
 | Dial | A continuous value between two limits | Pointer turns smoothly through an arc | Drum rolls smoothly and a marker tracks the value |
 
 A mode knob that wraps from its last label to its first is still a selector. A heading knob that sends clicks to a separate display is an encoder, even when that display wraps at 360°. A brightness wheel with a minimum and maximum is a dial.
@@ -913,9 +913,9 @@ Set the image directly in the aircraft stylesheet, as in the [example skin](../a
 
 ```css
 [data-gp-id="course"] {
-  /* Five clicks move the artwork through one complete repeat. */
+  /* Ten clicks per slot, independent of the rib spacing. */
   --gp-drum-period: 12cqmax;
-  --gp-drum-step: 2.4cqmax;
+  --gp-click-travel: 10;
 }
 [data-gp-id="course"] .gp-drum-strip {
   background-image: url("../assets/tread.svg");
@@ -929,13 +929,102 @@ Select any encoder in your own Studio pack. The universal **Layers** tree groups
 | Inspector group | Properties on the encoder root |
 |---|---|
 | Drum shape | `--gp-drum-side` and `--gp-drum-end` leave room around the wheel. `--gp-drum-taper` and `--gp-drum-curve` set the two corner radii. |
-| Artwork movement | `--gp-drum-period` sets the length of one SVG repeat. `--gp-drum-step` sets its travel per click. Use lengths such as 12cqmax and 2.4cqmax for five distinct steps per repeat. |
+| Artwork movement | `--gp-drum-period` sets the length of one SVG repeat. `--gp-click-travel` sets the percentage of visible slot length per click (default 5). |
 | Inner bevel | `--gp-bevel-x`, `--gp-bevel-y` and `--gp-bevel-blur` are unitless percentages of the filter box. `--gp-bevel-light` and `--gp-bevel-dark` are opacity percentages from 0 to 100. |
 | Cast shadow | Use `--gp-shadow-offset` (two lengths), `--gp-shadow-blur` and `--gp-shadow-color` (including alpha). Raised parts use `--gp-raised-offset`, `--gp-raised-blur` and `--gp-raised-color`. |
 
 Studio refreshes the SVG after edits. In a live panel, set the bevel and click angle before mounting or call `refreshEncoderSkin()` on the wheel handle after changing them.
 
-**Make one encoder click visible.** Keep the artwork still until a whole click registers, then snap without a CSS transition. Apply the same rule while coasting. The aircraft skin sets the angle or texture displacement per click independently of finger sensitivity. If the drum advances by exactly one repeat of its texture, it looks stationary. Choose a different displacement or add a distinctive marking. Check this by moving one click forward and one back.
+**Check movement.** A rotary encoder snaps one step per click. A linear encoder jumps by the same distance the finger must travel to send one click. At 10% per click, a drag of 35% advances the tread by 30% in three steps. The remaining 5% counts toward the next click during that gesture. Coasting uses the same steps. A mouse wheel notch moves the tread by one click distance. Keep a jump smaller than half the spacing between identical ribs to avoid apparent backward motion.
+
+### Dial artwork
+
+Size the root in your panel skin. The library maps one absolute value to the artwork during dragging, coasting and simulator updates. See [Mounting a dial](UI_PRIMITIVES.md#mounting-a-dial) for the command and feedback example. Try all three layouts in **Panel Studio → Dials** or copy the [example markup](../aircraft/_examples/studio/panels.html) and [skin](../aircraft/_examples/frontend/skins/dial.css).
+
+**Rotary knob.** Draw the pointer facing up at zero degrees. Use the encoder's 100 × 100 rotor artwork convention with the pivot at (50, 50). Put the pointer on the rotating face. A separate raised grip can have its own lit rotor part.
+
+```html
+<div class="gp-layered volume" data-gp-type="dial" data-gp-id="volume"
+     data-gp-start="-135" data-gp-sweep="270">
+  <span class="gp-layer-rotor">
+    <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+      <img class="gp-svg-layer" src="knob.svg#art" draggable="false" alt="">
+    </span>
+  </span>
+</div>
+```
+
+The default start is −135° and the default sweep is 270°, ending at +135°. Positive angles turn clockwise. Use a negative sweep for a counterclockwise scale. The skin can override these numbers with `--gp-dial-start` and `--gp-dial-sweep`.
+
+**Repeating thumbwheel with an optional marker.** Supply a seamless tread SVG. The brightness example uses the default full-slot travel. The tread and marker both follow the finger from bottom to top. Place the marker beside the window in CSS. Omit the image if the wheel has no indicator.
+
+```html
+<div class="gp-layered brightness" data-gp-type="dial" data-gp-id="brightness"
+     data-gp-variant="linear">
+  <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+    <span class="gp-drum-strip"></span>
+  </span>
+  <img class="gp-layer-indicator" src="marker.svg" draggable="false" alt="">
+</div>
+```
+
+```css
+.brightness .gp-drum-strip { background-image: url("tread.svg"); }
+.brightness .gp-layer-indicator { left: 110%; width: 30%; }
+```
+
+For a horizontal wheel, add `data-gp-axis="horizontal"` and set the marker's `top` and height instead. The library moves it from left to right. A stationary curvature overlay can sit inside the drum after the tread.
+
+**Single strip with a painted line.** Draw the ribs and line in one SVG so they move together. Center the line in the file. Use `preserveAspectRatio="none"` on the SVG to fill the computed strip dimensions. The drum clips the excess at both ends.
+
+```html
+<div class="gp-layered turn" data-gp-type="dial" data-gp-id="turn"
+     data-gp-variant="linear" data-gp-axis="horizontal"
+     data-gp-min="-1" data-gp-max="1" data-gp-margin="3">
+  <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+    <img class="gp-drum-surface gp-svg-layer" src="turn.svg" draggable="false" alt="">
+  </span>
+</div>
+```
+
+Both linear settings use numbers in percent of the visible drum length. CSS overrides the matching attribute.
+
+| Attribute | Skin property | Default | Effect |
+|---|---|---|---|
+| `data-gp-surface-travel` | `--gp-surface-travel` | 100 | Drag distance for the full range before painted margins. At 200, a one-slot drag changes the value by half the range. Leave at 100 for a painted line that crosses the window. |
+| `data-gp-margin` | `--gp-dial-margin` | 0 | Inset at each end for the marker center or painted line, clamped to 0–50. Repeating tread motion stays independent. |
+
+The tread follows the pointer until the dial hits a stop. A separate marker follows the value, so it moves with the finger only with full-slot travel and zero margin. A painted strip ignores margins that would leave no travel.
+
+For a single strip, add the visible length to the travel remaining after both margins. With a 100-unit window and zero margin, draw a 200-unit strip. The line center reaches each edge, so half its width disappears there. For a 6-unit line, a 3% margin keeps the full line visible. Travel becomes 94 units and the SVG is 194 units long. Both versions still send the full aircraft range.
+
+## Static artwork
+
+Use `static_artwork` for stationary panel features such as a faceplate, printed diagram or decal. The simplest version needs only a sized root and one image. Omit any layers you don't need.
+
+```html
+<div class="gp-layered plate" data-gp-type="static_artwork" data-gp-id="plate">
+  <img class="gp-layer-bg gp-svg-layer" src="plate.svg" alt="" draggable="false">
+  <div class="gp-layer-markings">FLIGHT CONTROL</div>
+  <img class="gp-layer-overlay gp-svg-layer" src="fasteners.svg" alt="" draggable="false">
+</div>
+```
+
+```css
+.plate { width: 54cqh; height: 18cqh; }
+.plate .gp-layer-markings {
+  display: grid;
+  place-items: center;
+  font: 600 20cqh/1 var(--font-cond);
+  color: #e8e6d8;
+}
+```
+
+The panel sizes the root. Inside it, the lettering scales with the plate. Match the external SVGs' aspect ratios and coordinate systems so their edges line up. Multiple images can share a layer. Put the images in a layer wrapper and order them from back to front. Give informative images meaningful alternative text when the same information isn't already present in HTML.
+
+The artwork passes touches through to controls underneath. Keep buttons and other interactive controls as siblings. Plain artwork needs no JavaScript, commands or feedback. Mount it normally if you use shared lighting or marking layout.
+
+Open **Artwork** in Panel Studio to inspect the [example plate](../aircraft/_examples/studio/panels.html#tpl-panel-artwork). Toggle the two SVGs and HTML lettering independently in **Layers**. The [skin](../aircraft/_examples/frontend/skins/identification.css) controls the typography.
 
 ## Planned Primitives (Details TBD)
 
@@ -945,4 +1034,3 @@ Except for the proposed `indicator`, the following primitives are defined at the
 - **`indicator`** *(planned output)* — selects one piece of artwork for each named position of a mechanical or magnetic flag. No runtime support yet.
 - **`gauge_radial`** *(Output, non-interactive)* — rotating needle/pointer indicator (`--gp-angle`).
 - **`gauge_linear`** *(Output, non-interactive)* — linear bar/tape fill or sliding pointer (`--gp-value`).
-- **`static_artwork`** *(Passive)* — panel faceplates, weathering textures, silkscreen labels, lines, and decals.
