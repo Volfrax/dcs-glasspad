@@ -190,8 +190,8 @@
   font: 600 3.6cqh/1 var(--font-cond);
   letter-spacing: .05em;
 }
-.dial-unit .intercom-dial { width: 24cqh; height: 24cqh; }
-.dial-unit .brightness-dial { width: 11cqh; height: 31cqh; }
+.dial-unit :is(.intercom-dial, .trim-dial) { width: 24cqh; height: 24cqh; }
+.dial-unit :is(.brightness-dial, .pitch-dial) { width: 11cqh; height: 31cqh; }
 .dial-unit .turn-dial { width: 35cqh; height: 12cqh; }
 
 /* ---------- Selectors Panel (16:10) ---------- */

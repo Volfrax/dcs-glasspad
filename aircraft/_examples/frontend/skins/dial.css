@@ -1,5 +1,5 @@
 /* The skin owns the tread and the marker's placement across the track. */
-.brightness-dial .gp-drum-strip {
+:is(.brightness-dial, .pitch-dial) .gp-drum-strip {
   background-image: url("../assets/encoder/tread.svg");
 }
 .brightness-dial .gp-layer-indicator {

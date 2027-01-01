@@ -801,7 +801,8 @@ Choose the behavior first, then choose the artwork. A scroll wheel (thumbwheel) 
 |---|---|---|---|
 | Selector | One of a fixed set of positions | Pointer snaps to a marked angle | Handle snaps to a marked position |
 | Encoder | Unlimited clicks in either direction | Knob snaps by a fixed angle per click | Drum jumps by the distance required for one click |
-| Dial | A continuous value between two limits | Pointer turns smoothly through an arc | Drum rolls smoothly and a marker tracks the value |
+| Bounded dial | A continuous value between two limits | Pointer turns smoothly through an arc | Drum rolls smoothly and a marker tracks the value |
+| Relative dial | Unlimited fractional adjustments | Grip rotates smoothly | Tread rolls continuously with the finger |
 
 A mode knob that wraps from its last label to its first is still a selector. A heading knob that sends clicks to a separate display is an encoder, even when that display wraps at 360°. A brightness wheel with a minimum and maximum is a dial.
 
@@ -974,6 +975,20 @@ The default start is −135° and the default sweep is 270°, ending at +135°. 
 ```
 
 For a horizontal wheel, add `data-gp-axis="horizontal"` and set the marker's `top` and height instead. The library moves it from left to right. A stationary curvature overlay can sit inside the drum after the tread.
+
+**Endless rotary dial.** Set `data-gp-mode="relative"` on the rotary dial above. The TRIM example in Panel Studio uses the same base and raised grip as INTERCOM and omits the pointer. Drag horizontally to spin it. The inspector shows the last signed change and lets you adjust the output per turn.
+
+**Endless linear dial.** Use a repeating tread without a position marker. PITCH uses the same tread as BRT. See [relative dial commands](UI_PRIMITIVES.md#endless-relative-dials) for sensitivity and direction.
+
+```html
+<div class="gp-layered pitch" data-gp-type="dial" data-gp-id="pitch"
+     data-gp-variant="linear" data-gp-mode="relative"
+     data-gp-scale="-0.5" data-gp-notch="10" data-gp-flush="16">
+  <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+    <span class="gp-drum-strip"></span>
+  </span>
+</div>
+```
 
 **Single strip with a painted line.** Draw the ribs and line in one SVG so they move together. Center the line in the file. Use `preserveAspectRatio="none"` on the SVG to fill the computed strip dimensions. The drum clips the excess at both ends.
 

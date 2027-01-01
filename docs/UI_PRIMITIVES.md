@@ -172,7 +172,7 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 | `hat_4` | `state` center, up, down, left or right | Contact |
 | `selector` | Integer `index` from 0 through count − 1, or −1 to clear | Selection, position and angle |
 | `scroll_wheel` | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
-| `dial` | `value` within the configured limits | `--gp-value`, `--gp-pos` and either `--gp-angle` or `--gp-along` |
+| `dial` | Bounded by default. Relative mode sends signed deltas. | Bounded position or relative movement. See [Mounting a dial](#mounting-a-dial). |
 | `continuous_dial` | `angle` in degrees for relative motion, `value` for bounded motion | `--gp-angle` in deg |
 | `lamp` | `lit` as a Boolean or brightness from 0 to 1 | [Passive lens with shared button lighting](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp) |
 | `fixed_display` | `text` string or number | [Fixed character cells](#fixed-length-readouts) or plain text |
@@ -362,6 +362,33 @@ function bindDial(root, sendValue) {
 ```
 
 The dial uses shared `while-active` synchronization. During a drag, coast, pending send or settling period (`data-gp-settle`, default 300 ms), it retains the latest valid reading. Once idle it applies that reading without waiting for another packet or sending a command. Call `dial.disposeDial()` when removing the control to cancel pending corrections. Use `onLocalValue` for immediate local feedback.
+
+#### Endless relative dials
+
+Use `data-gp-mode="relative"` when the aircraft accepts fractional changes and the wheel has no stops. A drag moves the artwork immediately. The shared wheel engine sends the accumulated change during motion and flushes any remainder when the wheel stops. Each message is an increment. Send it once, without adding it to the previous message.
+
+```js
+/**
+ * @param {HTMLElement} root Relative dial root.
+ * @param {(delta: number) => void} sendChange Send one signed adjustment.
+ * @returns {MountedPrimitive} Mounted dial.
+ */
+function bindRelativeDial(root, sendChange) {
+  return mount(root, {
+    onDelta(motion) {
+      if ("delta" in motion) sendChange(motion.delta);
+    }
+  });
+}
+```
+
+| Attribute | CSS override | Default | Meaning |
+|---|---|---|---|
+| `data-gp-scale` | `--gp-dial-scale` | 1 | Signed change for one slot length upward or rightward, or one clockwise revolution (15 rem of rightward drag). A negative value reverses the output direction only. |
+| `data-gp-notch` | `--gp-dial-notch` | 2 | Mouse wheel step as a percentage of one slot or revolution. |
+| `data-gp-flush` | — | 40 | Milliseconds between command batches during motion. |
+
+For example, a scale of −0.5 and a wheel step of 10% send −0.05 on wheel up and +0.05 on wheel down. Relative dials have no absolute position to reconcile. Route any resulting simulator readout to its own display. Only bounded dials use `while-active`. See [Dial artwork](UI_PRIMITIVE_VISUALS.md#dial-artwork) for the markup.
 
 ## Contacts and selectors
 
