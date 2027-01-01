@@ -1,0 +1,14 @@
+/*
+ * DCS GlassPad — Shared Layer-2 panel container contract.
+ * A panel is a self-contained, fixed-aspect-ratio hardware unit whose internal
+ * elements and spacing scale uniformly via container-relative units (cqw, cqh,
+ * cqmin, %). Internal layout (grid, flexbox, absolute %, SVG) is up to each
+ * aircraft module.
+ */
+:where(.gp-panel) {
+  position: relative;
+  box-sizing: border-box;
+  container-type: size;
+  flex-shrink: 0;
+  aspect-ratio: var(--gp-aspect, 16 / 10);
+}

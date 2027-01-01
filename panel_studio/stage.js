@@ -1,23 +1,74 @@
 /*
  * GlassPad Panel Studio — Isolated preview stage runtime.
- * Loads pack stylesheets and mounts primitives strictly inside the stage
- * iframe's realm so aircraft CSS/DOM never collide with the outer workbench.
+ * Loads pack stylesheets, mounts primitives strictly inside the stage iframe's
+ * realm, and provides capture-phase selection (including bounding-box fallback
+ * for pointer-events:none outputs like lamps and fixed displays).
  */
 
 import {mount, sync} from "/static/shared/primitives.js";
 
 (() => {
-  const stageRoot = document.getElementById("stage-root");
-  if (!(stageRoot instanceof HTMLElement)) {
-    throw new Error("Stage root element #stage-root is missing.");
+  const stageRootEl = document.getElementById("stage-root");
+  const stageViewportEl = document.getElementById("stage-viewport");
+  const selectionBoxEl = document.getElementById("stage-selection-box");
+  if (
+    !(stageRootEl instanceof HTMLElement) ||
+    !(stageViewportEl instanceof HTMLElement) ||
+    !(selectionBoxEl instanceof HTMLElement)
+  ) {
+    throw new Error("Stage root elements #stage-root / #stage-viewport / #stage-selection-box are missing.");
   }
+  const stageRoot = stageRootEl;
+  const stageViewport = stageViewportEl;
+  const selectionBox = selectionBoxEl;
+
+  /** @type {Record<StudioViewportPreset, number | null>} */
+  const VIEWPORT_RATIOS = {
+    fit: null,
+    ipad_4_3: 4 / 3,
+    tablet_16_10: 16 / 10,
+    desktop_16_9: 16 / 9,
+    portrait_3_4: 3 / 4,
+  };
 
   /** @type {HTMLElement | null} */
-  let activeHeroBox = null;
+  let selectedEl = null;
+  /** @type {((el: HTMLElement) => void) | null} */
+  let selectCallback = null;
+
+  /**
+   * Align the green dashed overlay box around the currently selected control.
+   * Rendering it as a stage-level overlay avoids inheriting warped corner radii
+   * from container-query units on ``.gp-layered`` roots.
+   */
+  function updateSelectionBox() {
+    if (!selectedEl || !selectedEl.isConnected) {
+      selectionBox.classList.add("hidden");
+      return;
+    }
+    const rootRect = stageRoot.getBoundingClientRect();
+    const rect = selectedEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      selectionBox.classList.add("hidden");
+      return;
+    }
+    selectionBox.classList.remove("hidden");
+    selectionBox.style.left = `${rect.left - rootRect.left - 4}px`;
+    selectionBox.style.top = `${rect.top - rootRect.top - 4}px`;
+    selectionBox.style.width = `${rect.width + 8}px`;
+    selectionBox.style.height = `${rect.height + 8}px`;
+  }
+
+  window.addEventListener("resize", updateSelectionBox);
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(updateSelectionBox);
+    ro.observe(stageRoot);
+    ro.observe(stageViewport);
+  }
 
   /**
    * Ensure the document has a single ``<base>`` element pointing at ``href``.
-   * @param {string} href Absolute or root-relative base URL ending in ``/``.
+   * @param {string} href Base URL ending in ``/``.
    */
   function setBaseHref(href) {
     let base = document.head.querySelector("base");
@@ -30,7 +81,6 @@ import {mount, sync} from "/static/shared/primitives.js";
 
   /**
    * Wait for a dynamically inserted stylesheet link to load or fail.
-   * Includes a safety timeout so a stalled asset never locks the workbench.
    * @param {HTMLLinkElement} link Stylesheet link element appended to ``head``.
    * @returns {Promise<void>} Resolves once loaded, errored, or timed out.
    */
@@ -48,6 +98,53 @@ import {mount, sync} from "/static/shared/primitives.js";
       link.addEventListener("error", done, { once: true });
     });
   }
+
+  /**
+   * Find the top-most ``[data-gp-type]`` primitive containing viewport coords.
+   * Used when clicking through ``pointer-events: none`` outputs like lamps.
+   * @param {number} x Client X coordinate.
+   * @param {number} y Client Y coordinate.
+   * @returns {HTMLElement | null} Matching primitive element, or null.
+   */
+  function hitTestPrimitive(x, y) {
+    const all = Array.from(stageViewport.querySelectorAll("[data-gp-type]"));
+    for (let i = all.length - 1; i >= 0; i -= 1) {
+      const el = all[i];
+      if (!(el instanceof HTMLElement)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  stageViewport.addEventListener(
+    "pointerdown",
+    (ev) => {
+      if (!selectCallback) return;
+      const target = ev.target instanceof Element ? ev.target.closest("[data-gp-type]") : null;
+      const hit =
+        target instanceof HTMLElement && stageViewport.contains(target)
+          ? target
+          : hitTestPrimitive(ev.clientX, ev.clientY);
+      if (hit) selectCallback(hit);
+    },
+    true
+  );
+
+  stageViewport.addEventListener(
+    "focusin",
+    (ev) => {
+      if (!selectCallback) return;
+      const target = ev.target instanceof Element ? ev.target.closest("[data-gp-type]") : null;
+      if (target instanceof HTMLElement && stageViewport.contains(target)) {
+        selectCallback(target);
+      }
+    },
+    true
+  );
 
   /** @type {StageBridge} */
   const bridge = {
@@ -74,48 +171,68 @@ import {mount, sync} from "/static/shared/primitives.js";
       stageRoot.classList.toggle("has-texture", texture);
     },
 
-    renderFragment(html, options) {
-      stageRoot.replaceChildren();
-      activeHeroBox = null;
-      stageRoot.classList.toggle("mode-context", options.mode === "context");
+    setViewport(preset, scalePct) {
+      stageViewport.dataset.viewport = preset;
+      const ratio = VIEWPORT_RATIOS[preset];
+      if (ratio === null) {
+        stageViewport.style.removeProperty("--vp-ratio");
+      } else {
+        stageViewport.style.setProperty("--vp-ratio", String(ratio));
+      }
+      const clamped = Math.max(0.25, Math.min(1, scalePct / 100));
+      stageViewport.style.setProperty("--studio-panel-scale", String(clamped));
+      window.requestAnimationFrame(updateSelectionBox);
+    },
+
+    setDebugFlags(opts) {
+      if (typeof opts.showAllBounds === "boolean") {
+        stageRoot.classList.toggle("show-all-bounds", opts.showAllBounds);
+      }
+      if (typeof opts.highlightSelected === "boolean") {
+        stageRoot.classList.toggle("highlight-selected", opts.highlightSelected);
+      }
+    },
+
+    renderPanel(html, options) {
+      stageViewport.replaceChildren();
+      selectedEl = null;
 
       if (options.mode === "empty") {
         const box = document.createElement("div");
         box.className = "stage-empty";
-        box.textContent = options.emptyMessage || "No specimen available.";
-        stageRoot.appendChild(box);
+        box.textContent = options.emptyMessage || "No panel available.";
+        stageViewport.appendChild(box);
+        updateSelectionBox();
         return box;
       }
 
-      if (options.mode === "context") {
-        const wrap = document.createElement("div");
-        wrap.className = "stage-context-wrap";
-        wrap.appendChild(bridge.parseFragment(html));
-        stageRoot.appendChild(wrap);
-        return wrap;
+      if (options.sizing === "panel" && typeof options.aspectRatio === "number" && options.aspectRatio > 0) {
+        const panelBox = document.createElement("div");
+        panelBox.className = "stage-panel-box";
+        panelBox.style.setProperty("--studio-panel-ratio", String(options.aspectRatio));
+        panelBox.appendChild(bridge.parseFragment(html));
+        stageViewport.appendChild(panelBox);
+        window.requestAnimationFrame(updateSelectionBox);
+        return panelBox;
       }
 
-      if (options.sizing === "fill") {
-        stageRoot.appendChild(bridge.parseFragment(html));
-        return stageRoot;
-      }
-
-      const heroBox = document.createElement("div");
-      heroBox.className = "stage-hero-box";
-      if (typeof options.widthPx === "number" && typeof options.heightPx === "number") {
-        heroBox.style.width = `${options.widthPx}px`;
-        heroBox.style.height = `${options.heightPx}px`;
-      }
-      heroBox.appendChild(bridge.parseFragment(html));
-      stageRoot.appendChild(heroBox);
-      activeHeroBox = heroBox;
-      return heroBox;
+      const wrap = document.createElement("div");
+      wrap.className = "stage-fill-wrap";
+      wrap.appendChild(bridge.parseFragment(html));
+      stageViewport.appendChild(wrap);
+      window.requestAnimationFrame(updateSelectionBox);
+      return wrap;
     },
 
-    setBoxSize(widthPx, heightPx) {
-      if (!activeHeroBox) return;
-      activeHeroBox.style.width = `${widthPx}px`;
-      activeHeroBox.style.height = `${heightPx}px`;
+    setSelectedElement(el) {
+      if (selectedEl) selectedEl.classList.remove("studio-selected");
+      selectedEl = el;
+      if (selectedEl) selectedEl.classList.add("studio-selected");
+      updateSelectionBox();
+    },
+
+    setSelectHandler(cb) {
+      selectCallback = cb;
     },
 
     parseFragment(html) {
@@ -141,11 +258,11 @@ import {mount, sync} from "/static/shared/primitives.js";
     },
 
     query(selector, root) {
-      return (root || stageRoot).querySelector(selector);
+      return (root || stageViewport).querySelector(selector);
     },
 
     queryAll(selector, root) {
-      return Array.from((root || stageRoot).querySelectorAll(selector));
+      return Array.from((root || stageViewport).querySelectorAll(selector));
     },
 
     isEl(node) {

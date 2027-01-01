@@ -32,7 +32,6 @@
   container-type: size;
   padding: 0;
   border: 0;
-  border-radius: var(--gp-radius, 0);
   background: transparent;
   overflow: visible;
   outline-offset: 2px;

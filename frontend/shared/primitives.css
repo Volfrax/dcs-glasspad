@@ -3,6 +3,7 @@
  * Each primitive lives in its own file under ./primitives/ for clean maintenance.
  */
 @import "./primitives/base.css?v=2";
+@import "./primitives/panel.css";
 @import "./primitives/lighting.css";
 @import "./primitives/illumination.css?v=2";
 @import "./primitives/button.css?v=2";

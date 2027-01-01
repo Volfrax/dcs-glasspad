@@ -30,7 +30,13 @@ Use `mountDefault` for common button, rocker and switch behavior. Use `mount` fo
 
 For changes to the shared library, start at [primitives.js](../frontend/shared/primitives.js). The [primitives folder](../frontend/shared/primitives/) keeps gesture handling in `interaction.js`, feedback timing in `sync.js`, shared visual updates in `display.js` and label placement in `markings.js`. Files named after a primitive contain its specific behavior or appearance. Wheels and continuous dials share `wheel.js`.
 
-Use aircraft static URLs for skin assets when serving through GlassPad. Export each panel in a relatively positioned box with its own fixed CSS `aspect-ratio: W / H`. Size the box to fit the available space. For a design rectangle (x, y, w, h), emit absolute left, top, width and height as percentages of W, H, W and H respectively. Use border-box sizing. Keep the hit surface axis-aligned and rotate or translate artwork inside it. Drag distances use displayed CSS pixels.
+Use aircraft static URLs for skin assets when serving through GlassPad. GlassPad follows a 3-layer frontend hierarchy:
+
+1. **Primitives** (`[data-gp-type="..."]`) — individual interactive inputs, displays, and artwork.
+2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units (`position: relative; box-sizing: border-box; container-type: size; aspect-ratio: var(--gp-aspect, 16 / 10);`) defined in `frontend/shared/primitives/panel.css`. All internal sizes and spacing scale uniformly via `cqw`, `cqh`, `cqmin`, or `%`. Internal layout (grid, flexbox, absolute `%` rectangles, SVG) is completely up to each aircraft.
+3. **Page Layout** — one or more `.gp-panel` units arranged on the tablet screen.
+
+For a design rectangle `(x, y, w, h)` inside a panel of size `W × H`, emit absolute left, top, width, and height as percentages of `W`, `H`, `W`, and `H` respectively. Use border-box sizing. Keep hit surfaces axis-aligned and rotate or translate artwork inside them. Drag distances use displayed CSS pixels.
 
 ## Start with the default behavior
 

@@ -19,7 +19,21 @@ Keep the server running while testing. Press **Ctrl+C** in the terminal to stop 
 
 ---
 
-## Loading Your Own Aircraft Controls (Studio Packs)
+## How Panel Studio Works
+
+Panel Studio models GlassPad's 3-layer frontend hierarchy:
+
+1. **Primitives** (`[data-gp-type="..."]`) — individual controls and readouts (`button`, `rocker`, `switch`, `selector`, `lamp`, `screen`, `fixed_display`, etc.).
+2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units that scale uniformly via container-relative units (`cqw`, `cqh`, `cqmin`, `%`).
+3. **Page Layout** — one or more panels arranged together for a tablet screen.
+
+The top bar has only **two selections**: **which pack/aircraft** (`#pack-select`) and **which panel** (`#panel-tabs`). Every `[data-gp-type]` primitive on the loaded panel auto-mounts with the author's real CSS **untouched**, and whichever primitive you touch last becomes active in the right-hand **Inspector** (including output primitives like `lamp` and `fixed_display`, via click hit-testing or the **Selected Control** dropdown).
+
+Use the viewport aspect selector (`Fit`, `iPad 4:3`, `Tablet 16:10`, `16:9`, `Portrait 3:4`) and **Panel scale** slider to verify uniform scaling across screen shapes.
+
+---
+
+## Loading Your Own Aircraft Panels (Studio Packs)
 
 Panel Studio is a pure shell. Both the built-in examples (`aircraft/_examples/`) and real aircraft modules use the exact same **Studio Pack** format and folder layout — you never need to edit `panel_studio/` HTML, CSS, or JavaScript.
 
@@ -31,8 +45,8 @@ aircraft/<id>/
 │   ├── assets/
 │   └── skins/
 └── studio/               # Developer-only Studio Pack (excluded from release builds by build.py)
-    ├── pack.json         # Manifest declaring stylesheets & specimens
-    └── specimens.html    # <template id="..."> markup snippets
+    ├── pack.json         # Manifest declaring stylesheets & panels
+    └── panels.html       # <template id="..."> panel markup snippets
 ```
 
 > Folders under `aircraft/` that start with `_` (like `_examples`) or lack an `__init__.py` are automatically ignored by GlassPad's runtime registry and `build.py`, so template/example packs never appear in the live server or release `.exe`.
@@ -47,46 +61,42 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
   "stylesheets": [
     "/aircraft/my_id/static/skins/buttons.css"
   ],
-  "templates": "./specimens.html",
+  "templates": "./panels.html",
   "backdrop": { "color": "#464741", "texture": true },
-  "specimens": [
+  "panels": [
     {
-      "id": "warn_btn",
-      "type": "button",
-      "role": "hero",
-      "title": "Master Warning",
-      "tabLabel": "Warning",
-      "hint": "Press and hold to test cap travel and illumination.",
-      "template": "tpl-warn-btn",
-      "aspect": "160 / 100",
-      "defaultSize": 168
+      "id": "ufc",
+      "tabLabel": "UFC",
+      "title": "Up-Front Controller",
+      "hint": "Click any control to inspect its CSS tokens.",
+      "template": "tpl-panel-ufc",
+      "aspect": "16 / 10"
     }
   ]
 }
 ```
 
-### Supported Specimen Fields
+### Supported Panel Fields
 
 | Field | Required | Description |
 | --- | --- | --- |
-| `kind` | No | Pack grouping in the dropdown: `"aircraft"` (default) or `"example"` (sorted first under **Examples**). |
-| `id` | Yes | Unique specimen ID within the pack. |
-| `type` | Yes | One of `button`, `rocker`, `switch`, `selector`, `lamp`, `screen`, `fixed_display`. |
-| `role` | No | `"hero"` (default) or `"context"` (shown via the **CONTEXT** button). |
+| `id` | Yes | Unique panel ID within the pack. |
+| `tabLabel` | No | Short top-bar tab label (defaults to `title`). |
 | `title` | Yes | Heading shown above the stage. |
-| `tabLabel` | No | Short label when multiple hero specimens share a tab. |
-| `hint` | No | Helper text below the stage heading. |
+| `hint` | No | Helper text beside the stage heading. |
 | `template` | Yes | ID of a `<template id="...">` inside the `templates` HTML file. |
-| `downOverrideTemplate` | No | Optional `<template>` ID for a button's stationary `.gp-layer-down` override. |
-| `aspect` | No | CSS ratio string such as `"1 / 1"`, `"46 / 100"`, or `"160 / 100"`. |
-| `sizing` | No | `"box"` (default, uses `aspect` + size slider) or `"fill"` (fills stage). |
-| `defaultSize` | No | Initial slider size in CSS pixels. |
-| `stylesheets` | No | Extra CSS URLs loaded only when this specimen is active. |
+| `aspect` | No | Fixed panel aspect ratio such as `"16 / 10"` or `"4 / 3"`. |
+| `sizing` | No | `"panel"` (default when `aspect` is set; scales uniformly inside the viewport) or `"fill"` (fills stage for multi-panel page compositions). |
+| `stylesheets` | No | Extra CSS URLs loaded only when this panel is active. |
 | `backdrop` | No | Optional `{ "color": "#...", "texture": true/false }` override. |
-| `modes` | No | For `screen` specimens: list of `data-demo` mode tabs (e.g. `["media", "html", "hybrid"]`). |
+| `downOverrides` | No | Optional map of `{ "<data-gp-id>": "<template-id>" }` for testing button `.gp-layer-down` SVGs. |
+| `screenModes` | No | Optional map of `{ "<data-gp-id>": ["media", "html", "hybrid"] }` for `screen` `data-demo` tabs. |
 
-### Reloading & Deep Links
+### Non-Destructive Inspector & Deep Links
 
-- Tap **↻** to reload Panel Studio, including shared scripts, styles and packs. This also works from the iPad Home Screen. The selected pack, primitive and specimen stay selected. Unsaved slider changes reset.
-- URL query parameters keep your view bookmarkable: `?pack=<id>&prim=<type>&specimen=<id>`.
-- See [aircraft/_examples/studio/pack.json](../aircraft/_examples/studio/pack.json) and [aircraft/_examples/studio/specimens.html](../aircraft/_examples/studio/specimens.html) for a complete working reference.
+- Sliders read the control's computed CSS (`getComputedStyle`) when selected and only write inline overrides when you adjust them.
+- **Reset to skin** clears inline overrides and restores the original `data-*` attributes from your template.
+- **Copy CSS** copies only the custom properties you overrode, ready to paste into your stylesheet.
+- Tap **↻** to reload Panel Studio (including shared scripts, styles, and packs).
+- URL query parameters preserve your view: `?pack=<id>&panel=<panel-id>&control=<data-gp-id>`.
+- See [aircraft/_examples/studio/pack.json](../aircraft/_examples/studio/pack.json) and [aircraft/_examples/studio/panels.html](../aircraft/_examples/studio/panels.html) for a complete working reference.
