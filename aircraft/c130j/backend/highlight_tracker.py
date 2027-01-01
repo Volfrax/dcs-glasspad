@@ -37,8 +37,8 @@ from typing import Any
 
 from backend.config import resolve_aircraft_data_file
 from backend.protocol import format_display_text
-from aircraft.c130j.protocol import parse_patched_guid
-from aircraft.c130j.schema import AlignedItem, CompiledPage, PageMatchResult
+from aircraft.c130j.backend.protocol import parse_patched_guid
+from aircraft.c130j.backend.schema import AlignedItem, CompiledPage, PageMatchResult
 
 logger = logging.getLogger(__name__)
 
