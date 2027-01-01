@@ -5,7 +5,7 @@ A community-contributed **F-16C Block 50** touch panel for DCS GlassPad. It turn
 **Created by Volfrax and ChatGPT (AI-assisted).**
 
 > [!IMPORTANT]
-> The stock launcher provides controls, telemetry and optional window capture. The [Volfrax companion source](https://github.com/Volfrax/dcs-glasspad/tree/volfrax/f16c-v42r2) adds the Windows direct reader and local single-player RWR sampling. This module alone never installs ReShade.
+> The stock launcher provides controls, telemetry and optional window capture. The [Volfrax companion source](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v42r2/DIRECT.md) adds the Windows direct reader and local single-player RWR sampling. This module alone never installs ReShade.
 
 ## Preview
 
@@ -37,7 +37,7 @@ An expanded ICP preview in the GlassPad palette is also available at [glasspad-e
 - **Cockpit feedback in the browser:** DED text, switch positions, fuel readings/needles and a simplified RWR are drawn from DCS export data. MFD LEFT, MFD RIGHT and EHSI are shown as live video from DCS's own viewports.
 - **Fixed-ratio, one-glance layout:** the canvas is always 1200 × 834 logical units (2400 × 1668 backing pixels) scaled uniformly to fit the browser. Buttons stay aligned with the drawn panel at any aspect ratio.
 - **Four looks** include classic (default), standard via `?style=standard`, the cool palette via `?style=glasspad`, and clean via `?style=clean`.
-- **No DCS installation patch:** it uses Saved Games export scripts and a dedicated MonitorSetup profile owned by `backend/dcs_manager.py`. It does not use ReShade, process injection or VDD, and never edits `Cockpit/Scripts` files.
+- **Stock launcher:** it uses Saved Games export scripts and a dedicated MonitorSetup profile owned by `backend/dcs_manager.py`. It does not use ReShade, process injection or VDD, and never edits `Cockpit/Scripts` files.
 
 ### Shared controls and artwork
 
@@ -45,7 +45,6 @@ Every touch zone is mounted through GlassPad’s [primitive library](../../docs/
 
 The light-grey ICP rocker skin and metal toggle SVG layers come from [the upstream examples](../_examples/frontend/). The module ships its own copies because the reference package is excluded from aircraft releases. The weathered panel and powder-coated caps continue to use the shared textures. See [control visuals](../../docs/UI_PRIMITIVE_VISUALS.md) for the layer conventions.
 
-所有触控区均通过 GlassPad 统一控件库挂载。保留原来的布局、键帽和字体，摇键和金属拨杆使用上游示例素材。点文字可直接选档，滑动杆身一次切换一档。滚轮可滑动，也可轻点上半部或下半部微调。放大和返回只改变本地视图。
 
 ### Panel map and basic use
 
@@ -104,7 +103,7 @@ The companion calls `Panel.use_textures(get_pid, driver)` before server startup.
 
 For the scope the companion samples matching font and indication draws at up to 6 Hz. It reads two local atlas signatures and passes draw records to `rwr.decode`. Four reticle marks establish the center. The decoder projects symbol offsets into the instrument plane. Radius is a display coordinate, never a measured range. The host supplies `Panel.rwr_frame = (monotonic_expiry, snapshot)`. Only matching exported labels consume bearings, including duplicate labels. Restricted feeds remain blank. Geometry requires visible draws and a compatible DCS build. Only 15, 16, 29, E3 and 50 have mappings. Circle and square identification and missile flash timing still need cockpit verification. NumPy is needed only for the optional reader.
 
-**CH** and **FL** show the visible chaff and flare quantities from CMDS indication 16 in all three layouts. Zero means depleted. Dashes mean missing or unreadable data. Update the F-16C Lua module along with the panel to receive these fields. Their behavior still needs a live cockpit check.
+**CH** and **FL** show the visible chaff and flare quantities from CMDS indication 16 in all three layouts. Zero means depleted. Dashes mean missing or unreadable data. Update the F-16C Lua module along with the panel to receive these fields. Verify both counters against the cockpit after changing loadouts.
 
 ## Credits, assets and licence
 
