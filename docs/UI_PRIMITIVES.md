@@ -173,7 +173,6 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 | `selector` | Integer `index` from 0 through count − 1, or −1 to clear | Selection, position and angle |
 | `scroll_wheel` | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
 | `dial` | Bounded by default. Relative mode sends signed deltas. | Bounded position or relative movement. See [Mounting a dial](#mounting-a-dial). |
-| `continuous_dial` | `angle` in degrees for relative motion, `value` for bounded motion | `--gp-angle` in deg |
 | `lamp` | `lit` as a Boolean or brightness from 0 to 1 | [Passive lens with shared button lighting](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp) |
 | `fixed_display` | `text` string or number | [Fixed character cells](#fixed-length-readouts) or plain text |
 | `screen` | Optional named `state` | Contact hook on the container, children untouched |
@@ -386,7 +385,7 @@ function bindRelativeDial(root, sendChange) {
 |---|---|---|---|
 | `data-gp-scale` | `--gp-dial-scale` | 1 | Signed change for one slot length upward or rightward, or one clockwise revolution (15 rem of rightward drag). A negative value reverses the output direction only. |
 | `data-gp-notch` | `--gp-dial-notch` | 2 | Mouse wheel step as a percentage of one slot or revolution. |
-| `data-gp-flush` | — | 40 | Milliseconds between command batches during motion. |
+| `data-gp-flush` | — | 16 | Milliseconds between command batches during motion for both bounded and relative dials. |
 
 For example, a scale of −0.5 and a wheel step of 10% send −0.05 on wheel up and +0.05 on wheel down. Relative dials have no absolute position to reconcile. Route any resulting simulator readout to its own display. Only bounded dials use `while-active`. See [Dial artwork](UI_PRIMITIVE_VISUALS.md#dial-artwork) for the markup.
 
@@ -508,9 +507,9 @@ Keyboard activation of a native button calls `onSelect(null, clickEvent, false)`
 
 ## Wheel and dial engine
 
-This section describes the existing wheel types. Use [encoder](#mounting-an-encoder) for unlimited discrete input with matching visual clicks.
+This section documents the existing `scroll_wheel` controls. For new panels use [encoder](#mounting-an-encoder) for discrete clicks or [dial](#mounting-a-dial) for continuous movement.
 
-Both types use the same axis drag, flick, mouse notch and batching implementation. Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
+Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
 
 | Attribute | Default | Meaning |
 |---|---|---|
@@ -523,11 +522,10 @@ Both types use the same axis drag, flick, mouse notch and batching implementatio
 | `data-gp-travel` | 0 | Pixels across bounded range, zero uses max(220, twice the width) |
 | `data-gp-detent` | 0 | Bounded snap radius around zero in value units |
 | `data-gp-period` | 0 | Drum texture repeat in pixels, zero leaves offset unwrapped |
-| `data-gp-degrees` | 1 | Signed nonzero degrees per physical pixel for relative dials |
-| `data-gp-flush` | 40 | Minimum milliseconds between batches during motion |
+| `data-gp-flush` | 40 | Minimum milliseconds between batches during motion. Stopping flushes any remaining change immediately. |
 | `data-gp-settle` | 300 | Milliseconds to remain busy after motion ends |
 
-Physical displacement increases down or right independently of logical inversion. Relative dials preserve accumulated rotation. Bounded controls also publish the raw `--gp-value` and normalized `--gp-pos` percentage. The bounded drum texture follows physical movement while its marker follows the value.
+Physical displacement increases down or right independently of logical inversion. Bounded controls also publish the raw `--gp-value` and normalized `--gp-pos` percentage. The bounded drum texture follows physical movement while its marker follows the value.
 
 - `onDelta(payload)` receives `{count}` for discrete signed whole steps, `{delta}` for relative float movement or `{value}` for an absolute bounded position. Float and bounded reports use four decimal places of precision. Final motion flushes immediately. Bounded mode also reports the final position on lift or coast end.
 - `isAtSoftLimit(direction)` returns true to block a logical direction (+1 or −1) and brake. The module derives this from its own limits or telemetry.

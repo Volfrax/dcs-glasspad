@@ -983,7 +983,7 @@ For a horizontal wheel, add `data-gp-axis="horizontal"` and set the marker's `to
 ```html
 <div class="gp-layered pitch" data-gp-type="dial" data-gp-id="pitch"
      data-gp-variant="linear" data-gp-mode="relative"
-     data-gp-scale="-0.5" data-gp-notch="10" data-gp-flush="16">
+     data-gp-scale="-0.5" data-gp-notch="10">
   <span class="gp-layer-drum gp-bevel gp-cast-shadow">
     <span class="gp-drum-strip"></span>
   </span>

@@ -6,7 +6,9 @@ import {refreshBevel} from "./lighting.js";
 const INERTIA_FRICTION = 5.2;
 const MIN_FLICK_VEL_PX_S = 90;
 const STOP_VEL_PX_S = 18;
-const FLUSH_INTERVAL_MS = 40;
+// Continuous dials send at most about 60 batches per second during a drag.
+const DIAL_FLUSH_MS = 16;
+const LEGACY_WHEEL_FLUSH_MS = 40;
 // At 60 Hz, two 12-degree clicks per frame keep the cross visibly moving
 // forward. Only limit free motion, never discard steps during a drag.
 const MAX_ENCODER_CLICKS_S = 120;
@@ -38,11 +40,11 @@ export class Wheel {
     this.minVal = Number(d.gpMin ?? (this.dial ? 0 : -1));
     this.maxVal = Number(d.gpMax ?? 1);
     this.centerDetent = Number(d.gpDetent ?? 0);
-    this.flushIntervalMs = Number(d.gpFlush ?? FLUSH_INTERVAL_MS);
+    this.flushIntervalMs = Number(d.gpFlush ?? (this.dial ? DIAL_FLUSH_MS : LEGACY_WHEEL_FLUSH_MS));
     this.fullTravelPx = Number(d.gpTravel ?? 0);
     this.settleMs = Number(d.gpSettle ?? 300);
     this.period = Number(d.gpPeriod ?? 0);
-    this.degrees = this.rotary && this.encoder ? this._clickAngle() : Number(d.gpDegrees ?? 1);
+    this.degrees = this.rotary && this.encoder ? this._clickAngle() : 1;
     this.startAngle = -135;
     this.sweep = 270;
     this.margin = 0;
@@ -114,7 +116,7 @@ export class Wheel {
 
   /**
    * Apply visual corrections without emitting motion or interrupting a gesture.
-   * @param {{value?:number, offset?:number, angle?:number}} patch Absolute bounded value, pixels or degrees.
+   * @param {{value?:number, offset?:number}} patch Absolute bounded value, or pixel offset.
    */
   setState(patch) {
     if (this.relativeDial) return;
@@ -128,17 +130,16 @@ export class Wheel {
 
   /**
    * Apply an accepted correction without echoing it to the simulator.
-   * @param {{value?:number, offset?:number, angle?:number}} patch Wheel position.
+   * @param {{value?:number, offset?:number}} patch Wheel position.
    */
   _applyState(patch) {
-    const {value, offset, angle} = patch;
+    const {value, offset} = patch;
     if (value !== undefined && this.mode === "bounded") {
       if (this.dial && (!Number.isFinite(value) || value === this.boundedValue)) return;
       this.boundedValue = Math.max(this.minVal, Math.min(this.maxVal, value));
       this.unsnapped = this.boundedValue;
     }
     if (offset !== undefined) this.visualOffsetPx = offset;
-    if (angle !== undefined) this.visualOffsetPx = angle / this.degrees;
     this._paintDrum();
   }
 
@@ -542,18 +543,9 @@ export class Wheel {
       return;
     }
     const px = this.visualOffsetPx;
-    const d = this.el.dataset;
-    if (d.gpType === "continuous_dial") {
-      const fraction = (this.boundedValue - this.minVal) / (this.maxVal - this.minVal);
-      const angle = this.mode === "bounded"
-        ? Number(d.gpStart ?? 0) + fraction * Number(d.gpSweep ?? 360)
-        : px * this.degrees;
-      this.el.style.setProperty("--gp-angle", angle + "deg");
-    } else {
-      const p = this.period;
-      const offset = p ? ((px % p) + p) % p : px;
-      this.el.style.setProperty("--gp-offset", offset.toFixed(2) + "px");
-    }
+    const p = this.period;
+    const offset = p ? ((px % p) + p) % p : px;
+    this.el.style.setProperty("--gp-offset", offset.toFixed(2) + "px");
     if (this.mode === "bounded") {
       const fraction = (this.boundedValue - this.minVal) / (this.maxVal - this.minVal);
       this.el.style.setProperty("--gp-pos", (fraction * 100).toFixed(2) + "%");

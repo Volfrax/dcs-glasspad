@@ -1,6 +1,6 @@
 /*
  * Panel Studio — Fallback inspector for primitive types without a dedicated
- * sidebar panel yet (e.g. hat_4, scroll_wheel, continuous_dial, gauge_*,
+ * sidebar panel yet (e.g. hat_4, scroll_wheel, gauge_*,
  * static_artwork). Automatically gets universal Layer Tree, Dynamic Lighting,
  * and Panel Markings from workbench.js.
  */
