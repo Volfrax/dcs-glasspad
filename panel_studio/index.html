@@ -21,14 +21,14 @@
       <div class="top-left">
         <div class="status-pill"><span class="status-dot connected"></span><span class="brand-text">PANEL STUDIO</span></div>
         <select id="pack-select" class="pack-select" aria-label="Studio pack"></select>
-        <button class="util-btn icon-btn" type="button" id="reload-pack-btn" title="Reload pack list and active pack" aria-label="Reload active pack">↻</button>
+        <button class="util-btn icon-btn" type="button" id="reload-pack-btn" title="Reload Panel Studio" aria-label="Reload Panel Studio">↻</button>
       </div>
 
       <nav class="seat-tabs" aria-label="Primitive types">
-        <button class="seat-btn prim-tab active" type="button" data-prim="marks" aria-pressed="true">MARKS</button>
-        <button class="seat-btn prim-tab" type="button" data-prim="button" aria-pressed="false">BUTTON</button>
+        <button class="seat-btn prim-tab active" type="button" data-prim="button" aria-pressed="true">BUTTON</button>
         <button class="seat-btn prim-tab" type="button" data-prim="rocker" aria-pressed="false">ROCKER</button>
         <button class="seat-btn prim-tab" type="button" data-prim="switch" aria-pressed="false">SWITCH</button>
+        <button class="seat-btn prim-tab" type="button" data-prim="selector" aria-pressed="false">SELECTOR</button>
         <button class="seat-btn prim-tab" type="button" data-prim="lamp" aria-pressed="false">LAMP</button>
         <button class="seat-btn prim-tab" type="button" data-prim="screen" aria-pressed="false">SCREEN</button>
         <button class="seat-btn prim-tab" type="button" data-prim="fixed_display" aria-pressed="false">DIGITS</button>
@@ -53,7 +53,7 @@
           </div>
 
           <div class="stage-frame-wrap">
-            <iframe id="stage-frame" class="stage-frame" src="./stage.html" title="Interactive preview stage"></iframe>
+            <iframe id="stage-frame" class="stage-frame" src="./stage.html?v=svg2" title="Interactive preview stage"></iframe>
           </div>
 
           <div class="telemetry-strip hidden" id="telemetry-strip" aria-live="polite"></div>
@@ -323,13 +323,13 @@
           </div>
         </section>
 
-        <!-- Marks controls -->
-        <section class="ctrl-panel hidden" data-ctrl-panel="marks">
+        <section class="ctrl-panel hidden" data-ctrl-panel="selector">
           <div class="ctrl-group">
-            <h3>Markings</h3>
-            <label class="slider-row"><span>Label gap</span><input id="mark-gap" type="range" min="0" max="25" value="10" /><code id="gap-value">10%</code></label>
-            <label class="toggle-row"><input id="mark-lines" type="checkbox" checked /><span>Connecting lines</span></label>
-            <label class="toggle-row"><input id="mark-bounds" type="checkbox" /><span>Show touch areas</span></label>
+            <h3>Selector</h3>
+            <div id="selector-positions" style="display:contents"></div>
+            <label class="slider-row"><span>Horizontal tail</span><input id="selector-tail" type="range" min="0" max="20" value="12" /><code id="selector-tail-value">12%</code></label>
+            <label class="toggle-row"><input id="selector-bevel" type="checkbox" checked /><span>Inner bevel</span></label>
+            <label class="toggle-row"><input id="selector-shadow" type="checkbox" checked /><span>Cast shadow</span></label>
           </div>
         </section>
 

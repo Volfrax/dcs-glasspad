@@ -10,6 +10,7 @@
     "/aircraft/_examples/static/skins/metal_toggle.css",
     "/aircraft/_examples/static/skins/lamps.css",
     "/aircraft/_examples/static/skins/markings.css",
+    "/aircraft/_examples/static/skins/f16_master.css",
     "/aircraft/_examples/static/skins/screen.css",
     "/aircraft/_examples/static/skins/fixed_display.css",
     "./context_plates.css"
@@ -124,12 +125,12 @@
       "sizing": "fill"
     },
     {
-      "id": "selector_marks",
-      "type": "marks",
+      "id": "f16_master",
+      "type": "selector",
       "role": "hero",
-      "title": "Selector markings",
-      "hint": "Tap or drag on the track or dial to select a position.",
-      "template": "tpl-marks-selectors",
+      "title": "Linear and rotary selectors",
+      "hint": "Swipe vertically on FAN or horizontally on MASTER. Both support mouse clicks and the wheel.",
+      "template": "tpl-f16-master",
       "sizing": "fill"
     },
     {

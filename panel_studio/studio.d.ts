@@ -6,7 +6,7 @@
  */
 
 /** Primitive tab identifiers supported by the Panel Studio workbench. */
-type StudioPrimitiveKind = "button" | "rocker" | "switch" | "lamp" | "marks" | "screen" | "fixed_display";
+type StudioPrimitiveKind = "button" | "rocker" | "switch" | "selector" | "lamp" | "screen" | "fixed_display";
 
 /** Optional stage backdrop configuration supplied by a pack or specimen. */
 interface StudioBackdropSpec {

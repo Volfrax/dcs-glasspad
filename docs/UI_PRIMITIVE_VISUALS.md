@@ -18,9 +18,9 @@ The implemented `data-gp-type` primitives defined in [UI_PRIMITIVES.md](UI_PRIMI
 | **Input** | [`rocker`](#primitive-2-rocker) | Specified | [`rocker.css`](../frontend/shared/primitives/rocker.css) |
 | **Input** | [`switch`](#primitive-3-switch) | Specified | [`switch.css`](../frontend/shared/primitives/switch.css) |
 | **Input** | `hat_4` | Planned | Pending |
-| **Input** | `scroll_wheel` | Planned | Pending |
-| **Input** | `continuous_dial` | Planned | Pending |
-| **Input** | `selector` | Planned | Pending |
+| **Input** | [Selector](#selectors-encoders-and-dials) | Rotary example | [selector.css](../frontend/shared/primitives/selector.css) |
+| **Input** | [Encoder](#selectors-encoders-and-dials) | Design agreed | Pending |
+| **Input** | [Dial](#selectors-encoders-and-dials) | Design agreed | Pending |
 | **Output** *(non-interactive)* | [`lamp`](#primitive-4-lamp) | Implemented | [`illumination.css`](../frontend/shared/primitives/illumination.css) |
 | **Output** *(non-interactive)* | `indicator` | Planned | Pending |
 | **Output** *(non-interactive)* | [`fixed_display`](#primitive-6-fixed_display) | Implemented | [`fixed_display.css`](../frontend/shared/primitives/fixed_display.css) |
@@ -47,8 +47,19 @@ Because all shared visual defaults are wrapped in `:where(...)` (zero CSS specif
 
 ## Core Visual Conventions
 
-1. **One standalone `.svg` file per vector layer:**
-   Place each layer's SVG in its own file sharing a single `viewBox` for the full primitive (e.g., `100×100` for square buttons, `160×100` for rectangular buttons). Load them with `<img class="gp-svg-layer" src="..." alt="" draggable="false" />`. The shared `.gp-svg-layer` rule stretches every SVG to `inset: 0; width: 100%; height: 100%;` with `pointer-events: none`.
+1. **A layer can contain one or more standalone SVG files.**
+   For a single image, put the layer class and `gp-svg-layer` on the same `<img>`. To stack images, put the layer class on a positioned wrapper and give each image `gp-svg-layer`. Keep the wrapper where the primitive expects that layer. For example, these two images move together inside a button's `gp-layer-content`.
+
+   ```html
+   <span class="gp-layer-markings">
+     <img class="gp-svg-layer" src="border.svg" alt="" draggable="false">
+     <img class="gp-svg-layer" src="legend.svg" alt="" draggable="false">
+   </span>
+   ```
+
+   Use the same full-control `viewBox` in both files so the artwork lines up. [Shared CSS](../frontend/shared/primitives/base.css) sizes each image to fill its positioned container and lets pointer events pass through. Later images paint on top by default. Transforms, opacity and filters on the wrapper affect the group. Separate images do not automatically receive independent lighting.
+
+   Use this pattern for artwork you supply. The fixed display generates its own content, so put custom SVGs in its background or overlay.
 2. **Keep flat surfaces flat:**
    Do not add gradients or fake SVG dirt onto flat physical caps. Use a solid `--gp-cap-bg` color, flat solid-color `--gp-bevel-*` borders, and (for dark matte caps) a live tiled seamless texture multiplied on top.
 3. **Set `background-image: url(...)` directly on `.gp-layer-face`:**
@@ -70,7 +81,7 @@ For a complete page with sizing, mounting and interaction, start with the [worki
 
 Use a `.gp-assembly` to place a control and its panel lettering as one unit. Size and position this box exactly as you would the bare hardware. The primitive fills it. Labels can extend beyond it without enlarging the touch area. Leave enough room between assemblies for the ink and keep ancestor containers from clipping it.
 
-In [Panel Studio](../panel_studio/README.md), try **Switch → Markings** to compare layouts. **Marks** demonstrates shared positions on a track and a dial. The simple handles illustrate alignment, not finalized selector artwork.
+In [Panel Studio](../panel_studio/README.md), try **Switch → Markings** to compare layouts. **Selector** shows the FAN slider and F-16 MASTER knob side by side.
 
 ### Linear example
 
@@ -133,6 +144,31 @@ Mount the primitive once after inserting the strips. The assembly itself has no 
 - **Linear spacing.** Set `data-gp-span` on the primitive for linked strips or on the strip for independent ones. It measures first to last as a percentage of the travel axis, centered on the origin. By default the anchors sit at the centers of equal bands. For uneven spacing, use `data-gp-stops="-40 -15 10 35"` instead. These are increasing offsets from the origin in percentage points. Hardware stops must fall inside the control.
 - **Position and orientation.** Set `--gp-x` and `--gp-y` on a strip to offset it by a percentage of the hardware width and height. For linked tracks, offset across the track to preserve alignment. Set `data-gp-align="left"` or `"right"` to align an edge to the anchor. Use `"center"` or omit the attribute for centered text. For a fixed label column, set the inner spans to the same width and set `--gp-align-x: 0%` on the strip to hold the column’s left edge still while changing text justification. Use `--gp-align-y` of `0%`, `-50%` or `-100%` for top, middle or bottom. Text is horizontal by default. For vertical lettering, use `data-gp-text="stacked"`. Each letter stays upright and reads from top to bottom, as in the BATTERY title in Panel Studio. Use `cw` or `ccw` only to rotate the whole word clockwise or counterclockwise.
 - **Connectors.** Labels have no lines by default. Set `--gp-line` for length (default zero), `--gp-line-width`, `--gp-line-color` and `--gp-gap` for the distance beyond its tip. Linear lines point right by default. Set `--gp-direction` clockwise from twelve o'clock. Use `cqmin` for lengths so they scale with the shorter side of the assembly.
+
+### Elbow connectors
+
+For a line that follows the pointer and then turns horizontally toward the lettering, set `--gp-line-tail` on the strip. When you mount the control, the shared runtime generates one unfilled SVG stroke per connector. It follows the lengths and color from your skin and resizes with the control. You do not need to supply any SVG files for these lines. This also works on linear strips with an angled `--gp-direction`.
+
+```css
+/* The first stroke follows the detent. The tail runs toward the label. */
+.mode-labels {
+  --gp-line: 16cqmin;
+  --gp-line-tail: 12cqmin;
+  --gp-line-width: 1.5cqmin;
+  --gp-line-color: #e4e2cf;
+  --gp-gap: 5cqmin;
+}
+
+/* Give a single label more clearance without moving the other marks. */
+.mode-labels > span:last-child { --gp-line-tail: 18cqmin; }
+```
+
+- Omit both lengths for lettering alone. Set only `--gp-line` for straight connectors. A zero tail preserves straight-line placement and alignment.
+- With a positive tail, the label starts one `--gp-gap` beyond its tip. Left-facing marks extend left and right-align their lettering. Right-facing marks do the opposite. A horizontal stroke continues straight. Leave `data-gp-align` unset for automatic alignment.
+- A vertical stroke turns right by default. Use `<span data-gp-tail="left"><span>OFF</span></span>` on an individual mark to turn it left. The same attribute accepts `right`. Apply it to the outer span that owns the line.
+- Both segments use the same width and color. A `cqmin` is 1% of the shorter assembly dimension. Text offsets move only the lettering.
+
+Try **Selector → Horizontal tail** in Panel Studio. Set it to zero to compare straight lines on the MASTER dial.
 
 ### Radial example
 
@@ -452,7 +488,7 @@ A toggle has two visual layers. The base stays fixed while the shaft snaps to th
 | Layer | Class | Artwork |
 | --- | --- | --- |
 | Base | `.gp-layer-bg` | One stationary image containing the mount and socket. |
-| Shaft | `.gp-layer-shaft` | One transparent image per position. Include the complete shaft, tip, reflections and cast shadow in each image. Only the matching image is visible. |
+| Shaft | `.gp-layer-shaft` | Only artwork matching the current position is visible. The example uses one transparent SVG per position with the shaft, tip, reflections and cast shadow drawn together. To stack images for one position, give each image the same `data-gp-position` and both `gp-svg-layer` and `gp-layer-shaft` classes. Keep each image directly inside the switch. |
 
 Give all files the same full-control `viewBox` and pivot coordinates. Leave room for the tip and shadow at both extremes. Check the silhouette at the smallest intended panel size. For a front view, draw the top of the socket and omit threads hidden on its sides.
 
@@ -755,13 +791,63 @@ In Panel Studio, choose **Examples → Digits**. Try `12345` on Heading to see t
 
 ---
 
+## Selectors, encoders and dials
+
+Choose the behavior first, then choose the artwork. A scroll wheel (thumbwheel) is a way to draw either an encoder or a dial. These are design targets. See the [interaction design](UI_PRIMITIVES.md#selector-encoder-and-dial-design) for gesture rules and links to the current API.
+
+| Control | What moves | Rotary artwork | Linear artwork |
+|---|---|---|---|
+| Selector | One of a fixed set of positions | Pointer snaps to a marked angle | Handle snaps to a marked position |
+| Encoder | Unlimited clicks in either direction | Knob snaps by a fixed angle per click | Knurled drum advances a fixed distance per click |
+| Dial | A continuous value between two limits | Pointer turns smoothly through an arc | Drum rolls smoothly and a marker tracks the value |
+
+A mode knob that wraps from its last label to its first is still a selector. A heading knob that sends clicks to a separate display is an encoder, even when that display wraps at 360°. A brightness wheel with a minimum and maximum is a dial.
+
+Keep the housing and panel markings stationary. Move only the knob, handle or drum. For selectors, align the pointer and labels using the [same position coordinates](#stationary-panel-markings). For dials, map the minimum and maximum values to the two ends of the visible travel.
+
+### Building a linear selector
+
+Place a stationary track in `.gp-layer-bg` and a moving head in `.gp-layer-slider` directly inside the layered selector. Size the head in the skin. Shared CSS centers it on the active detent along the vertical or horizontal axis. The FAN example turns the MASTER grip SVG 90° to point at the labels. Both controls use the same lighting classes.
+
+### Building a rotary selector
+
+The [MASTER example](../aircraft/_examples/studio/specimens.html#tpl-f16-master) has one dynamic layer. The circular base and raised grip rotate together. Inside a circular selector with class `gp-layered`, use this structure.
+
+```html
+<span class="gp-layer-rotor">
+  <span class="master-base gp-bevel gp-cast-shadow">
+    <img class="gp-svg-layer" src="base.svg#art" alt="" draggable="false">
+  </span>
+  <span class="master-grip gp-bevel gp-cast-shadow">
+    <img class="gp-svg-layer" src="grip.svg#art" alt="" draggable="false">
+  </span>
+</span>
+```
+
+Draw the pointer toward twelve o’clock. For vector rotation, use square canvases, give each external SVG root `id="art"` and append `#art` to its same-origin URL. When mounted, the selector replaces each marked image with an SVG viewport that references the external artwork through `<use>`. It rotates those vector instances around the shared pivot. Images without the fragment use CSS rotation. Style the wrapper or `.gp-svg-layer` so the styles still apply after mounting.
+
+The [example skin](../aircraft/_examples/frontend/skins/f16_master.css) applies directional highlights and shadows separately to the stationary base and grip wrappers. Keep both faces solid and the area outside each shape transparent so the filters follow its outline.
+
+### Optional silhouette lighting
+
+For rotating artwork, set `overflow: hidden` on the stationary filter wrapper and size it to fit the visible shape at every angle. Otherwise the transparent corners of a rotated square image can enlarge the filter area and change the bevel width. The MASTER grip uses a slightly larger wrapper to clear its rectangular tail.
+
+Try **Selector → Inner bevel** and **Cast shadow** independently in Panel Studio. Both effects are opt-in. Apply the classes to a stationary wrapper around the moving artwork. Use a dedicated wrapper if the element already has a CSS `filter`.
+
+- `gp-bevel` uses a [shared SVG filter](../frontend/shared/primitives/bevel.svg) to lighten the upper-left edge and darken the lower-right edge inside the silhouette. Width scales with the wrapper dimensions.
+- `gp-cast-shadow` casts a shadow outside the silhouette. The default offset is `1cqmin 3cqmin`, blur is `2cqmin` and color is `#000a`. Override `--gp-shadow-offset`, `--gp-shadow-blur` and `--gp-shadow-color` in the skin.
+
+Neither effect changes layout or the touch target. Allow room for the cast shadow because an ancestor with clipped overflow can cut it off. Omit both classes for artwork with its own lighting, such as a metal toggle whose stem disappears into a socket.
+
+### Encoder feedback
+
+**Make one encoder click visible.** Keep the artwork still until a whole click registers, then snap without a CSS transition. Apply the same rule while coasting. The aircraft skin sets the angle or texture displacement per click independently of finger sensitivity. If the drum advances by exactly one repeat of its texture, it looks stationary. Choose a different displacement or add a distinctive marking. Check this by moving one click forward and one back.
+
 ## Planned Primitives (Details TBD)
 
 Except for the proposed `indicator`, the following primitives are defined at the JS/DOM contract level in [UI_PRIMITIVES.md](UI_PRIMITIVES.md), but their layered visual specs and shared `frontend/shared/primitives/*.css` files have not been finalized yet. Each section will be filled in here once its reference specimen is approved in `panel_studio/`:
 
 - **`hat_4`** *(Input)* — 4-way mini-stick/hat (`center`, `up`, `down`, `left`, `right`).
-- **`scroll_wheel` & `continuous_dial`** *(Input)* — linear inertia thumbwheel (`--gp-offset`) and rotary continuous dial (`--gp-angle`).
-- **`selector`** *(Input)* — multi-position discrete selector (`linear` and `circular` variants).
 - **`indicator`** *(planned output)* — selects one piece of artwork for each named position of a mechanical or magnetic flag. No runtime support yet.
 - **`gauge_radial`** *(Output, non-interactive)* — rotating needle/pointer indicator (`--gp-angle`).
 - **`gauge_linear`** *(Output, non-interactive)* — linear bar/tape fill or sliding pointer (`--gp-value`).

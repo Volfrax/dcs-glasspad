@@ -378,18 +378,31 @@
   </div>
 </template>
 
-<template id="tpl-marks-selectors">
-  <div class="marking-stage" data-gp-gap-scale="true">
-    <div class="gp-assembly track-demo">
-      <div data-gp-type="selector" data-gp-id="track-demo" data-gp-count="4" data-gp-span="75" aria-label="Fan speed"></div>
-      <div class="gp-strip demo-title" aria-hidden="true"><span><span>FAN</span></span></div>
-      <div class="gp-strip track-labels" aria-hidden="true" data-gp-linked data-gp-align="right"><span><span>OFF</span></span><span><span>LOW</span></span><span><span>MED</span></span><span><span>HIGH</span></span></div>
-      <div class="gp-strip track-numbers" aria-hidden="true" data-gp-linked data-gp-align="left"><span><span>0</span></span><span><span>1</span></span><span><span>2</span></span><span><span>3</span></span></div>
+<template id="tpl-f16-master">
+  <div class="master-stage">
+    <div class="gp-assembly fan-demo">
+      <div class="gp-layered fan-selector" data-gp-type="selector" data-gp-id="fan" data-gp-variant="linear" data-gp-count="4" data-gp-span="75" aria-label="Fan speed">
+        <span class="gp-layer-bg"></span>
+        <span class="gp-layer-slider gp-bevel gp-cast-shadow">
+          <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/grip.svg" alt="" draggable="false">
+        </span>
+      </div>
+      <div class="gp-strip fan-labels" aria-hidden="true" data-gp-linked data-gp-align="left"><span><span>OFF</span></span><span><span>LOW</span></span><span><span>MED</span></span><span><span>HIGH</span></span></div>
+      <div class="gp-strip fan-title" aria-hidden="true"><span><span>FAN</span></span></div>
     </div>
-    <div class="gp-assembly dial-demo">
-      <div data-gp-type="selector" data-gp-id="dial-demo" data-gp-count="5" data-gp-variant="circular" data-gp-stops="-120 -55 0 55 120" aria-label="Mode"></div>
-      <div class="gp-strip dial-labels" aria-hidden="true" data-gp-linked><span><span>OFF</span></span><span><span>A</span></span><span><span>B</span></span><span><span>C</span></span><span><span>TEST</span></span></div>
-      <div class="gp-strip dial-title" aria-hidden="true"><span><span>MODE</span></span></div>
+    <div class="gp-assembly master-demo">
+      <div class="gp-layered f16-master" data-gp-type="selector" data-gp-id="f16-master" data-gp-count="5" data-gp-variant="circular" data-gp-stops="-25 20 55 90 125" aria-label="F-16 MASTER">
+        <span class="gp-layer-rotor">
+          <span class="master-base gp-bevel gp-cast-shadow">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false">
+          </span>
+          <span class="master-grip gp-bevel gp-cast-shadow">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/grip.svg#art" alt="" draggable="false">
+          </span>
+        </span>
+      </div>
+      <div class="gp-strip master-labels" aria-hidden="true" data-gp-linked><span><span>OFF</span></span><span><span>STBY</span></span><span><span>LOW</span></span><span><span>NORM</span></span><span><span>EMER</span></span></div>
+      <div class="gp-strip master-title" aria-hidden="true"><span><span>MASTER</span></span></div>
     </div>
   </div>
 </template>

@@ -71,7 +71,7 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
 | --- | --- | --- |
 | `kind` | No | Pack grouping in the dropdown: `"aircraft"` (default) or `"example"` (sorted first under **Examples**). |
 | `id` | Yes | Unique specimen ID within the pack. |
-| `type` | Yes | One of `button`, `rocker`, `switch`, `lamp`, `marks`, `screen`, `fixed_display`. |
+| `type` | Yes | One of `button`, `rocker`, `switch`, `selector`, `lamp`, `screen`, `fixed_display`. |
 | `role` | No | `"hero"` (default) or `"context"` (shown via the **CONTEXT** button). |
 | `title` | Yes | Heading shown above the stage. |
 | `tabLabel` | No | Short label when multiple hero specimens share a tab. |
@@ -87,6 +87,6 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
 
 ### Reloading & Deep Links
 
-- Add or edit `aircraft/<id>/studio/pack.json` and click **↻** in the top bar — no server restart required.
+- Tap **↻** to reload Panel Studio, including shared scripts, styles and packs. This also works from the iPad Home Screen. The selected pack, primitive and specimen stay selected. Unsaved slider changes reset.
 - URL query parameters keep your view bookmarkable: `?pack=<id>&prim=<type>&specimen=<id>`.
 - See [aircraft/_examples/studio/pack.json](../aircraft/_examples/studio/pack.json) and [aircraft/_examples/studio/specimens.html](../aircraft/_examples/studio/specimens.html) for a complete working reference.

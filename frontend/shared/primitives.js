@@ -1,5 +1,6 @@
 /** Public API for cockpit inputs, displays and artwork. */
 import {layoutMarks} from "./primitives/markings.js";
+import {prepareLighting} from "./primitives/lighting.js";
 import {bindPointer} from "./primitives/interaction.js";
 import {display} from "./primitives/display.js";
 import {buttonHandlers} from "./primitives/button.js";
@@ -33,9 +34,10 @@ export function mount(el, handlers = {}) {
     throw new RangeError("Invalid selector geometry");
   }
   const geometry = layoutMarks(el, count);
+  prepareLighting(el);
   if (wheel) return new Wheel(el, handlers);
-  const handle = display(el, geometry);
-  if (contacts.has(type)) bindPointer(el, handlers, geometry);
+  const handle = display(el, geometry, handlers);
+  if (contacts.has(type) && type !== "selector") bindPointer(el, handlers);
   return handle;
 }
 

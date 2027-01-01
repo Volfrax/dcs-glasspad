@@ -10,13 +10,13 @@ import {createButtonWorkbench} from "./workbenches/button.js";
 import {createRockerWorkbench} from "./workbenches/rocker.js";
 import {createSwitchWorkbench} from "./workbenches/switch.js";
 import {createLampWorkbench} from "./workbenches/lamp.js";
-import {createMarksWorkbench} from "./workbenches/marks.js";
+import {createSelectorWorkbench} from "./workbenches/selector.js";
 import {createFixedWorkbench} from "./workbenches/fixed_display.js";
 import {createScreenWorkbench} from "./workbenches/screen.js";
 
 (() => {
   /** @type {StudioPrimitiveKind[]} */
-  const PRIMITIVE_ORDER = ["marks", "button", "rocker", "switch", "lamp", "screen", "fixed_display"];
+  const PRIMITIVE_ORDER = ["button", "rocker", "switch", "selector", "lamp", "screen", "fixed_display"];
   const DEFAULT_BG_COLOR = "#464741";
 
   const appShell = requireEl("app-shell", HTMLElement);
@@ -42,7 +42,7 @@ import {createScreenWorkbench} from "./workbenches/screen.js";
     rocker: createRockerWorkbench(),
     switch: createSwitchWorkbench(),
     lamp: createLampWorkbench(),
-    marks: createMarksWorkbench(),
+    selector: createSelectorWorkbench(),
     screen: createScreenWorkbench(),
     fixed_display: createFixedWorkbench(),
   };
@@ -417,7 +417,8 @@ import {createScreenWorkbench} from "./workbenches/screen.js";
   });
 
   reloadBtn.addEventListener("click", () => {
-    void refreshPacksAndLoad(packSelect.value || "", activePrim, activeSpecimenId);
+    // Recreate the stage and its loaded modules. The URL already records the selection.
+    window.location.reload();
   });
 
   contextBtn.addEventListener("click", () => {

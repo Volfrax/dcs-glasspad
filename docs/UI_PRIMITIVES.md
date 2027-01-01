@@ -227,16 +227,94 @@ Mounting sets `--gp-count` and creates one direct `.gp-layer-content` child with
 
 Without `gp-layered`, the readout keeps a single text node and displays the first N Unicode code points. Supply the already formatted string for this plain version.
 
+## Selector, encoder and dial design
+
+Selectors use the interaction described below. Encoder and dial behavior remains a design target. See [Wheel and dial engine](#wheel-and-dial-engine) for the current wheel API.
+
+Each primitive has one standard interaction across aircraft. Aircraft authors choose the physical layout, define positions or limits, supply [artwork](UI_PRIMITIVE_VISUALS.md#selectors-encoders-and-dials) and map commands and feedback to the simulator. The library handles gestures, immediate visual feedback and reconciliation with reported state.
+
+### Selector
+
+Use a selector for a finite list of positions. Swipe anywhere on the assembly, including the labels. Touching a label alone does not select it. Use the dominant axis as for a switch. Rotary selectors use horizontal swipes.
+
+| Input | Rotary | Horizontal track | Vertical track |
+|---|---|---|---|
+| Left click | Counterclockwise | Left | Down |
+| Right click | Clockwise | Right | Up |
+| Swipe left / right | Counterclockwise / clockwise | Left / right | Ignored |
+| Swipe up / down | Ignored | Ignored | Up / down |
+| Wheel up / down | Clockwise / counterclockwise | Right / left | Up / down |
+
+**Flick to move one position. Hold and drag to move several.** A mouse click or wheel notch always moves one detent.
+
+| Touch or pen gesture | What the selector does |
+| --- | --- |
+| Swipe 0.75 rem along the selector axis | Move one detent immediately. There is no delay for the first step. |
+| Keep swiping during the first 250 ms after touching down | Stay at that first detent, even on a long flick. Extra movement is discarded. |
+| Keep contact for at least 250 ms | Each additional 3 rem of travel moves one more detent in either direction. |
+
+You can also hold still for a quarter second before starting a long turn. Holding still never moves the selector. Travel is measured using the root font size at touch-down, independent of the size of the artwork. Lifting stops the selector immediately and resets the next swipe. Hard stops discard excess travel so you can reverse without dragging back past the end.
+
+The pointer moves immediately. A drag from 1 to 4 reports 2, 3 and 4 in order before lift, even if one browser event covered the entire distance. Each new gesture starts with the shorter first step.
+
+#### Wiring a selector
+
+Use `mount()` with `onDetent(index, step, event)`. The index starts at zero. The step is `+1` toward the next position or `-1` toward the previous one, including across a wrap. Send the index for an absolute command or the step for a relative command. Send only one of those per detent. There is no need to send another position on release.
+
+```html
+<div class="gp-assembly">
+  <div data-gp-type="selector" data-gp-id="fan" data-gp-count="4"
+       data-gp-axis="vertical" data-gp-spring="3:2"></div>
+  <div class="gp-strip" data-gp-linked>
+    <span><span>OFF</span></span><span><span>LOW</span></span>
+    <span><span>HIGH</span></span><span><span>TEST</span></span>
+  </div>
+</div>
+```
+
+```js
+const fan = document.querySelector('[data-gp-id="fan"]');
+if (!(fan instanceof HTMLElement)) throw new Error("Missing fan selector");
+const selector = mount(fan, {
+  selectorFeedback: "optimistic",
+  onDetent(index, step) {
+    sendFanPosition(index); // For a relative control, use the signed step instead.
+  },
+});
+
+// In the telemetry handler, supply the initial position and each later report.
+selector.setState({index: aircraft.fanPosition});
+```
+
+- **Layout.** Set `data-gp-count` to at least 2. Use `data-gp-axis="horizontal"` for a horizontal track. The default track is vertical. For a knob use `data-gp-variant="circular"`. Lay out positions in order from top to bottom, left to right or clockwise. The starting index defaults to 0. Supply `data-gp-selected` or call `setState({index})` to start elsewhere.
+- **End stops.** Both ends stop by default, including on a circular knob. Use `data-gp-wrap="true"` only if the last position connects to the first.
+- **Spring return.** In the example, holding TEST keeps the pointer at index 3. Releasing or cancelling sends one return to HIGH at index 2. List multiple pairs as `data-gp-spring="0:1 4:3"`. A wheel notch holds a spring position for 100 ms, or until the next input if sooner. A tap that never moved the selector sends nothing.
+- **Feedback.** With `selectorFeedback: "optimistic"`, the pointer follows the pilot during a drag. On release, the most recent request gets the shared 200 ms grace period. If DCS disagrees, the pointer returns to the latest reported index. An idle selector follows external changes immediately. Use `setState({index: -1})` to clear the selection on disconnect and stop input until a valid index arrives.
+- **Local previews.** Without simulator feedback, omit `selectorFeedback` or use `"local"`. The pointer stays where the pilot left it. An explicit `setState({index})` still changes the display silently. If you supply only `onSelect`, it receives `(index, event, undefined, step)` for each movement. When both handlers are present, only `onDetent` runs.
+
+### Encoder and dial
+
+Both use the same drag and inertia model as the existing thumbwheels. Drag slowly for precision. Flick and lift to coast with decaying velocity. Touch a moving control to brake immediately without triggering a push. Cancellation never starts a coast. Rotary artwork uses horizontal travel and thumbwheels follow their visible axis.
+
+**Encoder.** Accumulate fractional travel internally. Each complete click advances the artwork and emits one signed increment or decrement. Process every whole click even during fast coasting. The encoder has no absolute target or end stops.
+
+- During one drag, moving +1.8 clicks emits +1 and retains +0.8. Another +0.2 emits the next click.
+- Ignore tiny reverse jitter. On a deliberate reversal, discard the previous fraction and measure a full click from the turning point. Reversing by 0.3 and then 0.7 produces one reverse click.
+- A coast continues the gesture and can use its remaining fraction. Clear the fraction on release without coasting, cancellation, braking or natural coast completion. A fresh touch always needs a full click.
+
+**Dial.** Apply movement continuously to a bounded floating-point value, such as brightness from 0 to 1. Update the artwork smoothly during dragging and coasting. At either limit, stop inertia and discard excess travel so the first movement back changes the value.
+
 ## Contacts and selectors
+
+See [Wiring a selector](#wiring-a-selector) for the gesture and command API.
 
 All handlers are optional. A primary mouse button, pen or finger captures the root. Different roots work simultaneously. Extra pointers on a busy root are ignored. During contact the root has `data-gp-dragging="true"`, removed on release. For these controls `data-gp-cancel-outside="true"` releases immediately on leaving the rectangle. The default keeps capture until lift. A pointer cancellation or lost capture always ends the contact. Cancellation does not undo earlier callbacks.
 
 - `onPress(position, event)` runs at pointer down. `onRelease(position, event, cancelled)` runs once at the end with the last sampled position. Use the cancellation flag for release-to-commit behavior. Always release held simulator keys.
 - A button reports `down` as the contact. A rocker reports the initial half, then `onSelect(position, event)` when the finger changes halves. `data-gp-axis` defaults to `vertical` (up to down). Use `horizontal` for left to right. Center is the aircraft's optional rest position.
 - Switches use the same axis. See the [two-layer switch example](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) for the markup and artwork. See [switch gestures](#switch-gestures) for mouse and touchscreen behavior.
-- Hats and selectors fire `onSelect(position, event)` immediately after press and on changes. The hat takes the dominant axis measured in fractions of the surface. The central radius of 0.2 reports `center`.
-- A selector requires `data-gp-count` ≥ 2. Use `data-gp-variant="linear"` (default) or `"circular"`. Position is a zero-based integer. Optional descendants with `data-gp-index="0"` through N − 1 override geometry where hit. A keyboard click on a detent reports its index through `onSelect`.
-- For [stationary panel markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings), mount the hardware inside a `.gp-assembly`. Its labels, pointer and nearest-position hit testing share the same coordinates. Custom travel spans, explicit stops and pivot offsets change these coordinates. Marked dials measure physical angles even in a rectangular control. By default, linear hit testing divides the axis into N equal bands. `--gp-pos` is the center percentage (index + 0.5) × 100 / N. Circular hit testing uses the nearest angle clockwise from twelve o'clock in normalized coordinates. Set start and a positive sweep ≤ 360. A full circle has N intervals, a partial arc has N − 1 and clamps to the nearer endpoint outside the arc. `--gp-angle` includes the start angle.
+- Hats fire `onSelect(position, event)` immediately after press and on changes. The hat takes the dominant axis measured in fractions of the surface. The central radius of 0.2 reports `center`.
+- For [stationary panel markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings), mount the selector inside a `.gp-assembly`. The labels and pointer share the same coordinates. Changing the span, stops or pivot changes the artwork without changing swipe distance. Indexed children reflect the selection. Their location does not determine which detent a swipe requests.
 - Selection writes `data-gp-selected` on the root and `data-gp-active="true"` or `"false"` on indexed children. Index −1 clears highlights and leaves the previous position and angle in place. Use a CSS fallback before the first selection.
 
 ### Switch gestures
@@ -343,6 +421,8 @@ For a two-ended momentary switch, release either direction. Use the aircraft com
 Keyboard activation of a native button calls `onSelect(null, clickEvent, false)`. The aircraft chooses its keyboard action and owns latching, spring return and simulator synchronization. Only `setState` changes the displayed position through the handle.
 
 ## Wheel and dial engine
+
+This section describes the current API. See the [encoder and dial design](#encoder-and-dial) for the planned distinction between discrete clicks and continuous movement.
 
 Both types use the same axis drag, flick, mouse notch and batching implementation. Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
 
