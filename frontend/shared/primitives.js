@@ -24,7 +24,7 @@ export function mount(el, handlers = {}) {
   const d = el.dataset;
   const type = d.gpType;
   if (!type || !d.gpId) throw new Error("Missing primitive type or ID");
-  const wheel = type === "scroll_wheel" || type === "continuous_dial";
+  const wheel = type === "scroll_wheel" || type === "continuous_dial" || type === "encoder";
   if (!wheel && !contacts.has(type) && !outputs.has(type)) throw new Error("Unknown primitive type " + type);
 
   const count = Number(d.gpCount);

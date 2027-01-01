@@ -11,6 +11,7 @@ type StudioPrimitiveKind =
   | "rocker"
   | "switch"
   | "selector"
+  | "encoder"
   | "lamp"
   | "screen"
   | "fixed_display";

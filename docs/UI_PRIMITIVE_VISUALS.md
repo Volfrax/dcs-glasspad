@@ -18,9 +18,9 @@ The implemented `data-gp-type` primitives defined in [UI_PRIMITIVES.md](UI_PRIMI
 | **Input** | [`rocker`](#primitive-2-rocker) | Specified | [`rocker.css`](../frontend/shared/primitives/rocker.css) |
 | **Input** | [`switch`](#primitive-3-switch) | Specified | [`switch.css`](../frontend/shared/primitives/switch.css) |
 | **Input** | `hat_4` | Planned | Pending |
-| **Input** | [Selector](#selectors-encoders-and-dials) | Rotary example | [selector.css](../frontend/shared/primitives/selector.css) |
-| **Input** | [Encoder](#selectors-encoders-and-dials) | Design agreed | Pending |
-| **Input** | [Dial](#selectors-encoders-and-dials) | Design agreed | Pending |
+| **Input** | [`selector`](#selectors-encoders-and-dials) | Rotary example | [`selector.css`](../frontend/shared/primitives/selector.css) |
+| **Input** | [`encoder`](#encoder-feedback) | Rotary and linear | [`encoder.css`](../frontend/shared/primitives/encoder.css) |
+| **Input** | [`dial`](#selectors-encoders-and-dials) | Design agreed | Pending |
 | **Output** *(non-interactive)* | [`lamp`](#primitive-4-lamp) | Implemented | [`illumination.css`](../frontend/shared/primitives/illumination.css) |
 | **Output** *(non-interactive)* | `indicator` | Planned | Pending |
 | **Output** *(non-interactive)* | [`fixed_display`](#primitive-6-fixed_display) | Implemented | [`fixed_display.css`](../frontend/shared/primitives/fixed_display.css) |
@@ -811,7 +811,7 @@ Place a stationary track in `.gp-layer-bg` and a moving head in `.gp-layer-slide
 
 ### Building a rotary selector
 
-The [MASTER example](../aircraft/_examples/studio/specimens.html#tpl-f16-master) has one dynamic layer. The circular base and raised grip rotate together. Inside a circular selector with class `gp-layered`, use this structure.
+The [MASTER example](../aircraft/_examples/studio/panels.html#tpl-panel-selectors) has one dynamic layer. The circular base and raised grip rotate together. Inside a circular selector with class `gp-layered`, use this structure.
 
 ```html
 <span class="gp-layer-rotor">
@@ -840,6 +840,74 @@ Try **Selector → Inner bevel** and **Cast shadow** independently in Panel Stud
 Neither effect changes layout or the touch target. Allow room for the cast shadow because an ancestor with clipped overflow can cut it off. Omit both classes for artwork with its own lighting, such as a metal toggle whose stem disappears into a socket.
 
 ### Encoder feedback
+
+Open **Encoders** in Panel Studio. The HDG knob and ALT drum both use the [shared encoder](UI_PRIMITIVES.md#mounting-an-encoder). The inspector shows the net clicks since reset. Artwork and travel sensitivity are independent.
+
+#### Building a rotary encoder from SVGs
+
+1. Draw the [base](../aircraft/_examples/frontend/assets/f16_master/base.svg) and [grip](../aircraft/_examples/frontend/assets/encoder/grip.svg) in separate files if the grip casts a shadow onto the base. A one-piece knob needs only one file. Keep the area outside each silhouette transparent.
+2. Give both SVG roots `id="art"` and the same square `viewBox`. For example, the pivot of `0 0 240 240` is (120, 120). Leave enough clearance for the grip to turn through a full circle. Keep the grip centered when exporting the file.
+3. Reference the same-origin files with `#art` so GlassPad rotates the vector shapes inside stationary lighting wrappers. Both wrappers belong to one **Dynamic** layer. Omit the second wrapper for a one-piece knob.
+
+```html
+<div class="gp-layered" data-gp-type="encoder" data-gp-id="heading"
+     data-gp-variant="circular" data-gp-degrees="12" aria-label="Heading">
+  <span class="gp-layer-rotor">
+    <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+      <img class="gp-svg-layer" src="base.svg#art" alt="" draggable="false">
+    </span>
+    <span class="gp-rotor-part gp-raised gp-bevel gp-cast-shadow">
+      <img class="gp-svg-layer" src="grip.svg#art" alt="" draggable="false">
+    </span>
+  </span>
+</div>
+```
+
+Give the root equal width and height in your panel CSS. Use the grip shape to show movement. An endless encoder has no absolute position to mark with a pointer. The unitless `--gp-click-degrees` overrides `data-gp-degrees` (default 12). A perfectly symmetrical four-arm grip looks unchanged after a 90° step, so choose a smaller angle.
+
+#### Building a linear encoder from SVGs
+
+1. **Background** — Draw the optional [slot](../aircraft/_examples/frontend/assets/encoder/slot.svg) at the full control size.
+2. **Dynamic** — Draw one seamless [tread tile](../aircraft/_examples/frontend/assets/encoder/tread.svg). The example contains a single rib. Your tile can contain any pattern. Use `preserveAspectRatio="none"` so it fills the strip width and repeat length. Match the top and bottom edges for vertical travel or the left and right edges for horizontal travel.
+3. **Overlay** — Draw optional [curved shading](../aircraft/_examples/frontend/assets/encoder/curvature.svg) on a transparent canvas covering the entire visible drum. Keep it separate from the tile so highlights stay fixed while the artwork moves.
+
+Give the root explicit dimensions with the long side along the travel axis. The [shared stylesheet](../frontend/shared/primitives/encoder.css) clips the strip and overlay together. For horizontal travel, add `data-gp-axis="horizontal"` and supply artwork drawn for that orientation.
+
+```html
+<div class="gp-layered" data-gp-type="encoder" data-gp-id="course" data-gp-variant="linear" aria-label="Course">
+  <img class="gp-layer-bg gp-svg-layer" src="slot.svg" alt="" draggable="false">
+  <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+    <span class="gp-drum-strip"></span>
+    <img class="gp-layer-overlay gp-svg-layer" src="curvature.svg" alt="" draggable="false">
+  </span>
+</div>
+```
+
+Set the image directly in the aircraft stylesheet, as in the [example skin](../aircraft/_examples/frontend/skins/encoder.css). Use a background image for the moving strip so the browser can tile the same SVG across the whole window.
+
+```css
+[data-gp-id="course"] {
+  /* Five clicks move the artwork through one complete repeat. */
+  --gp-drum-period: 12cqmax;
+  --gp-drum-step: 2.4cqmax;
+}
+[data-gp-id="course"] .gp-drum-strip {
+  background-image: url("../assets/tread.svg");
+}
+```
+
+#### Checking your encoder in Panel Studio
+
+Select any encoder in your own Studio pack. **Layer Visibility & Bounds** groups artwork into **Background**, **Dynamic** and **Overlay**. Missing layers are disabled. Dynamic hides all moving artwork together, leaving any stationary overlay visible. Use `.gp-layer-dynamic` on a custom moving wrapper. The standard rotor and drum strip already belong to this group. CSS fields read the selected skin. **Copy CSS** exports only changed properties for the control root. Visibility and lighting checkboxes are preview switches. **Reset to skin** restores the original styles and clears the click counter.
+
+| Inspector group | Properties on the encoder root |
+|---|---|
+| Drum shape | `--gp-drum-side` and `--gp-drum-end` leave room around the wheel. `--gp-drum-taper` and `--gp-drum-curve` set the two corner radii. |
+| Artwork movement | `--gp-drum-period` sets the length of one SVG repeat. `--gp-drum-step` sets its travel per click. Use lengths such as 12cqmax and 2.4cqmax for five distinct steps per repeat. |
+| Inner bevel | `--gp-bevel-x`, `--gp-bevel-y` and `--gp-bevel-blur` are unitless percentages of the filter box. `--gp-bevel-light` and `--gp-bevel-dark` are opacity percentages from 0 to 100. |
+| Cast shadow | Use `--gp-shadow-offset` (two lengths), `--gp-shadow-blur` and `--gp-shadow-color` (including alpha). Raised parts use `--gp-raised-offset`, `--gp-raised-blur` and `--gp-raised-color`. |
+
+Studio refreshes the SVG after edits. In a live panel, set the bevel and click angle before mounting or call `refreshEncoderSkin()` on the wheel handle after changing them.
 
 **Make one encoder click visible.** Keep the artwork still until a whole click registers, then snap without a CSS transition. Apply the same rule while coasting. The aircraft skin sets the angle or texture displacement per click independently of finger sensitivity. If the drum advances by exactly one repeat of its texture, it looks stationary. Choose a different displacement or add a distinctive marking. Check this by moving one click forward and one back.
 

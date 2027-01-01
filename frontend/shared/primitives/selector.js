@@ -238,7 +238,7 @@ export function bindSelector(el, geometry, handlers) {
  * @param {HTMLElement} el Circular selector containing the artwork.
  * @returns {SVGUseElement[]} Instances to turn together at each detent.
  */
-function rotorVectors(el) {
+export function rotorVectors(el) {
   const ns = "http://www.w3.org/2000/svg";
   for (const image of el.querySelectorAll('.gp-layer-rotor img.gp-svg-layer[src$="#art"]')) {
     const viewport = el.ownerDocument.createElementNS(ns, "svg");

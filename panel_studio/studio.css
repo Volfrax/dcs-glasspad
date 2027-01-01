@@ -478,6 +478,17 @@ code { font: 0.92em ui-monospace, Consolas, monospace; color: #b7d8ff; }
   margin: 0;
 }
 
+/* Keep the exact custom property readable on narrow tablet sidebars. */
+.ctrl-group .token-name {
+  display: block;
+  text-align: left;
+  font-size: 10px;
+  color: #9eafc3;
+  overflow-wrap: anywhere;
+}
+.ctrl-group .token-row { flex-wrap: wrap; }
+.ctrl-group .token-row input[type="text"] { width: 43%; }
+
 .slider-row code,
 .slider-row output {
   text-align: right;

@@ -11,6 +11,7 @@
     "/aircraft/_examples/static/skins/lamps.css",
     "/aircraft/_examples/static/skins/markings.css",
     "/aircraft/_examples/static/skins/f16_master.css",
+    "/aircraft/_examples/static/skins/encoder.css",
     "/aircraft/_examples/static/skins/screen.css",
     "/aircraft/_examples/static/skins/fixed_display.css",
     "./example_panels.css"
@@ -55,6 +56,14 @@
       "title": "Selectors Reference Panel",
       "hint": "Swipe vertically on FAN or horizontally on MASTER. Both support click and wheel.",
       "template": "tpl-panel-selectors",
+      "aspect": "16 / 10"
+    },
+    {
+      "id": "encoders",
+      "tabLabel": "ENCODERS",
+      "title": "Encoders",
+      "hint": "Swipe vertically on the wheel or horizontally on the knob. Flick to spin and touch to stop.",
+      "template": "tpl-panel-encoders",
       "aspect": "16 / 10"
     },
     {

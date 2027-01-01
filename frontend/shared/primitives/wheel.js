@@ -1,8 +1,14 @@
+import {rotorVectors} from "./selector.js";
+import {refreshBevel} from "./lighting.js";
+
 // Exponential decay rate for coasting thumbwheel inertia (higher stops sooner).
 const INERTIA_FRICTION = 5.2;
 const MIN_FLICK_VEL_PX_S = 90;
 const STOP_VEL_PX_S = 18;
 const FLUSH_INTERVAL_MS = 40;
+// At 60 Hz, two 12-degree clicks per frame keep the cross visibly moving
+// forward. Only limit free motion, never discard steps during a drag.
+const MAX_ENCODER_CLICKS_S = 120;
 
 /** Shared displacement integrator for drums and rotary dials. */
 export class Wheel {
@@ -13,9 +19,17 @@ export class Wheel {
   constructor(el, opts) {
     this.el = el;
     const d = el.dataset;
-    this.orientation = d.gpAxis || "vertical";
-    this.mode = d.gpMode || "discrete";
-    this.invertDrag = d.gpInvert === "true";
+    this.encoder = d.gpType === "encoder";
+    this.rotary = this.encoder && d.gpVariant !== "linear";
+    this.vectors = this.rotary ? rotorVectors(el) : [];
+    this.orientation = this.rotary ? "horizontal" : d.gpAxis || "vertical";
+    this.mode = this.encoder ? "discrete" : d.gpMode || "discrete";
+    this.clicks = 0;
+    this.direction = 0;
+    this.reverseTravel = 0;
+    this.hasTravel = false;
+    this.startPos = 0;
+    this.invertDrag = !this.encoder && d.gpInvert === "true";
     this.pxPerStep = Number(d.gpStep ?? 18);
     this.stepScale = Number(d.gpScale ?? 0.1);
     this.minVal = Number(d.gpMin ?? -1);
@@ -25,9 +39,9 @@ export class Wheel {
     this.fullTravelPx = Number(d.gpTravel ?? 0);
     this.settleMs = Number(d.gpSettle ?? 300);
     this.period = Number(d.gpPeriod ?? 0);
-    this.degrees = Number(d.gpDegrees ?? 1);
+    this.degrees = this.rotary ? this._clickAngle() : Number(d.gpDegrees ?? 1);
     if (!["discrete", "float", "bounded"].includes(this.mode) ||
-        !(this.pxPerStep > 0 && this.maxVal > this.minVal && this.degrees !== 0)) {
+        !(this.pxPerStep > 0 && this.maxVal > this.minVal && Number.isFinite(this.degrees) && this.degrees !== 0)) {
       throw new RangeError("Invalid wheel calibration");
     }
     this.onDelta = opts.onDelta;
@@ -116,15 +130,22 @@ export class Wheel {
    * Attach pointer-drag and mouse-wheel listeners to the wheel track.
    */
   _bindEvents() {
+    this.el.addEventListener("contextmenu", ev => ev.preventDefault());
     this.el.addEventListener("pointerdown", (ev) => {
       ev.preventDefault();
       if (this.dragging || ev.button !== 0) return;
+      this.hasTravel = false;
+      if (this.encoder) {
+        const root = this.el.ownerDocument.documentElement;
+        this.pxPerStep = .75 * parseFloat(getComputedStyle(root).fontSize);
+      }
       // Touch-to-brake: stop any coasting motion immediately without triggering pushes.
       this._stopInertia();
       this.dragging = true;
       this.activePointerId = ev.pointerId;
       this.cachedSpanPx = Math.max(80, this.el.getBoundingClientRect().width || 120);
       this.lastPos = this._axisCoord(ev);
+      this.startPos = this.lastPos;
       this.lastMoveTime = performance.now();
       this.velocityPxS = 0;
       this.el.dataset.gpDragging = "true";
@@ -140,6 +161,7 @@ export class Wheel {
       const now = performance.now();
       const pos = this._axisCoord(ev);
       const rawDeltaPx = pos - this.lastPos;
+      if (rawDeltaPx) this.hasTravel = true;
       const dtSec = Math.max(0.001, (now - this.lastMoveTime) / 1000);
       this.lastPos = pos;
       this.lastMoveTime = now;
@@ -164,7 +186,20 @@ export class Wheel {
       const now = performance.now();
       // If finger paused >60 ms before lifting, treat as a precise stop rather than a flick.
       const idleMs = now - this.lastMoveTime;
-      if (ev.type !== "pointerup" || idleMs > 60 || Math.abs(this.velocityPxS) < MIN_FLICK_VEL_PX_S) {
+      // A stationary press can brake a coast, but must not resend a dial value.
+      if (!this.hasTravel) {
+        this.onInteractStop?.();
+        return;
+      }
+      // Short event intervals can inflate release velocity. Ignore finger
+      // jitter and scale encoder flick thresholds with the gesture distance.
+      if (this.encoder) {
+        const limit = MAX_ENCODER_CLICKS_S * this.pxPerStep;
+        this.velocityPxS = Math.max(-limit, Math.min(limit, this.velocityPxS));
+        if (Math.abs(this.lastPos - this.startPos) < this.pxPerStep * .25) this.velocityPxS = 0;
+      }
+      const flickSpeed = this.encoder ? 7.5 * this.pxPerStep : MIN_FLICK_VEL_PX_S;
+      if (ev.type !== "pointerup" || idleMs > 60 || Math.abs(this.velocityPxS) < flickSpeed) {
         this.velocityPxS = 0;
         this._flushFinal(now);
         if (this.onInteractStop) this.onInteractStop();
@@ -190,6 +225,12 @@ export class Wheel {
         const mag = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
         if (!mag) {
           if (this.onInteractStop) this.onInteractStop();
+          return;
+        }
+        if (this.encoder) {
+          this._encoderTicks(Math.sign(Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? -ev.deltaY : ev.deltaX));
+          this._flushFinal();
+          this.onInteractStop?.();
           return;
         }
         const notchDir = mag < 0 ? -1 : 1;
@@ -257,6 +298,10 @@ export class Wheel {
       return;
     }
 
+    if (this.encoder) {
+      this._encoderTravel(logicalPx);
+      return;
+    }
     this.visualOffsetPx += rawDeltaPx;
     this.accumPx += logicalPx;
 
@@ -284,11 +329,15 @@ export class Wheel {
     const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameTime) / 1000));
     this.lastFrameTime = nowMs;
 
-    const deltaPx = this.velocityPxS * dtSec;
-    this.velocityPxS *= Math.exp(-INERTIA_FRICTION * dtSec);
+    const decay = Math.exp(-INERTIA_FRICTION * dtSec);
+    // Integrate the decay over the frame so identical encoder flicks travel
+    // the same distance on displays with different refresh rates.
+    const deltaPx = this.velocityPxS * (this.encoder ? (1 - decay) / INERTIA_FRICTION : dtSec);
+    this.velocityPxS *= decay;
     this._applyVisualDelta(deltaPx, nowMs);
 
-    if (Math.abs(this.velocityPxS) < STOP_VEL_PX_S) {
+    const stopSpeed = this.encoder ? 1.5 * this.pxPerStep : STOP_VEL_PX_S;
+    if (Math.abs(this.velocityPxS) < stopSpeed) {
       this.velocityPxS = 0;
       this.rafId = 0;
       this._flushFinal(nowMs);
@@ -303,6 +352,7 @@ export class Wheel {
    * @param {number} [nowMs] Optional ``performance.now()`` timestamp.
    */
   _flushFinal(nowMs = performance.now()) {
+    if (this.encoder) this._clearTravel();
     this.settleUntil = nowMs + this.settleMs;
     if (this.mode === "bounded") {
       this.boundedDirty = true;
@@ -314,6 +364,7 @@ export class Wheel {
    * Cancel active coasting inertia and flush any pending motion immediately.
    */
   _stopInertia() {
+    if (this.encoder) this._clearTravel();
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -379,6 +430,15 @@ export class Wheel {
 
   /** Publish physical movement separately from the bounded position marker. */
   _paintDrum() {
+    if (this.encoder) {
+      const angle = (this.clicks * this.degrees) % 360;
+      this.el.style.setProperty("--gp-clicks", String(this.clicks));
+      if (this.rotary) {
+        this.el.style.setProperty("--gp-angle", angle + "deg");
+        for (const part of this.vectors) part.setAttribute("transform", `rotate(${angle} 50 50)`);
+      }
+      return;
+    }
     const px = this.visualOffsetPx;
     const d = this.el.dataset;
     if (d.gpType === "continuous_dial") {
@@ -396,6 +456,68 @@ export class Wheel {
       const fraction = (this.boundedValue - this.minVal) / (this.maxVal - this.minVal);
       this.el.style.setProperty("--gp-pos", (fraction * 100).toFixed(2) + "%");
       this.el.style.setProperty("--gp-value", String(this.boundedValue));
+    }
+  }
+  /** Drop fractional travel when a gesture and any resulting coast finish. */
+  _clearTravel() {
+    this.direction = this.reverseTravel = this.accumPx = 0;
+  }
+
+  /** @param {number} delta Signed distance from dragging or coasting. */
+  _encoderTravel(delta) {
+    const direction = Math.sign(delta);
+    if (this.direction && direction !== this.direction) {
+      // Measure reversal from the turning point, ignoring tiny back-and-forth jitter.
+      this.reverseTravel += Math.abs(delta);
+      if (this.reverseTravel < this.pxPerStep * .1) return;
+      this.accumPx = 0;
+      delta = direction * this.reverseTravel;
+      if (this.orientation === "vertical" ? this.velocityPxS * delta > 0 : this.velocityPxS * delta < 0) {
+        this.velocityPxS = 0;
+      }
+    } else if (this.reverseTravel) {
+      const recovery = Math.min(this.reverseTravel, Math.abs(delta));
+      this.reverseTravel -= recovery;
+      delta -= direction * recovery;
+      if (!delta) return;
+    }
+    this.direction = direction;
+    this.reverseTravel = 0;
+    this.accumPx += delta;
+    const ticks = Math.trunc(this.accumPx / this.pxPerStep);
+    if (!ticks) return;
+    this.accumPx -= ticks * this.pxPerStep;
+    this._encoderTicks(ticks);
+  }
+
+  /** @param {number} ticks Whole signed clicks since the previous paint. */
+  _encoderTicks(ticks) {
+    this.clicks += ticks;
+    this._paintDrum();
+    this.onDelta?.({count: ticks});
+  }
+
+  /** @returns {number} Rotary artwork displacement, independent of finger travel. */
+  _clickAngle() {
+    return parseFloat(getComputedStyle(this.el).getPropertyValue("--gp-click-degrees")) ||
+      Number(this.el.dataset.gpDegrees ?? 12);
+  }
+
+  /** Repaint edited encoder artwork without emitting commands or stopping a coast. */
+  refreshEncoderSkin() {
+    if (!this.encoder) return;
+    refreshBevel(this.el);
+    if (this.rotary) this.degrees = this._clickAngle();
+    this._paintDrum();
+  }
+
+  /** @param {boolean} [reset] Restore the initial artwork after braking. */
+  stopEncoder(reset = false) {
+    if (!this.encoder) return;
+    this._stopInertia();
+    if (reset) {
+      this.clicks = 0;
+      this._paintDrum();
     }
   }
 }

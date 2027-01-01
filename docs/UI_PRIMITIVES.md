@@ -235,7 +235,7 @@ Without `gp-layered`, the readout keeps a single text node and displays the firs
 
 ## Selector, encoder and dial design
 
-Selectors use the interaction described below. Encoder and dial behavior remains a design target. See [Wheel and dial engine](#wheel-and-dial-engine) for the current wheel API.
+Selectors and encoders use the interaction described below. The dial design is planned. See [Wheel and dial engine](#wheel-and-dial-engine) for the existing wheel API.
 
 Each primitive has one standard interaction across aircraft. Aircraft authors choose the physical layout, define positions or limits, supply [artwork](UI_PRIMITIVE_VISUALS.md#selectors-encoders-and-dials) and map commands and feedback to the simulator. The library handles gestures, immediate visual feedback and reconciliation with reported state.
 
@@ -308,7 +308,34 @@ Both use the same drag and inertia model as the existing thumbwheels. Drag slowl
 - Ignore tiny reverse jitter. On a deliberate reversal, discard the previous fraction and measure a full click from the turning point. Reversing by 0.3 and then 0.7 produces one reverse click.
 - A coast continues the gesture and can use its remaining fraction. Clear the fraction on release without coasting, cancellation, braking or natural coast completion. A fresh touch always needs a full click.
 
-**Dial.** Apply movement continuously to a bounded floating-point value, such as brightness from 0 to 1. Update the artwork smoothly during dragging and coasting. At either limit, stop inertia and discard excess travel so the first movement back changes the value.
+#### Mounting an encoder
+
+Use `data-gp-type="encoder"` with a unique `data-gp-id`. Rotary is the default. For a thumbwheel set `data-gp-variant="linear"`. Its axis defaults to vertical. Use `data-gp-axis="horizontal"` for a horizontal drum. See the [example panel](../aircraft/_examples/studio/panels.html#tpl-panel-encoders) and [artwork guide](UI_PRIMITIVE_VISUALS.md#encoder-feedback).
+
+```js
+import {mount} from "/static/shared/primitives.js";
+
+/**
+ * @param {HTMLElement} knob Encoder root.
+ * @param {(step: number) => void} sendStep Send one aircraft increment or decrement.
+ * @returns {MountedPrimitive} Handle for the mounted encoder.
+ */
+function bindEncoder(knob, sendStep) {
+  return mount(knob, {
+    onDelta(motion) {
+      if (!("count" in motion)) return;
+      // A fast swipe can cross several clicks in a single input event.
+      for (let i = 0; i < Math.abs(motion.count); i++) sendStep(Math.sign(motion.count));
+    },
+  });
+}
+```
+
+Encoders and dials change only through dragging or the mouse wheel. Neither mouse button changes the value on a stationary click. Touching a spinning control brakes it.
+
+On an encoder, each 0.75 rem of travel produces one click. Drag right or up to increment. Wheel up increments once and wheel down decrements once. The artwork tracks the signed count locally. Route simulator feedback to the associated display. Call `stopEncoder()` to brake programmatically or `stopEncoder(true)` to also reset the visual count without sending commands.
+
+**Dial (planned).** Apply movement continuously to a bounded floating-point value, such as brightness from 0 to 1. Update the artwork smoothly during dragging and coasting. At either limit, stop inertia and discard excess travel so the first movement back changes the value.
 
 ## Contacts and selectors
 
@@ -428,7 +455,7 @@ Keyboard activation of a native button calls `onSelect(null, clickEvent, false)`
 
 ## Wheel and dial engine
 
-This section describes the current API. See the [encoder and dial design](#encoder-and-dial) for the planned distinction between discrete clicks and continuous movement.
+This section describes the existing wheel types. Use [encoder](#mounting-an-encoder) for unlimited discrete input with matching visual clicks.
 
 Both types use the same axis drag, flick, mouse notch and batching implementation. Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
 

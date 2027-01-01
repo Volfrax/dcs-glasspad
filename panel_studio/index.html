@@ -264,7 +264,24 @@
           </div>
         </section>
 
-        <!-- Selector inspector -->
+        <!-- Encoder inspector -->
+        <section class="ctrl-panel hidden" data-ctrl-panel="encoder">
+          <div class="ctrl-group">
+            <h3>Encoder</h3>
+            <div class="ctrl-head"><span>Net clicks</span><code id="encoder-clicks">0</code></div>
+          </div>
+          <div class="ctrl-group">
+            <h3>Layer Visibility &amp; Bounds</h3>
+            <div class="checks-grid" id="encoder-layers"></div>
+          </div>
+          <div class="ctrl-group">
+            <h3>Lighting</h3>
+            <label class="toggle-row"><input id="encoder-bevel" type="checkbox" checked /><span>Inner bevel</span></label>
+            <label class="toggle-row"><input id="encoder-shadow" type="checkbox" checked /><span>Cast shadow</span></label>
+          </div>
+          <div id="encoder-settings" style="display:contents"></div>
+        </section>
+
         <section class="ctrl-panel hidden" data-ctrl-panel="selector">
           <div class="ctrl-group">
             <h3>Selector</h3>

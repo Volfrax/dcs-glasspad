@@ -23,7 +23,7 @@ Keep the server running while testing. Press **Ctrl+C** in the terminal to stop 
 
 Panel Studio models GlassPad's 3-layer frontend hierarchy:
 
-1. **Primitives** (`[data-gp-type="..."]`) — individual controls and readouts (`button`, `rocker`, `switch`, `selector`, `lamp`, `screen`, `fixed_display`, etc.).
+1. **Primitives** (`[data-gp-type="..."]`) — individual controls and readouts (`button`, `rocker`, `switch`, `selector`, `encoder`, `lamp`, `screen`, `fixed_display`, etc.).
 2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units that scale uniformly via container-relative units (`cqw`, `cqh`, `cqmin`, `%`).
 3. **Page Layout** — one or more panels arranged together for a tablet screen.
 
@@ -97,6 +97,7 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
 - Sliders read the control's computed CSS (`getComputedStyle`) when selected and only write inline overrides when you adjust them.
 - **Reset to skin** clears inline overrides and restores the original `data-*` attributes from your template.
 - **Copy CSS** copies only the custom properties you overrode, ready to paste into your stylesheet.
+- For [encoders](../docs/UI_PRIMITIVE_VISUALS.md#encoder-feedback), the inspector groups artwork under Background, Dynamic and Overlay. All moving parts share the Dynamic switch. Layer visibility and bounds are preview settings. No inspector script is needed in the pack.
 - Tap **↻** to reload Panel Studio (including shared scripts, styles, and packs).
 - URL query parameters preserve your view: `?pack=<id>&panel=<panel-id>&control=<data-gp-id>`.
 - See [aircraft/_examples/studio/pack.json](../aircraft/_examples/studio/pack.json) and [aircraft/_examples/studio/panels.html](../aircraft/_examples/studio/panels.html) for a complete working reference.

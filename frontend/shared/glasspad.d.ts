@@ -54,6 +54,7 @@ interface PrimitiveHandlers {
   selectorFeedback?: "local" | "optimistic";
   /** Fires once on lift or cancellation after a pointer selected a switch position. */
   onSwitchRelease?: (position: SwitchPosition, event: PointerEvent, cancelled: boolean) => void;
+  /** Encoders report a signed count of whole clicks. One update can cross several. */
   onDelta?: (motion: WheelMotion) => void;
   isAtSoftLimit?: (direction: number) => boolean;
   onLocalValue?: (value: number) => void;

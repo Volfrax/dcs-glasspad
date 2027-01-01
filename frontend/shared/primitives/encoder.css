@@ -1,0 +1,49 @@
+/* Encoder skins supply artwork and can override these values on the root.
+   The upper rotor parts can cast a different shadow onto the lower ones. */
+:where([data-gp-type="encoder"] .gp-rotor-part) {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+:where([data-gp-type="encoder"] .gp-raised) {
+  --gp-shadow-offset: var(--gp-raised-offset, 2cqmin 4cqmin);
+  --gp-shadow-blur: var(--gp-raised-blur, 2.5cqmin);
+  --gp-shadow-color: var(--gp-raised-color, #030916d9);
+}
+
+/* The skin supplies a seamless tile. Keep the clipping window and optional
+   lighting still while moving the image by whole encoder increments. */
+:where([data-gp-type="encoder"][data-gp-variant="linear"]) {
+  --gp-drum-side: 3%;
+  --gp-drum-end: 1%;
+  --gp-drum-taper: 10%;
+  --gp-drum-curve: 21%;
+  --gp-drum-period: 12cqmax;
+  --gp-drum-step: 2.4cqmax;
+  --gp-shadow-offset: 6cqmin 8cqmin;
+  --gp-shadow-blur: 6cqmin;
+}
+:where([data-gp-type="encoder"] > .gp-layer-drum) {
+  position: absolute;
+  inset: var(--gp-drum-end) var(--gp-drum-side);
+  border-radius: var(--gp-drum-taper) / var(--gp-drum-curve);
+  overflow: hidden;
+  pointer-events: none;
+}
+:where(.gp-layer-drum > .gp-drum-strip) {
+  position: absolute;
+  inset: 0;
+  --shift: mod(var(--gp-clicks, 0) * var(--gp-drum-step), var(--gp-drum-period));
+  background-repeat: repeat-y;
+  background-size: 100% var(--gp-drum-period);
+  background-position: 0 calc(-1 * var(--shift));
+}
+:where([data-gp-axis="horizontal"] > .gp-layer-drum) {
+  inset: var(--gp-drum-side) var(--gp-drum-end);
+  border-radius: var(--gp-drum-curve) / var(--gp-drum-taper);
+}
+:where([data-gp-axis="horizontal"] > .gp-layer-drum > .gp-drum-strip) {
+  background-repeat: repeat-x;
+  background-size: var(--gp-drum-period) 100%;
+  background-position: calc(var(--shift)) 0;
+}

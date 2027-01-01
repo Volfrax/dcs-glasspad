@@ -142,7 +142,14 @@ body {
 }
 
 /* ---------- Shared Per-Control Debug Visibility Helpers ---------- */
+.show-bounds .gp-layer-overlay { outline: 1.5px dashed #c57bff; outline-offset: -5px; }
 .gp-layered.hide-bg > .gp-layer-bg { visibility: hidden; }
+/* Outline logical layers, keeping the stationary overlay independent of drum motion. */
+.studio-hidden-layer { visibility: hidden !important; }
+.show-bounds :is(.gp-layer-dynamic, .gp-layer-rotor, .gp-drum-strip, .gp-layer-slider) {
+  outline: 1.5px dashed #f2f5f7;
+  outline-offset: -3px;
+}
 .gp-layered.hide-face > .gp-layer-face,
 .gp-layered.hide-face > .gp-layer-down,
 .gp-layered.hide-face > :is(.gp-half-a, .gp-half-b) > .gp-layer-face { visibility: hidden; }

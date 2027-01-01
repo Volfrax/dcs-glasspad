@@ -153,6 +153,24 @@
   height: 56cqw;
 }
 
+/* Match the selector panel's tablet scale. */
+.ex-panel.ex-encoders {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 20cqw;
+}
+.encoder-unit {
+  display: grid;
+  justify-items: center;
+  gap: 4cqh;
+  color: #e4e2cf;
+  font: 600 3.6cqh/1 var(--font-cond);
+  letter-spacing: .05em;
+}
+.encoder-unit .heading-knob { width: 24cqh; height: 24cqh; }
+.encoder-unit .alt-wheel { width: 10cqh; height: 28cqh; }
+
 /* ---------- Selectors Panel (16:10) ---------- */
 .ex-selectors-panel {
   padding: 2cqh 2cqw;

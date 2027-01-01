@@ -1,6 +1,6 @@
 /* Each part rotates about the markings pivot. Keep filters on the stationary
    wrapper so a raised grip casts its shadow in panel coordinates. */
-:where(.gp-layered[data-gp-type="selector"][data-gp-variant="circular"] > .gp-layer-rotor) {
+:where(.gp-layered:is([data-gp-type="selector"][data-gp-variant="circular"], [data-gp-type="encoder"]) > .gp-layer-rotor) {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -9,7 +9,7 @@
 :where(.gp-layer-rotor svg.gp-svg-layer) {
   overflow: visible;
 }
-:where(.gp-layered[data-gp-type="selector"][data-gp-variant="circular"] > .gp-layer-rotor img.gp-svg-layer) {
+:where(.gp-layered:is([data-gp-type="selector"][data-gp-variant="circular"], [data-gp-type="encoder"]) > .gp-layer-rotor img.gp-svg-layer) {
   transform-origin: var(--gp-origin-x, 50%) var(--gp-origin-y, 50%);
   transform: rotate(var(--gp-angle, 0deg));
 }

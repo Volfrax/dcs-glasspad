@@ -235,6 +235,34 @@
   </section>
 </template>
 
+<template id="tpl-panel-encoders">
+  <section class="gp-panel ex-panel ex-encoders" style="--gp-aspect: 16 / 10;" aria-label="Encoders">
+    <div class="encoder-unit">
+      <span>ALT</span>
+      <div class="gp-layered alt-wheel" data-gp-type="encoder" data-gp-id="alt" data-gp-variant="linear" aria-label="Altitude wheel">
+        <img class="gp-layer-bg gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/slot.svg" alt="" draggable="false">
+        <span class="gp-layer-drum gp-bevel gp-cast-shadow">
+          <span class="gp-drum-strip"></span>
+          <img class="gp-layer-overlay gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/curvature.svg" alt="" draggable="false">
+        </span>
+      </div>
+    </div>
+    <div class="encoder-unit">
+      <span>HDG</span>
+      <div class="gp-layered heading-knob" data-gp-type="encoder" data-gp-id="hdg" data-gp-variant="circular" data-gp-degrees="12" aria-label="Heading knob">
+        <span class="gp-layer-rotor">
+          <span class="gp-rotor-part gp-bevel gp-cast-shadow">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/f16_master/base.svg#art" alt="" draggable="false">
+          </span>
+          <span class="gp-rotor-part gp-raised gp-bevel gp-cast-shadow">
+            <img class="gp-svg-layer" src="/aircraft/_examples/static/assets/encoder/grip.svg#art" alt="" draggable="false">
+          </span>
+        </span>
+      </div>
+    </div>
+  </section>
+</template>
+
 <template id="tpl-panel-selectors">
   <section class="gp-panel ex-panel ex-selectors-panel" style="--gp-aspect: 16 / 10;" aria-label="Selectors Reference Panel">
     <div class="master-stage">

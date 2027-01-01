@@ -10,6 +10,7 @@
 @import "./primitives/rocker.css";
 @import "./primitives/switch.css";
 @import "./primitives/selector.css";
+@import "./primitives/encoder.css";
 @import "./primitives/markings.css?v=svg2";
 @import "./primitives/screen.css";
 @import "./primitives/fixed_display.css";
