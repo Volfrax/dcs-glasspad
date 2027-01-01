@@ -66,15 +66,25 @@ class Panel(AircraftBackend):
         self.held = {}
         self.task = None
         self.selected = False
+        self.rwr_frame = (0, [])
         self.last_packet = 0.0
         self.timeout = settings.dcs_timeout_sec
+
+        self.textures = None
+
+    def use_textures(self, get_pid, driver):
+        """Select the supervised, local texture source before server startup."""
+        from .texture import TextureSource
+        if self.task or self.textures:
+            raise RuntimeError("Choose the source before startup")
+        self.textures = TextureSource(get_pid, driver)
 
     def set_selected(self, selected):
         """Only maintain the window for the active launcher selection."""
         self.selected = selected
 
     def start(self):
-        if EDGE_SUPPORT:
+        if EDGE_SUPPORT and not self.textures:
             self.task = asyncio.create_task(self.watch())
 
     async def stop(self):
@@ -110,12 +120,17 @@ class Panel(AircraftBackend):
 
     @property
     def export_mode(self):
+        if self.textures:
+            return "none"
         if self.folder and EDGE_SUPPORT and dcs_manager.is_display_export_installed(self.folder, "f16c"):
             return "display_export"
         return "none"
 
     def get_health_info(self):
         return {"export_mode": self.export_mode, "instrument_fps_target": self.fps,
+                "instrument_source": "texture" if self.textures else "screen",
+                "texture_status": self.textures.status if self.textures else None,
+                "texture_frames": self.textures.published if self.textures else 0,
                 "ded_pages": len(self.pages), "window_capture_supported": EDGE_SUPPORT}
 
     def handle_dcs_packet(self, payload, *, connected, dcs_aircraft):
@@ -132,20 +147,18 @@ class Panel(AircraftBackend):
 
     def get_channel_state(self, channel, *, connected, dcs_aircraft):
         current = connected and Viper.matches_dcs_aircraft(dcs_aircraft)
-        return {**(self.payload if current else {}), "type": "f16c", "connected": current,
-                "module": "f16c", "channel": "pilot", "native_strip": EDGE_SUPPORT}
+        result = {**(self.payload if current else {}), "type": "f16c", "connected": current,
+                "module": "f16c", "channel": "pilot", "native_strip": EDGE_SUPPORT or bool(self.textures)}
+
+        # Never mirror a previous mission or a blocked sensor feed.
+        result.pop("rwrImage", None)
+        expires,tracks=self.rwr_frame
+        if current and time.monotonic()<expires:
+            from . import rwr
+            rwr.apply(result,tracks)
+        return result
 
     async def handle_ws_message(self, channel, msg):
-        """Route pilot input while the last telemetry sample is fresh.
-
-        Args:
-            channel: Current seat, always pilot for this module.
-            msg: Decoded control or seat selection from the shared socket.
-
-        Returns:
-            Current channel and optional state reply. Each connection tracks
-            its own held keys so one tablet cannot release another tablet's keys.
-        """
         if msg.get("type") == "select_channel" and msg.get("channel") == "pilot":
             return channel, self.get_channel_state(channel, connected=time.monotonic()-self.last_packet < self.timeout,
                                                    dcs_aircraft=self.payload.get("aircraft"))
@@ -158,11 +171,7 @@ class Panel(AircraftBackend):
         return channel, None
 
     def release_client(self, connected):
-        """Clear the departing client's outstanding presses.
-
-        Args:
-            connected: Whether the bridge can still deliver releases to DCS.
-        """
+        """A transport loss must not leave an OSB or ICP key depressed."""
         held = self.held.pop(asyncio.current_task(), ())
         if connected:
             for key in held:
@@ -172,15 +181,16 @@ class Panel(AircraftBackend):
         """Keep one strip in flight, even if the iPad cannot keep up."""
 
         frame_period = 1 / self.fps
-        feed = InstrumentFeed(self.folder or Path(), self.fps)
+        feed = self.textures.client() if self.textures else InstrumentFeed(self.folder or Path(), self.fps)
         deadline = 0.0
         last_insets = None
         try:
             while await asyncio.wait_for(ws.receive_text(), timeout=8) == "next":
                 await asyncio.sleep(max(0, deadline - time.perf_counter()))
                 started = time.perf_counter()
-                feed.folder = self.folder
-                if not connected() or not self.folder:
+                if not self.textures:
+                    feed.folder = self.folder
+                if not connected() or (not self.textures and not self.folder):
                     if feed.session:
                         await asyncio.to_thread(feed.close)
                     frame = "WAITING FOR F-16C"
@@ -189,7 +199,7 @@ class Panel(AircraftBackend):
                         frame = await asyncio.to_thread(feed.frame)
                     except (OSError, ValueError, KeyError):
                         await asyncio.to_thread(feed.close)
-                        frame = "CHECK DISPLAY PROFILE"
+                        frame = "CHECK DIRECT SOURCE" if self.textures else "CHECK DISPLAY PROFILE"
                 if isinstance(frame, bytes):
                     if last_insets != feed.insets:
                         last_insets = feed.insets
@@ -200,6 +210,8 @@ class Panel(AircraftBackend):
                     if frame != "unchanged":
                         feed.previous = None
                 delay = frame_period if isinstance(frame, bytes) or frame == "unchanged" else 0.5
+                if self.textures and delay == 0.5 and feed.session:
+                    delay = 0.08
                 # Preserve cadence across Windows timer rounding, but never build a backlog.
                 if started - deadline >= delay:
                     deadline = started

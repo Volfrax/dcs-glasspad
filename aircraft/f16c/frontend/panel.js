@@ -35,6 +35,8 @@ const Y = "#ffbc67",
   rad = Math.PI / 180;
 /** @type {F16State | null} */
 let state = null;
+let missingSince = 0;
+let videoGap = 0;
 /** @type {"" | "ICP" | "L" | "R"} */
 let focusSide = "";
 /** @type {F16Socket | null} */
@@ -971,7 +973,7 @@ function rwrTracks(data) {
   const bearings = Object.values(data?.contacts || {}).filter(
     (e) => Number.isFinite(e?.az) && Math.abs(e.az) <= Math.PI * 2 + 0.001,
   );
-  const helmet = data?.rwrSource === "hmd";
+  const helmet = !!data?.rwrGeometry || data?.rwrSource === "hmd";
   const tracks = [];
   if (data?.rwrSource === "restricted")
     return { tracks: [], mode, unplaced: [] };
@@ -981,12 +983,12 @@ function rwrTracks(data) {
     bearings.every((e) => !e.code || e.code === labels[0]);
   // Independent lists can be reordered and contain the same emitter type
   // several times. Consume only one matching label per bearing.
-  for (const { az, power, signal, code, primary } of bearings) {
+  for (const { az, power, signal, code, primary, radius, caret } of bearings) {
     const at = code ? labels.indexOf(code) : uniform && !helmet ? 0 : -1;
     if (helmet && at < 0) continue;
     const label = at >= 0 ? labels.splice(at, 1)[0] : "";
     const r = helmet
-      ? 85
+      ? (data.rwrGeometry && typeof radius === "number" && Number.isFinite(radius) ? radius : 85)
       : 95 -
         56 *
           (typeof power === "number" && Number.isFinite(power)
@@ -997,6 +999,7 @@ function rwrTracks(data) {
       y: -Math.cos(az) * r,
       signal,
       label,
+      caret,
       primary: helmet && !!primary,
     });
   }
@@ -1017,62 +1020,52 @@ function rwr(x, y, w, h) {
     else txt(w / 2, 30, "RWR", 17, M);
     if (atlas) for (const sx of [18, w - 18]) screw(sx, h - 18, 8);
     const { tracks, mode, unplaced } = rwrTracks(state);
-    const rows = Math.ceil(unplaced.length / 8);
+    // Keep the instrument scale fixed while bearings are acquired.
     const header = h > 250 ? 64 : 0;
-    const space = rows ? 16 + 18 * rows : 0;
-    const r = Math.min(w / 2 - 13, (h - header - space) / 2 - 9);
-    if (rows) {
-      const y = h - space + 4;
-      const width = (w - 128) / 8;
-      txt(
-        68,
-        y + 8,
-        tracks.length && state?.rwrSource !== "hmd" ? "UNPAIRED" : "NO BRG",
-        13,
-        Y,
-      );
-      unplaced.forEach((s, i) =>
-        txt(
-          118 + (i % 8) * width,
-          y + 8 + Math.floor(i / 8) * 18,
-          s,
-          15,
-          G,
-          width - 2,
-        ),
-      );
+    const space = 0;
+    const r = Math.min(w / 2 - 13, (h - header) / 2 - 9);
+    if (unplaced.length && !tracks.length && !state?.rwrGeometry && missingSince &&
+        performance.now()-missingSince>1250) {
+      txt(39, h <= 250 ? 47 : 30, "NO BRG", 12, Y);
     }
     local(w / 2, (h + header - space) / 2, r / 115, () => {
       circ(0, 0, 115, "#07110e", "#364a46", 2);
-      for (const i of [110, 57, 15]) circ(0, 0, i, null, "#57865c", 0.95);
+      // The engraved reticle stays fixed, even when several emitters coincide.
+      const ink = "#63806c";
+      for (const i of [57, 19]) circ(0, 0, i, null, ink, .9);
       g.save();
-      for (let i = 0; i < 12; i++) {
-        line(0, -110, 0, i % 3 ? -103 : -99, "#a0e28a", 1.4);
-        g.rotate(Math.PI / 6);
+      for (let i=0;i<24;i++) {
+        line(0,-108,0,i%6 ? -98 : 0,ink,.95);
+        g.rotate(Math.PI/12);
       }
       g.restore();
-      line(0, -9, 0, 9, G, 1.6);
-      line(-8, 0, 8, 0, G, 1.6);
-      line(-4, 7, 4, 7, G, 1.6);
+      for (const k of [-1,1]) {
+        line(0,8*k,0,18*k,G,2);
+        line(8*k,0,18*k,0,G,2);
+      }
       if (mode) txt(12, 11, mode, 12, G, 14);
-      for (const { x, y, signal, label, primary } of tracks) {
-        const locked = primary || signal === "lock",
-          launch = signal === "missile_radio_guided";
-        if (locked)
-          path(
-            [
-              [x, y - 14],
-              [x + 15, y],
-              [x, y + 14],
-              [x - 15, y],
-              [x, y - 14],
-            ],
-            null,
-            G,
-            1.5,
-          );
-        if (launch) circ(x, y, 14, null, G, 1.5);
-        if (label) txt(x, y, label, 15, G, 21);
+      const outlines = state?.rwrGeometry ? state.rwrOverlays : null;
+      // A diamond with half-diagonal d encloses a square of side d
+      // and a circle of radius d / sqrt(2).
+      const d = 22, ring = d / Math.SQRT2;
+      /** @param {number} x @param {number} y */
+      function diamond(x,y) {
+        path([[x,y-d],[x+d,y],[x,y+d],[x-d,y],[x,y-d]],null,G,1.5);
+      }
+      for (const {kind,x,y} of outlines || []) {
+        if (kind==="diamond") diamond(x,y);
+        if (kind==="circle") circ(x,y,ring,null,G,1.5);
+        if (kind==="square") rect(x-d/2,y-d/2,d,d,null,0,G,1.5);
+      }
+      for (const {x,y,label,caret,signal,primary} of tracks) {
+        if (typeof caret === "number" && Number.isFinite(caret)) {
+          line(x-5,y-caret+2,x,y-caret-1,G,1.6);
+          line(x,y-caret-1,x+5,y-caret+2,G,1.6);
+        }
+        if (!outlines && (primary || signal==="lock")) diamond(x,y);
+        const launch=signal==="missile_radio_guided";
+        if (launch) circ(x,y,ring,null,G,1.5);
+        if (label) txt(x,y,label,14,G,20);
         else if (launch) tri(x, y, true, G, 8);
         else if (signal === "track_while_scan")
           rect(x - 5, y - 5, 10, 10, null, 0, G, 1.6);
@@ -1797,15 +1790,27 @@ function connectVideo() {
     }, 3000);
   }
   stream.onopen = next;
-  /** @param {MessageEvent<string | Blob>} event */
-  stream.onmessage = async ({ data }) => {
+  // Request one frame ahead while preserving metadata and decode order.
+  let tail = Promise.resolve();
+  stream.onmessage = ({ data }) => {
+    tail = tail.then(() => consume(data));
+  };
+  /** @param {string | Blob} data */
+  async function consume(data) {
     try {
+      if (videoSocket !== stream || stream.readyState !== WebSocket.OPEN) return;
+      if (typeof data === "string" && data.startsWith("insets:")) {
+        insets = data.slice(7).split(",").map(Number);
+        return;
+      }
+      clearTimeout(watchdog);
+      next();
       if (typeof data === "string") {
-        if (data.startsWith("insets:")) {
-          insets = data.slice(7).split(",").map(Number);
-          return;
-        }
-        if (data !== "unchanged") discardFrame(data);
+        if (data === "unchanged") videoGap=0;
+        else if (strip && ["SYNCING INSTRUMENTS","WAITING FOR TEXTURES","CHECK EHSI","CHECK MFD TARGETS"].includes(data)) {
+          videoGap ||= performance.now();
+          if (performance.now()-videoGap>240) discardFrame(data);
+        } else discardFrame(data);
       } else {
         const frame = await createImageBitmap(data);
         if (
@@ -1817,17 +1822,17 @@ function connectVideo() {
           return;
         }
         strip?.close?.();
+        videoGap=0;
         strip = frame;
         if (state) videoAreas.forEach(drawArea);
       }
-      clearTimeout(watchdog);
-      next();
     } catch {
       stream.close();
     }
-  };
+  }
   stream.onclose = () => {
     clearTimeout(watchdog);
+    if (videoSocket !== stream) return;
     discardFrame(noStream ? "CONTROLS ONLY" : "VIDEO OFFLINE");
     setTimeout(connectVideo, 1200);
   };
@@ -1878,6 +1883,9 @@ function connect() {
         if (state) clearPanel();
         return;
       }
+      if (!data.rwrGeometry && Object.keys(data.rwr || {}).length &&
+          data.rwrSource!=="restricted") missingSince ||= performance.now();
+      else missingSince=0;
       state = data;
       receiveControls();
       clearTimeout(timeout);

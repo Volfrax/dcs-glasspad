@@ -1,13 +1,13 @@
-# F-16C Block 50 — Volfrax (experimental)
+# F-16C Block 50 — Volfrax
 
 A community-contributed **F-16C Block 50** touch panel for DCS GlassPad. It turns a tablet or another browser into a supplementary set of F-16C cockpit controls while DCS is running.
 
 **Created by Volfrax and ChatGPT (AI-assisted).**
 
 > [!IMPORTANT]
-> **Status — work in progress / not the final result.** The **MFD and EHSI pictures are obtained by display capture**: DCS exports three instruments through a dedicated MonitorSetup profile; Windows Graphics Capture reads those three exported tiles from the DCS window and the browser displays them. This is an experimental, interim display-capture path, **not** a final result or a native cockpit-texture implementation. Real-device Safari, live RWR angles and some DCS controls still need verification.
+> The stock launcher provides controls, telemetry and optional window capture. The [Volfrax companion source](https://github.com/Volfrax/dcs-glasspad/tree/volfrax/f16c-v42r2) adds the Windows direct reader and local single-player RWR sampling. This module alone never installs ReShade.
 
-## Preview / 效果图
+## Preview
 
 All images below are **rendered previews using simulated telemetry and placeholder instrument images**, to show the panel layout and three of the available styles. They are not live-flight screenshots. In use, the MFD and EHSI glass is filled by DCS's display-export feed.
 
@@ -23,7 +23,7 @@ Tap the bracket button in the lower-right corner of the ICP area (visible in the
 
 ### Other styles
 
-Tap the sliders in the top right of the RWR panel in the main view. Choose **标准库** for the shared GlassPad button layers, switch artwork, rocker surfaces and display fonts. **Volfrax** restores the classic finish. The choice is local to this browser and origin. It changes no DCS settings. A URL override such as `?style=standard` previews a skin without changing the saved choice.
+Tap the sliders in the top right of the RWR panel in the main view. Choose **Standard** for the shared GlassPad button layers, switch artwork, rocker surfaces and display fonts. **Volfrax** restores the classic finish. The choice is local to this browser and origin. It changes no DCS settings. A URL override such as `?style=standard` previews a skin without changing the saved choice.
 
 | Upstream GlassPad palette — add `?style=glasspad` | No textures — add `?style=clean` |
 |---|---|
@@ -56,7 +56,7 @@ The light-grey ICP rocker skin and metal toggle SVG layers come from [the upstre
 | Left and right | MFD LEFT and MFD RIGHT | Each has 20 OSB touch zones around the glass. Presses are momentary and turn grey while held. **Double-tap the glass** to enlarge that MFD; double-tap again to restore. |
 | Centre | ICP keypad and Data Control Switch | Tap a key, or tap/flick the four-way switch (UP / DOWN / RTN / SEQ). For a flick, hold inside the centre, move in a cardinal direction and release. Moving away cancels. The bracket key opens the expanded ICP/DED view. |
 | Centre, expanded | ICP thumbwheels, WX/FLIR, DRIFT C/O, GAIN and WARN RESET | Slide vertically on SYM, BRT, DEPR or CONT to turn; release to coast. Touch again to brake, or pause briefly before lifting for a precise stop. Tapping above/below the wheel's midpoint or using the mouse wheel steps by 5%. Travel stops at both ends, on exit and on disconnect. Tap the DRIFT C/O or GAIN legends, or drag their levers; WARN RESET is momentary. DCS may not model every control's cockpit effect. |
-| Bottom left | RWR (simplified) | Shows bearing-positioned contacts when DCS provides them. Each identified bearing consumes one matching symbol. Otherwise the panel uses `NO BRG` or `UNPAIRED` and never invents a direction. See [RWR limitations](#rwr-limitations). |
+| Bottom left | RWR (simplified) | Shows bearing-positioned contacts when DCS provides them. Each identified bearing consumes one matching symbol. Otherwise the panel uses `NO BRG` and never invents a direction. See [RWR limitations](#rwr-limitations). |
 | Bottom centre | EHSI and `M` key | The EHSI glass is live display-export video. `M` sends the cockpit EHSI mode-button press/release. |
 | Bottom right | Fuel total, needles and selector | Total fuel stays visible. Red `A/L` is the wide/long aft-left needle; white `F/R` is the narrow/short forward-right needle (fixed colours); `EXT WING` and `EXT CTR` operate the cockpit fuel selector. |
 
@@ -86,17 +86,23 @@ python run_server.py --aircraft f16c
 
 The browser is a trusted-LAN controller only. Do not port-forward it or expose it to the internet. Changing monitors? Close DCS, reopen GlassPad and check/apply display export again.
 
-### Display-capture path (what is and is not final)
+### Display capture
 
 - `display.py` plans a free primary edge (right, left, below or above), with three tiles of `min(512, width/3, height/3)` pixels. The DCS window is resized to the combined canvas (for example 3040 × 1440 on a 2560 × 1440 primary) and the three exported squares sit just beyond the occupied desktop.
 - `windows-capture` maps the DCS window and `display.py` copies **only** those three tiles. The full desktop is never sent to the browser. Frames travel over a separate pull-paced `/aircraft/f16c/ws/stream` WebSocket. The target comes from `[display_export] live_feed_fps` (1–60; upstream default 15, tested here at 30) and there is no backlog. Add `[display_export]` → `live_feed_fps = 30` to `config.ini` to use the tested setting.
-- The image therefore has the display-export path's quality and timing, including possible black bezel/margins and capture latency. **It is an interim workaround being shared for review, not the final rendering result.**
+- The image therefore has the display-export path's quality and timing, including possible black bezel/margins and capture latency.
 
 ## RWR limitations
 
 The simplified scope checks TWS emitters, populated cockpit contact parameters and finally helmet indications. The helmet fallback plots a matching priority symbol in a diamond at a fixed radius. Its radius conveys no range or power. Additional helmet slots require a valid flag, a finite azimuth and their own matching symbol. The recorded F-16C session provided only one such bearing at a time. Multiple simultaneous helmet bearings have only been exercised with simulated inputs.
 
-`NO BRG` lists symbols without a known direction. `UNPAIRED` means the available bearings could not all be matched to labels. List order never determines an angle.
+When bearings stay unavailable, the scope shows `NO BRG` after a short delay. No direction is inferred from list order.
+
+### Optional direct capture for developers
+
+The companion calls `Panel.use_textures(get_pid, driver)` before server startup. The driver supplies the catalog API, a reader, a transient error type and a PNG packer. The F-16 adapter in `texture.py` looks for the two MFDs and EHSI, checks compass marks and attempts to reacquire fresh resources after mission reloads. The browser requests one frame ahead and applies inset metadata in order. No second desktop is needed in this mode.
+
+For the scope the companion samples matching font and indication draws at up to 6 Hz. It reads two local atlas signatures and passes draw records to `rwr.decode`. Four reticle marks establish the center. The decoder projects symbol offsets into the instrument plane. Radius is a display coordinate, never a measured range. The host supplies `Panel.rwr_frame = (monotonic_expiry, snapshot)`. Only matching exported labels consume bearings, including duplicate labels. Restricted feeds remain blank. Geometry requires visible draws and a compatible DCS build. Only 15, 16, 29, E3 and 50 have mappings. Circle and square identification and missile flash timing still need cockpit verification. NumPy is needed only for the optional reader.
 
 **CH** and **FL** show the visible chaff and flare quantities from CMDS indication 16 in all three layouts. Zero means depleted. Dashes mean missing or unreadable data. Update the F-16C Lua module along with the panel to receive these fields. Their behavior still needs a live cockpit check.
 

@@ -34,6 +34,8 @@ type F16DedCell = [column: number, row: number, text: string, inverse: boolean];
 
 /** One RWR bearing; power, code and signal are optional in the Lua payload. */
 interface F16RwrContact {
+  radius?: number;
+  caret?: number | null;
   primary?: boolean;
   az: number;
   code?: string | null;
@@ -69,6 +71,8 @@ interface F16State {
   flare?: number;
   rwrMode?: string;
   rwrSource?: F16RwrSource;
+  rwrGeometry?: boolean;
+  rwrOverlays?: { kind: "diamond" | "circle" | "square"; x: number; y: number }[];
   contacts?: F16RwrContact[] | null;
 }
 
