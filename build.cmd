@@ -8,5 +8,5 @@ for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio
 if not defined VC exit /b 1
 call "%VC%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 if not exist lab mkdir lab
-cl /nologo /EHsc /utf-8 /O2 /MT /std:c++17 /W3 /I sdk\include /LD capture.cpp dxguid.lib user32.lib /link /OUT:lab\Volfrax23.addon64 || exit /b 1
+cl /nologo /EHsc /utf-8 /O2 /MT /std:c++17 /W3 /I "%RESHADE_SDK_INCLUDE%" /LD capture.cpp dxguid.lib user32.lib /link /OUT:lab\Volfrax23.addon64 || exit /b 1
 if exist fixture.cpp cl /nologo /EHsc /utf-8 /O2 /MT /std:c++17 /W3 fixture.cpp d3d11.lib dxguid.lib user32.lib /Fe:lab\InstrumentTest.exe || exit /b 1

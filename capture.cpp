@@ -26,15 +26,15 @@ using Clock = std::chrono::steady_clock;
 using U = uint32_t;
 using Tex = ComPtr<ID3D11Texture2D>;
 
-// ABI v4. Each slot has its own request generation and publication sequence.
+// ABI v5. Each slot has its own request generation and publication sequence.
 // A zero wanted ID disables a slot. Bind zero captures at Present, positive
 // values select the nth bind of this view and copy when it is unbound.
-static constexpr U side = 2048, stride = side * side * 4, channels = 8, limit = 128;
-static constexpr U magic = 0x47503234, base = 16384;
+static constexpr U side = 4096, stride = side * side * 4, channels = 8, limit = 128;
+static constexpr U magic = 0x47503235, base = 16384;
 enum Status : U { waiting, ready, missing, unsupported, failed };
 struct Candidate
 {
-    U id, width, height, format, age, samples, firstBind, lastBind, binds;
+    U id, width, height, format, age, samples, firstBind, lastBind, binds, slice, deferred;
     char name[64];
 };
 struct Slot
@@ -52,7 +52,7 @@ struct Header
     Slot slots[channels];
     Candidate list[limit];
 };
-static_assert(sizeof(Slot) == 48 && sizeof(Candidate) == 100);
+static_assert(sizeof(Slot) == 48 && sizeof(Candidate) == 108);
 static_assert(offsetof(Header, list) == 416 && sizeof(Header) <= base);
 static HANDLE mapping;
 static Header *out;
@@ -66,7 +66,7 @@ static ID3D11DeviceContext *immediate;
 struct Entry
 {
     Candidate info = {};
-    U last = 0, checked = 0;
+    U last = 0, checked = 0, layers = 1;
 };
 static std::unordered_map<uint64_t, Entry> catalog;
 
@@ -76,12 +76,12 @@ struct Copy
 {
     Tex staging, resolved;
     U width = 0, height = 0, format = 0;
-    bool pending = false;
+    bool pending = false, recorded = false;
     Clock::time_point when{};
 };
 struct Channel
 {
-    U config = 0, id = 0, bind = 0, format = 0;
+    U config = 0, id = 0, bind = 0, format = 0, slice = 0;
     uint64_t view = 0;
     Tex live;
     Copy ring[3];
@@ -105,6 +105,8 @@ struct Data {
     U magic, sequence, count, skipped;
     BYTE reference[2][64];
     Draw items[limitDraws];
+    // The optional report lives outside the shared ABI v5 catalog.
+    alignas(4) BYTE report[3024];
 };
 struct CopyPair { ComPtr<ID3D11Buffer> v,i,cb[14]; U sizes[14]; };
 static ComPtr<ID3D11RenderTargetView> seen[limitDraws*8];
@@ -137,7 +139,7 @@ static bool ensure(ComPtr<ID3D11Buffer>& dst,const D3D11_BUFFER_DESC &cpu){
 }
 static void init(){
     wchar_t key[80];
-    swprintf_s(key,L"Local\\GlassPad-Symbols39-%lu",GetCurrentProcessId());
+    swprintf_s(key,L"Local\\GlassPad-Symbols43-%lu",GetCurrentProcessId());
     mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Data),key);
     if(!mapping)return;
     if(GetLastError()!=ERROR_ALREADY_EXISTS)
@@ -283,7 +285,7 @@ struct Report {
     U magic, rows, draws, dropped, pending, ignored;
     Row row[capacity];
 };
-static_assert(sizeof(Header)+sizeof(Report)<=base);
+static_assert(sizeof(Report) == sizeof(symbols::Data::report));
 struct Sample {
     Tex original, cpu;
     U fmt=0;
@@ -292,7 +294,7 @@ static Report report;
 static Sample samples[capacity];
 static U count=0, request=0, passes=0;
 static std::atomic_bool active{false};
-static Report *shared() { return reinterpret_cast<Report *>(out+1); }
+static Report *shared() { return reinterpret_cast<Report *>(symbols::data->report); }
 static void clear() {
     active=false;
     symbols::clear();
@@ -372,6 +374,7 @@ static bool draw(api::command_list *cmd,U n,U inst,U first,U) {observe(cmd,n,ins
 static bool indexed(api::command_list *cmd,U n,U inst,U first,int32_t offset,U) {observe(cmd,n,inst,first,offset,true);return false;}
 
 static void tick() {
+    if (!symbols::data) return;
     auto *result=shared();
     result->magic=tag;
     auto *control=reinterpret_cast<volatile LONG *>(out->reserved);
@@ -444,6 +447,24 @@ static void tick() {
 }
 
 
+// Workers own their recording state. Only ExecuteCommandList transfers
+// staging references to the immediate thread. Never Map a deferred context.
+struct Recording
+{
+    Channel slots[channels];
+};
+static std::mutex recordingsGate;
+static std::atomic_bool hasRequests{false};
+static std::unordered_map<api::command_list *, Recording> recordings;
+struct Selection { U id, config, bind; Clock::time_point next; };
+static Selection wanted[channels];
+
+static void discardRecording(api::command_list *cmd)
+{
+    std::lock_guard lock(recordingsGate);
+    recordings.erase(cmd);
+}
+
 // Create a session-local map for this process and first DX11 device only.
 // Reject collisions so an existing mapping cannot supply an unexpected layout.
 static void start(api::device *device)
@@ -451,7 +472,7 @@ static void start(api::device *device)
     if (device->get_api() != api::device_api::d3d11 || owner)
         return;
     wchar_t key[80];
-    swprintf_s(key, L"Local\\GlassPad-DX11-v4-%lu", GetCurrentProcessId());
+    swprintf_s(key, L"Local\\GlassPad-DX11-v5-%lu", GetCurrentProcessId());
     mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_RESERVE, 0, base + channels * stride, key);
     if (!mapping)
         return;
@@ -476,7 +497,7 @@ static void start(api::device *device)
         return;
     }
     symbols::init();
-    out->version = 4;
+    out->version = 5;
     owner = device;
     frame = 0;
     order = 0;
@@ -491,6 +512,13 @@ static void reset(api::swapchain *chain, bool)
         return;
     trace::clear();
     armed = false;
+    hasRequests = false;
+    {
+        std::lock_guard lock(recordingsGate);
+        recordings.clear();
+        for (auto &request : wanted)
+            request = {};
+    }
     primary = nullptr;
     if (!out)
         return;
@@ -583,24 +611,34 @@ static void viewCreated(api::device *dev, api::resource res, api::resource_usage
     auto *texture = static_cast<ID3D11Texture2D *>(raw);
     D3D11_TEXTURE2D_DESC d;
     texture->GetDesc(&d);
-    if (d.Width < 16 || d.Height < 16 || d.Width > side || d.Height > side || d.ArraySize != 1 ||
+    if (d.Width < 16 || d.Height < 16 || d.Width > side || d.Height > side ||
         !(d.BindFlags & D3D11_BIND_RENDER_TARGET) || d.SampleDesc.Count > 16 || desc.texture.first_level != 0)
         return;
     Entry e;
     e.info.samples = d.SampleDesc.Count;
     e.info.format = d.Format;
-    if (e.info.samples > 1)
+    D3D11_RENDER_TARGET_VIEW_DESC actual = {};
+    reinterpret_cast<ID3D11RenderTargetView *>(view.handle)->GetDesc(&actual);
+    if (actual.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY)
     {
-        D3D11_RENDER_TARGET_VIEW_DESC actual = {};
-        reinterpret_cast<ID3D11RenderTargetView *>(view.handle)->GetDesc(&actual);
-        if (actual.Format != DXGI_FORMAT_UNKNOWN)
-            e.info.format = actual.Format;
+        e.info.slice = actual.Texture2DArray.FirstArraySlice;
+        e.layers = actual.Texture2DArray.ArraySize;
     }
+    else if (actual.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY)
+    {
+        e.info.slice = actual.Texture2DMSArray.FirstArraySlice;
+        e.layers = actual.Texture2DMSArray.ArraySize;
+    }
+    if (!e.layers || e.layers > d.ArraySize || e.info.slice > d.ArraySize - e.layers)
+        return;
+    if (e.info.samples > 1 && actual.Format != DXGI_FORMAT_UNKNOWN)
+        e.info.format = actual.Format;
     e.info.width = d.Width;
     e.info.height = d.Height;
     identify(e, raw);
     std::lock_guard lock(gate);
-    e.info.id = nextId++;
+    e.info.id = nextId;
+    nextId += e.layers;
     catalog.emplace(view.handle, std::move(e));
 }
 
@@ -696,20 +734,24 @@ static void convert(BYTE *dst, const D3D11_MAPPED_SUBRESOURCE &map, const Copy &
     }
 }
 
-// Issue a copy on the immediate context only. No driver calls under gate.
-static bool produce(Channel &ch, Copy &copy)
+// Record resolve and copy on the context that owns the source pass.
+static bool produce(Channel &ch, Copy &copy, ID3D11DeviceContext *ctx)
 {
     D3D11_TEXTURE2D_DESC d{};
     ch.live->GetDesc(&d);
     const bool msaa = d.SampleDesc.Count > 1;
     const auto fmt = DXGI_FORMAT(ch.format);
-    if (!supported(fmt) || d.Width > side || d.Height > side || d.ArraySize != 1)
+    if (!supported(fmt) || d.Width > side || d.Height > side || ch.slice >= d.ArraySize)
         return false;
+    // A recorded list may be replayed. Never recycle its staging texture
+    // as a destination for a subsequent immediate-context copy.
+    if (copy.recorded)
+        copy = {};
     if (!copy.staging || copy.width != d.Width || copy.height != d.Height ||
         copy.format != ch.format || msaa != bool(copy.resolved.Get()))
     {
         ComPtr<ID3D11Device> dev;
-        immediate->GetDevice(&dev);
+        ctx->GetDevice(&dev);
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = d.Width;
         desc.Height = d.Height;
@@ -734,13 +776,15 @@ static bool produce(Channel &ch, Copy &copy)
         copy.height = desc.Height;
         copy.format = ch.format;
     }
+    U sub = D3D11CalcSubresource(0, ch.slice, d.MipLevels);
     auto *texture = ch.live.Get();
     if (msaa)
     {
-        immediate->ResolveSubresource(copy.resolved.Get(), 0, texture, 0, fmt);
+        ctx->ResolveSubresource(copy.resolved.Get(), 0, texture, sub, fmt);
+        sub = 0;
         texture = copy.resolved.Get();
     }
-    immediate->CopySubresourceRegion(copy.staging.Get(), 0, 0, 0, 0, texture, 0, nullptr);
+    ctx->CopySubresourceRegion(copy.staging.Get(), 0, 0, 0, 0, texture, sub, nullptr);
     copy.when = Clock::now();
     copy.pending = true;
     return true;
@@ -759,7 +803,7 @@ static void enqueue(U index)
                 free = &copy;
                 break;
             }
-        if (!free || !produce(ch, *free))
+        if (!free || !produce(ch, *free, immediate))
         {
             ++slot.dropped;
             if (free)
@@ -772,13 +816,94 @@ static void enqueue(U index)
     ch.view = 0;
 }
 
+// Finish the requested occurrence before a later pass reuses its texture.
+// A command list can be discarded or replayed, so keep its own staging copy.
+static void flushWorker(Recording &work, ID3D11DeviceContext *ctx, U count,
+                        const api::resource_view *views, bool closing)
+{
+    for (auto &ch : work.slots)
+    {
+        if (!ch.live || (!closing && !ch.bind))
+            continue;
+        bool retained = false;
+        for (U j = 0; views && j < count; ++j)
+            retained |= views[j].handle == ch.view;
+        if (!retained)
+        {
+            produce(ch, ch.ring[0], ctx);
+            ch.live.Reset();
+        }
+    }
+}
+
+static void closing(api::command_list *cmd)
+{
+    if (!armed || cmd->get_device() != owner)
+        return;
+    std::lock_guard lock(recordingsGate);
+    auto it = recordings.find(cmd);
+    if (it != recordings.end())
+        flushWorker(it->second, reinterpret_cast<ID3D11DeviceContext *>(cmd->get_native()), 0, nullptr, true);
+}
+
+// ReShade DX11 reports (finished list, recorder) after FinishCommandList,
+// then (immediate context, finished list) before ExecuteCommandList.
+static void secondary(api::command_list *dst, api::command_list *src)
+{
+    if (!armed || dst->get_device() != owner)
+        return;
+    std::lock_guard lock(recordingsGate);
+    auto it = recordings.find(src);
+    if (it == recordings.end())
+        return;
+    if (!armed)
+        return;
+    if (dst->get_native() != uint64_t(immediate))
+    {
+        auto work = std::move(it->second);
+        recordings.erase(it);
+        recordings.insert_or_assign(dst, std::move(work));
+        return;
+    }
+    for (U i = 0; i < channels; ++i)
+    {
+        const auto &recorded = it->second.slots[i];
+        auto &ch = state[i];
+        if (!recorded.ring[0].pending || recorded.config != ch.config ||
+            recorded.id != ch.id || Clock::now() < ch.next)
+            continue;
+        for (auto &copy : ch.ring)
+        {
+            if (copy.pending)
+                continue;
+            copy = recorded.ring[0];
+            copy.recorded = true;
+            copy.when = Clock::now();
+            ch.next = copy.when + std::chrono::microseconds(22222);
+            break;
+        }
+    }
+}
+
 // Bind order is per frame, bind count is per view. A requested occurrence
 // can be copied before a later pass overwrites the same pooled texture.
 static void bound(api::command_list *cmd, U count, const api::resource_view *views, api::resource_view)
 {
-    if (!armed || cmd->get_device() != owner || cmd->get_native() != uint64_t(immediate))
+    if (!armed || cmd->get_device() != owner)
         return;
-    for (U i = 0; i < channels; ++i)
+    auto *ctx = reinterpret_cast<ID3D11DeviceContext *>(cmd->get_native());
+    const bool worker = ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED;
+    std::unique_lock workerLock(recordingsGate, std::defer_lock);
+    if (worker && hasRequests)
+    {
+        workerLock.lock();
+        if (!armed)
+            return;
+        auto it = recordings.find(cmd);
+        if (it != recordings.end())
+            flushWorker(it->second, ctx, count, views, false);
+    }
+    for (U i = 0; !worker && i < channels; ++i)
     {
         auto &ch = state[i];
         if (!ch.live || !ch.bind)
@@ -793,6 +918,7 @@ static void bound(api::command_list *cmd, U count, const api::resource_view *vie
     {
         const auto handle = views[j].handle;
         Candidate info;
+        U layers;
         bool inspect = false;
         {
             std::lock_guard lock(gate);
@@ -814,6 +940,8 @@ static void bound(api::command_list *cmd, U count, const api::resource_view *vie
                 inspect = true;
                 entry.checked = frame + 1;
             }
+            layers = entry.layers;
+            entry.info.deferred = worker;
             info = entry.info;
         }
         if (inspect)
@@ -830,10 +958,26 @@ static void bound(api::command_list *cmd, U count, const api::resource_view *vie
                     memcpy(it->second.info.name, label.info.name, sizeof(label.info.name));
             }
         }
-        for (auto &ch : state)
+        if (worker && !workerLock.owns_lock())
+            continue;
+        for (U i = 0; i < channels; ++i)
         {
-            if (!ch.id || ch.id != info.id || (ch.bind && ch.bind != info.binds) || ch.live)
+            const U id = worker ? wanted[i].id : state[i].id;
+            const U bind = worker ? wanted[i].bind : state[i].bind;
+            if (!id || id - info.id >= layers || (bind && bind != info.binds))
                 continue;
+            if (worker && Clock::now() < wanted[i].next)
+                continue;
+            auto &ch = worker ? recordings[cmd].slots[i] : state[i];
+            if (ch.live || (worker && ch.ring[0].pending))
+                continue;
+            if (worker)
+            {
+                ch.config = wanted[i].config;
+                ch.id = id;
+                ch.bind = bind;
+            }
+            ch.slice = info.slice + (id - info.id);
             auto *view = reinterpret_cast<ID3D11RenderTargetView *>(handle);
             ComPtr<ID3D11Resource> resource;
             view->GetResource(&resource);
@@ -915,7 +1059,8 @@ static void present(api::command_queue *q, api::swapchain *chain, const api::rec
             reset(primary, false);
         return;
     }
-    immediate = reinterpret_cast<ID3D11DeviceContext *>(q->get_native());
+    if (!armed)
+        immediate = reinterpret_cast<ID3D11DeviceContext *>(q->get_native());
     armed = true;
     primary = chain;
     trace::tick();
@@ -933,16 +1078,25 @@ static void present(api::command_queue *q, api::swapchain *chain, const api::rec
         {
             for (auto &[_, e] : catalog)
             {
-                if (!e.last || frame - e.last > 180 || n == limit)
+                if (!e.last || n == limit)
                     continue;
-                bool selected = false;
-                for (const auto &ch : state)
-                    selected |= ch.id == e.info.id;
-                const U priority = selected ? 0 : e.last == frame ? 1 : 2;
-                if (pass != priority)
-                    continue;
-                e.info.age = frame - e.last;
-                out->list[n++] = e.info;
+                // Each exposed slice gets a stable ID. A selected static view
+                // survives long gaps until the host destroys its RTV.
+                for (U layer = 0; layer < e.layers && n < limit; ++layer)
+                {
+                    Candidate row = e.info;
+                    row.id += layer;
+                    row.slice += layer;
+                    row.age = frame - e.last;
+                    bool selected = false;
+                    for (const auto &ch : state)
+                        selected |= ch.id == row.id;
+                    if (!selected && row.age > 180)
+                        continue;
+                    const U priority = selected ? 0 : e.last == frame ? 1 : 2;
+                    if (pass == priority)
+                        out->list[n++] = row;
+                }
             }
         }
         out->count = n;
@@ -993,6 +1147,15 @@ static void present(api::command_queue *q, api::swapchain *chain, const api::rec
         }
         InterlockedIncrement(&slot.seq);
     }
+    std::lock_guard lock(recordingsGate);
+    bool active = false;
+    for (U i = 0; i < channels; ++i)
+    {
+        const auto &ch = state[i];
+        active |= ch.id != 0;
+        wanted[i] = {ch.id, ch.config, ch.bind, ch.next};
+    }
+    hasRequests = active;
 }
 
 extern "C" __declspec(dllexport) const char *NAME = "GlassPad DX11";
@@ -1010,6 +1173,9 @@ BOOL WINAPI DllMain(HINSTANCE mod, DWORD reason, LPVOID)
         register_event<addon_event::init_resource_view>(viewCreated);
         register_event<addon_event::destroy_resource_view>(viewGone);
         register_event<addon_event::bind_render_targets_and_depth_stencil>(bound);
+        register_event<addon_event::close_command_list>(closing);
+        register_event<addon_event::execute_secondary_command_list>(secondary);
+        register_event<addon_event::destroy_command_list>(discardRecording);
         register_event<addon_event::present>(present);
         register_event<addon_event::draw>(trace::draw);
         register_event<addon_event::draw_indexed>(trace::indexed);

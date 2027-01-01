@@ -1,4 +1,5 @@
 """File verification and process inventory for the companion."""
+from pathlib import Path
 import hashlib, os, subprocess, csv, io
 def digest(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()

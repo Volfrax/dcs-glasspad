@@ -5,9 +5,9 @@ import ctypes as ct
 from pathlib import Path
 import struct,time,subprocess
 import numpy as np
-from reshade33 import Reader,Target
 
-OFFSET=416+128*100
+
+
 HEADER=struct.Struct("<6I")
 ROW=struct.Struct("<9I64s")
 TAG=0x35525752
@@ -30,13 +30,13 @@ def matches(sig,refs):
     return [label for label,ref in refs.items()
             if min(np.abs(cells-r).mean() for r in (ref.reshape(8,8),ref.reshape(8,8)[::-1]))<=1.5]
 
-def trace(reader):
-    """Arm one frame only. A stock V4 producer never receives a request."""
+def trace(reader, report_address):
+    """Arm one frame only. A stock v5 producer never receives a request."""
     req,ack=(ct.c_uint32*2).from_address(reader.base+24)
     if req:raise RuntimeError("Trace busy")
     for _ in range(60):
         reader.pulse()
-        if ct.c_uint32.from_address(reader.base+OFFSET).value==TAG:break
+        if ct.c_uint32.from_address(report_address).value==TAG:break
         time.sleep(.02)
     else:raise RuntimeError("This producer lacks the draw trace")
     control=(ct.c_uint32*2).from_address(reader.base+24)
@@ -46,7 +46,7 @@ def trace(reader):
         for _ in range(150):
             reader.pulse()
             if control[1]==key:
-                data=ct.string_at(reader.base+OFFSET,HEADER.size+ROW.size*30)
+                data=ct.string_at(report_address,HEADER.size+ROW.size*30)
                 tag,n,draws,dropped,pending,ignored=HEADER.unpack_from(data)
                 if tag!=TAG or n>30 or control[1]!=key:raise ValueError("Invalid trace")
                 return dict(draws=draws,dropped=dropped,pending=pending,otherFormats=ignored),[

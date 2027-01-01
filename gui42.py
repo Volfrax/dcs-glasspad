@@ -78,6 +78,9 @@ def build_app(settings,active_aircraft,folder,profile):
         return latest[0] if time.monotonic()<latest[1] else None
     backend=app.state.bridge.get_backend('f16c')
     p.reader.shared_v4=m.is_v4(folder)
+    # Older rollback builds still use v4. Keep each map paired with its reader.
+    import reshade5, reshade33
+    p.reader.catalog_api = reshade5 if m.diagnostic(folder) else reshade33
     backend.use_textures(allowed,p.reader)
     backend.can_trace=m.diagnostic(folder)
     backend.game_folder=folder
@@ -217,7 +220,7 @@ class Window(gui.GlassPadLauncherApp):
             upgrade=ok and not m.diagnostic(folder)
             rollback=ok and not upgrade
             if ok:
-                msg="更新后可启用 RWR" if upgrade else f"{folder.name} · V42 · RWR"
+                msg="更新后可启用 RWR" if upgrade else f"{folder.name} · V43 · RWR"
                 if p.previous(profile) not in (None,folder/'DCS.exe'):
                     msg='启动目录已变，请退出 DCS 后卸载并重新安装'
             elif owned:
@@ -282,7 +285,7 @@ class Window(gui.GlassPadLauncherApp):
             elif installing and m.installed(folder):
                 action='upgrade'
                 files=[m.record(folder)[0]]
-                msg="换用 V39 单机 RWR 插件，保留原有 ReShade 和配置。测试后可点回退 V34。"
+                msg="换用 V43 直读插件，保留原有 ReShade 和配置。需要时可点回退 V34。"
             elif installing:
                 if not all(p.manager.is_export_installed(profile,'f16c')):
                     raise ValueError('请先在下方选择基础导出模式并应用，安装 GlassPad 的 F-16C 脚本。')

@@ -13,3 +13,8 @@ build/
 drivers/vdd/
 
 /config.ini
+/lab/
+/capture.obj
+/capture.exp
+/capture.lib
+/GlassPad-Volfrax.spec

@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from reshade33 import Reader, open_map, view, close, unmap
+from reshade5 import Reader, open_map, view, close, unmap
 from atlas35 import trace, sheet, matches
 
 ITEM = 32 + 32768 + 4096 + 14*4100 + 160
@@ -48,9 +48,9 @@ def quads(tris, offset=0):
 
 def inspect(pid,refs):
     """Read one trace. Only the two material summaries are sent to the native side."""
-    handle=open_map(6,False,f"Local\\GlassPad-Symbols39-{pid}")
-    if not handle:raise RuntimeError('V39 diagnostic add-on is not loaded')
-    try:base=view(handle,6,0,0,SIZE)
+    handle=open_map(6,False,f"Local\\GlassPad-Symbols43-{pid}")
+    if not handle:raise RuntimeError('V43 add-on is not loaded')
+    try:base=view(handle,6,0,0,SIZE+3024)
     finally:close(handle)
     if not base:raise OSError('Cannot open symbol trace')
     try:
@@ -60,7 +60,7 @@ def inspect(pid,refs):
         with Reader(pid) as reader:
             if ct.c_uint32.from_address(reader.base+24).value:raise RuntimeError('Trace busy')
             ct.memmove(base+16,raw,128)
-            info,rows=trace(reader)
+            info,rows=trace(reader,base+SIZE)
             ack=ct.c_uint32.from_address(reader.base+28).value
             _,seq,n,ignored=struct.unpack('<4I',ct.string_at(base,16))
             if not ack or ack!=seq or n>64:raise RuntimeError('Trace changed')

@@ -26,11 +26,12 @@ STABLE="85a4e90e00dde962932c6b1e4ce4730decd02b9e559c116d8cae4e7ed130fc9b"
 PREVIOUS="c2596ba8ad07a402f0e7796e90c9d35408672c26b93130c67ccc5271b0f94daf"
 V37="434a0468e6c7c1cb4cc6ccc2cb94b67550f953e656ebbac2e7f906b40e05fb71"
 V38="e893337fff78fd29b3152e2b0858c115af2e07b7816a647aa5ffe10deee9f450"
-HASH[ADD]="8d8a5b4b95b967bd2713a617d677f6dd4e06a292262cbea7d505632c673a654f"
-SUPPORTED=(OLD,STABLE,PREVIOUS,V37,V38,HASH[ADD])
+V42="8d8a5b4b95b967bd2713a617d677f6dd4e06a292262cbea7d505632c673a654f"
+HASH[ADD]="f319349a9ec8f7c7b9c28d2166d7ee960ac415ee2a6ac011d2343258e763e8cd"
+SUPPORTED=(OLD,STABLE,PREVIOUS,V37,V38,V42,HASH[ADD])
 
 def is_v4(folder):
-    return installed(folder) and p.s.digest(record(folder)[0]) in (STABLE,PREVIOUS,V37,V38,HASH[ADD])
+    return installed(folder) and p.s.digest(record(folder)[0]) in (STABLE,PREVIOUS,V37,V38,V42,HASH[ADD])
 
 def diagnostic(folder):
     return installed(folder) and p.s.digest(record(folder)[0])==HASH[ADD]
@@ -45,7 +46,7 @@ def upgrade(folder,rollback=False):
     addon=record(folder)[0]
     before=p.s.digest(addon)
     expected=STABLE if rollback else HASH[ADD]
-    if not installed(folder) or before not in ((HASH[ADD],) if rollback else (OLD,STABLE,PREVIOUS,V37,V38)):
+    if not installed(folder) or before not in ((HASH[ADD],) if rollback else (OLD,STABLE,PREVIOUS,V37,V38,V42)):
         raise ValueError("未找到可更新的旧版直读插件。")
     data=(p.BASE/'lab'/('stable.bin' if rollback else ADD)).read_bytes()
     if hashlib.sha256(data).hexdigest()!=expected:
