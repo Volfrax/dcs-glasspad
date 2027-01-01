@@ -1,6 +1,6 @@
 /* Encoder and dial skins supply artwork and can override these values on the root.
-   The upper rotor parts can cast a different shadow onto the lower ones. */
-:where(:is([data-gp-type="encoder"], [data-gp-type="dial"]) .gp-rotor-part) {
+   The upper dynamic parts can cast a different shadow onto the lower ones. */
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"]) .gp-dynamic-part) {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -18,12 +18,14 @@
   --gp-drum-end: 1%;
   --gp-drum-taper: 10%;
   --gp-drum-curve: 21%;
-  --gp-drum-period: 12cqmax;
+  --gp-drum-period: 38cqmin;
   --gp-click-travel: 5;
   --gp-shadow-offset: 6cqmin 8cqmin;
   --gp-shadow-blur: 6cqmin;
 }
-:where(:is([data-gp-type="encoder"], [data-gp-type="dial"]) > .gp-layer-drum) {
+/* Elliptical border-radius creates the universal 3D narrower-ends cylinder taper
+   (swapped on horizontal wheels below) while clipping the moving tread inside. */
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"] > .gp-layer-dynamic) {
   position: absolute;
   container-type: size;
   inset: var(--gp-drum-end) var(--gp-drum-side);
@@ -31,7 +33,30 @@
   overflow: hidden;
   pointer-events: none;
 }
-:where(.gp-layer-drum > .gp-drum-strip) {
+/* Keep static lighting overlays (e.g. curvature.svg) as top-level `.gp-layer-overlay`
+   siblings matching the drum's exact barrel shape and inset. */
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"] > .gp-layer-overlay) {
+  inset: var(--gp-drum-end) var(--gp-drum-side);
+  width: calc(100% - 2 * var(--gp-drum-side));
+  height: calc(100% - 2 * var(--gp-drum-end));
+  border-radius: var(--gp-drum-taper) / var(--gp-drum-curve);
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Keep the background slot just wider than the narrowed drum ends so the
+   bulging middle of the cylinder overhangs its cutout in 3D perspective. */
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"] > .gp-layer-bg) {
+  --gp-slot-inset: var(--gp-slot-side, max(0%, calc(var(--gp-drum-side) + var(--gp-drum-taper) * 0.6)));
+  inset: 0 var(--gp-slot-inset);
+  width: calc(100% - 2 * var(--gp-slot-inset));
+  height: 100%;
+}
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"][data-gp-axis="horizontal"] > .gp-layer-bg) {
+  inset: var(--gp-slot-inset) 0;
+  width: 100%;
+  height: calc(100% - 2 * var(--gp-slot-inset));
+}
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"] > .gp-layer-dynamic > .gp-drum-strip) {
   position: absolute;
   inset: 0;
   --shift: mod(var(--gp-drum-offset, 0) * 100cqh, var(--gp-drum-period));
@@ -39,11 +64,17 @@
   background-size: 100% var(--gp-drum-period);
   background-position: 0 calc(-1 * var(--shift));
 }
-:where([data-gp-axis="horizontal"] > .gp-layer-drum) {
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"][data-gp-axis="horizontal"] > .gp-layer-dynamic) {
   inset: var(--gp-drum-side) var(--gp-drum-end);
   border-radius: var(--gp-drum-curve) / var(--gp-drum-taper);
 }
-:where([data-gp-axis="horizontal"] > .gp-layer-drum > .gp-drum-strip) {
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"][data-gp-axis="horizontal"] > .gp-layer-overlay) {
+  inset: var(--gp-drum-side) var(--gp-drum-end);
+  width: calc(100% - 2 * var(--gp-drum-end));
+  height: calc(100% - 2 * var(--gp-drum-side));
+  border-radius: var(--gp-drum-curve) / var(--gp-drum-taper);
+}
+:where(:is([data-gp-type="encoder"], [data-gp-type="dial"])[data-gp-variant="linear"][data-gp-axis="horizontal"] > .gp-layer-dynamic > .gp-drum-strip) {
   --shift: mod(var(--gp-drum-offset, 0) * 100cqw, var(--gp-drum-period));
   background-repeat: repeat-x;
   background-size: var(--gp-drum-period) 100%;

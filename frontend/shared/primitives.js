@@ -5,7 +5,8 @@ import {bindPointer} from "./primitives/interaction.js";
 import {display} from "./primitives/display.js";
 import {buttonHandlers} from "./primitives/button.js";
 import {rockerHandlers} from "./primitives/rocker.js";
-import {switchPositions} from "./primitives/switch.js";
+import {prepareSwitchShadow, switchPositions} from "./primitives/switch.js";
+import {prepareWeathering} from "./primitives/weathering.js";
 import {Wheel} from "./primitives/wheel.js";
 import {sync} from "./primitives/sync.js";
 
@@ -34,9 +35,15 @@ export function mount(el, handlers = {}) {
     throw new RangeError("Invalid selector geometry");
   }
   const geometry = layoutMarks(el, count);
+  if (type === "switch") prepareSwitchShadow(el);
   prepareLighting(el);
-  if (wheel) return new Wheel(el, handlers);
+  if (wheel) {
+    const handle = new Wheel(el, handlers);
+    prepareWeathering(el);
+    return handle;
+  }
   const handle = display(el, geometry, handlers);
+  prepareWeathering(el);
   if (contacts.has(type) && type !== "selector") bindPointer(el, handlers);
   return handle;
 }

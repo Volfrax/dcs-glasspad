@@ -95,3 +95,38 @@ export function switchPositions(el) {
   }
   return {initial, valid, next};
 }
+
+/**
+ * Clone each ``[data-gp-position]`` artwork inside ``.gp-layer-dynamic`` into an
+ * internal ``.gp-switch-shadow`` silhouette layer placed between the base and
+ * dynamic shaft so CSS can anchor and taper the shaft shadow without extra SVGs.
+ * @param {HTMLElement} el Switch root element.
+ */
+export function prepareSwitchShadow(el) {
+  if (el.querySelector(":scope > .gp-switch-shadow")) return;
+  const dynamic = el.querySelector(":scope > .gp-layer-dynamic");
+  if (!dynamic) return;
+  const positions = Array.from(dynamic.children).filter((child) =>
+    child.hasAttribute("data-gp-position")
+  );
+  if (positions.length === 0) return;
+
+  const shadow = el.ownerDocument.createElement("span");
+  shadow.className = "gp-switch-shadow";
+  shadow.setAttribute("aria-hidden", "true");
+
+  for (const child of positions) {
+    const clone = /** @type {Element} */ (child.cloneNode(true));
+    if (clone.tagName.toLowerCase() === "img") {
+      clone.setAttribute("draggable", "false");
+    } else {
+      // Strip IDs from inline SVG clones so gradients/defs stay unique in the DOM.
+      if (clone.hasAttribute("id")) clone.removeAttribute("id");
+      for (const identified of Array.from(clone.querySelectorAll("[id]"))) {
+        identified.removeAttribute("id");
+      }
+    }
+    shadow.append(clone);
+  }
+  el.insertBefore(shadow, dynamic);
+}
