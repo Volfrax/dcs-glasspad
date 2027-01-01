@@ -6,20 +6,24 @@
  */
 
 import {mount, sync} from "/static/shared/primitives.js";
+import {prepareLighting, refreshBevel} from "/static/shared/primitives/lighting.js";
 
 (() => {
   const stageRootEl = document.getElementById("stage-root");
   const stageViewportEl = document.getElementById("stage-viewport");
+  const hoverBoxEl = document.getElementById("stage-hover-box");
   const selectionBoxEl = document.getElementById("stage-selection-box");
   if (
     !(stageRootEl instanceof HTMLElement) ||
     !(stageViewportEl instanceof HTMLElement) ||
+    !(hoverBoxEl instanceof HTMLElement) ||
     !(selectionBoxEl instanceof HTMLElement)
   ) {
-    throw new Error("Stage root elements #stage-root / #stage-viewport / #stage-selection-box are missing.");
+    throw new Error("Stage root elements are missing.");
   }
   const stageRoot = stageRootEl;
   const stageViewport = stageViewportEl;
+  const hoverBox = hoverBoxEl;
   const selectionBox = selectionBoxEl;
 
   /** @type {Record<StudioViewportPreset, number | null>} */
@@ -33,8 +37,34 @@ import {mount, sync} from "/static/shared/primitives.js";
 
   /** @type {HTMLElement | null} */
   let selectedEl = null;
+  /** @type {Element | null} */
+  let hoveredEl = null;
   /** @type {((el: HTMLElement) => void) | null} */
   let selectCallback = null;
+
+  /**
+   * Align a stage-level overlay box around ``target`` using ``stageRoot`` coordinates.
+   * @param {HTMLElement} box Overlay element to position.
+   * @param {Element | null} target Stage element being framed.
+   * @param {number} pad Outward margin in CSS pixels.
+   */
+  function positionOverlayBox(box, target, pad) {
+    if (!target || !target.isConnected) {
+      box.classList.add("hidden");
+      return;
+    }
+    const rootRect = stageRoot.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    box.style.left = `${rect.left - rootRect.left - pad}px`;
+    box.style.top = `${rect.top - rootRect.top - pad}px`;
+    box.style.width = `${rect.width + pad * 2}px`;
+    box.style.height = `${rect.height + pad * 2}px`;
+  }
 
   /**
    * Align the green dashed overlay box around the currently selected control.
@@ -42,21 +72,8 @@ import {mount, sync} from "/static/shared/primitives.js";
    * from container-query units on ``.gp-layered`` roots.
    */
   function updateSelectionBox() {
-    if (!selectedEl || !selectedEl.isConnected) {
-      selectionBox.classList.add("hidden");
-      return;
-    }
-    const rootRect = stageRoot.getBoundingClientRect();
-    const rect = selectedEl.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      selectionBox.classList.add("hidden");
-      return;
-    }
-    selectionBox.classList.remove("hidden");
-    selectionBox.style.left = `${rect.left - rootRect.left - 4}px`;
-    selectionBox.style.top = `${rect.top - rootRect.top - 4}px`;
-    selectionBox.style.width = `${rect.width + 8}px`;
-    selectionBox.style.height = `${rect.height + 8}px`;
+    positionOverlayBox(selectionBox, selectedEl, 4);
+    positionOverlayBox(hoverBox, hoveredEl, 1);
   }
 
   window.addEventListener("resize", updateSelectionBox);
@@ -196,6 +213,7 @@ import {mount, sync} from "/static/shared/primitives.js";
     renderPanel(html, options) {
       stageViewport.replaceChildren();
       selectedEl = null;
+      hoveredEl = null;
 
       if (options.mode === "empty") {
         const box = document.createElement("div");
@@ -229,6 +247,16 @@ import {mount, sync} from "/static/shared/primitives.js";
       selectedEl = el;
       if (selectedEl) selectedEl.classList.add("studio-selected");
       updateSelectionBox();
+    },
+
+    setHoverElement(el) {
+      hoveredEl = el;
+      positionOverlayBox(hoverBox, hoveredEl, 1);
+    },
+
+    async refreshLighting(el) {
+      await prepareLighting(el);
+      refreshBevel(el);
     },
 
     setSelectHandler(cb) {

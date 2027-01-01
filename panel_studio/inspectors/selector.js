@@ -1,45 +1,30 @@
 /*
  * Panel Studio — Non-destructive ``selector`` primitive inspector.
+ * Dynamic lighting and panel markings are provided universally by appearance.js.
  */
 
 import {
   clearOverrides,
   formatOverrides,
   listen,
-  parseCssNumber,
   requireEl,
   restoreDataset,
-  setOverride,
 } from "./helpers.js";
+import {createFoldSection, inspectBooleanAttrs} from "./appearance.js";
 
 /**
  * Retrieve or initialize selector runtime state.
  * @param {MountedStudioControl} control Selector control record.
- * @returns {{ index: number, tail: number | null }} Mutable selector state.
+ * @returns {{ index: number }} Mutable selector state.
  */
 function getRuntime(control) {
-  let rt = /** @type {{ index: number, tail: number | null } | undefined} */ (control.runtime.selector);
+  let rt = /** @type {{ index: number } | undefined} */ (control.runtime.selector);
   if (!rt) {
     const count = Number(control.el.dataset.gpCount || "2");
-    rt = { index: Math.floor(count / 2), tail: null };
+    rt = { index: Math.floor(count / 2) };
     control.runtime.selector = rt;
   }
   return rt;
-}
-
-/**
- * Find the linked radial ``.gp-strip`` belonging to a selector's assembly.
- * @param {MountedStudioControl} control Selector control.
- * @param {InspectorContext} ctx Inspector context.
- * @returns {HTMLElement[]} Linked radial strip elements.
- */
-function findRadialStrips(control, ctx) {
-  const assembly = control.el.closest(".gp-assembly");
-  if (!assembly) return [];
-  return ctx.stage
-    .queryAll(".gp-strip[data-gp-linked]", assembly)
-    .filter((node) => ctx.stage.isEl(node) && node.dataset.gpAxis === "radial")
-    .map((node) => /** @type {HTMLElement} */ (node));
 }
 
 /**
@@ -125,40 +110,39 @@ export function createSelectorInspector() {
         emitTelemetry(control, ctx);
       }, cleanups);
 
-      const tail = requireEl("selector-tail", HTMLInputElement, p);
-      const tailValue = requireEl("selector-tail-value", HTMLElement, p);
-      const radialStrips = findRadialStrips(control, ctx);
-      tail.disabled = radialStrips.length === 0;
-      if (radialStrips.length > 0) {
-        const css = ctx.stage.getComputedStyle(radialStrips[0]);
-        const currentTail = rt.tail ?? parseCssNumber(css.getPropertyValue("--gp-line-tail"), 12);
-        tail.value = String(currentTail);
-        tailValue.textContent = `${currentTail}%`;
-        listen(tail, "input", () => {
-          rt.tail = tail.valueAsNumber;
-          tailValue.textContent = `${tail.value}%`;
-          for (const strip of radialStrips) {
-            strip.style.setProperty("--gp-line-tail", `${tail.value}cqmin`);
-          }
-          control.overrides.set("--gp-line-tail", `${tail.value}cqmin`);
-        }, cleanups);
-      } else {
-        tailValue.textContent = "—";
-      }
+      const extraHost = p.querySelector("[data-extra-settings]");
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectBooleanAttrs(extraHost, "Behavior Attributes", [
+          { attr: "data-gp-cancel-outside", label: "Cancel on leave" },
+        ], control, cleanups);
 
-      for (const [id, effect] of [["selector-bevel", "gp-bevel"], ["selector-shadow", "gp-cast-shadow"]]) {
-        const toggle = requireEl(id, HTMLInputElement, p);
-        const origKey = `orig_${effect}`;
-        let parts = /** @type {Element[] | undefined} */ (control.runtime[origKey]);
-        if (!parts) {
-          parts = ctx.stage.queryAll(`.${effect}`, control.el);
-          control.runtime[origKey] = parts;
+        const { details, body } = createFoldSection("Mount-Time Geometry Attributes", false);
+        const list = document.createElement("div");
+        list.className = "attr-list";
+        const d = control.el.dataset;
+        for (const [k, v] of [
+          ["data-gp-variant", d.gpVariant || "linear"],
+          ["data-gp-count", d.gpCount || "—"],
+          ["data-gp-axis", d.gpAxis || (d.gpVariant === "circular" ? "radial" : "vertical")],
+          ["data-gp-span", d.gpSpan || "default"],
+          ["data-gp-stops", d.gpStops || "uniform"],
+          ["data-gp-start / sweep", `${d.gpStart ?? 0}° / ${d.gpSweep ?? 360}°`],
+          ["data-gp-wrap", d.gpWrap || "false"],
+          ["data-gp-spring", d.gpSpring || "none"],
+          ["data-gp-origin", `${d.gpOriginX ?? 50}%, ${d.gpOriginY ?? 50}%`],
+        ]) {
+          const line = document.createElement("div");
+          line.className = "attr-row";
+          const kc = document.createElement("code");
+          kc.textContent = k;
+          const vc = document.createElement("span");
+          vc.textContent = v;
+          line.append(kc, vc);
+          list.append(line);
         }
-        toggle.disabled = parts.length === 0;
-        toggle.checked = parts.length > 0 && parts.every((el) => el.classList.contains(effect));
-        listen(toggle, "change", () => {
-          for (const part of parts || []) part.classList.toggle(effect, toggle.checked);
-        }, cleanups);
+        body.append(list);
+        extraHost.append(details);
       }
 
       emitTelemetry(control, ctx);
@@ -166,20 +150,10 @@ export function createSelectorInspector() {
 
     resetControl(control, ctx) {
       clearOverrides(control);
-      for (const strip of findRadialStrips(control, ctx)) {
-        strip.style.removeProperty("--gp-line-tail");
-      }
-      for (const effect of ["gp-bevel", "gp-cast-shadow"]) {
-        const parts = /** @type {Element[] | undefined} */ (control.runtime[`orig_${effect}`]);
-        if (parts) {
-          for (const part of parts) part.classList.add(effect);
-        }
-      }
       restoreDataset(control);
       const count = Number(control.el.dataset.gpCount || "2");
       const rt = getRuntime(control);
       rt.index = Math.floor(count / 2);
-      rt.tail = null;
       const handle = /** @type {StudioContactHandle} */ (control.handle);
       handle.setState({ index: rt.index });
       if (active === control) this.select(control, ctx);

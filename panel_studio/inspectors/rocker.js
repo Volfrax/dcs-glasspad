@@ -13,6 +13,7 @@ import {
   restoreDataset,
   setOverride,
 } from "./helpers.js";
+import {inspectBooleanAttrs, inspectProperties} from "./appearance.js";
 
 /**
  * @typedef {{
@@ -128,7 +129,7 @@ export function createRockerInspector() {
       const valShadow = p.querySelector("#val-rocker-shadow");
       const sldFeather = requireEl("sld-rocker-feather", HTMLInputElement, p);
       const valFeather = p.querySelector("#val-rocker-feather");
-      const chkBounds = requireEl("chk-rocker-bounds", HTMLInputElement, p);
+      const extraHost = p.querySelector("[data-extra-settings]");
 
       // Sync sliders strictly from computed CSS.
       const tilt = parseCssNumber(css.getPropertyValue("--gp-tilt"), 12);
@@ -146,7 +147,6 @@ export function createRockerInspector() {
       if (valShadow) valShadow.textContent = shadow.toFixed(2);
       sldFeather.value = String(feather);
       if (valFeather) valFeather.textContent = `${Math.round(feather)}%`;
-      chkBounds.checked = control.el.classList.contains("show-bounds");
 
       const modeButtons = Array.from(p.querySelectorAll(".seg-btn[data-rocker-mode]"));
       for (const btn of modeButtons) {
@@ -236,23 +236,24 @@ export function createRockerInspector() {
         }, cleanups);
       }
 
-      /** @type {Array<[string, string]>} */
-      const layerMap = [
-        ["rvis-bg", "hide-bg"],
-        ["rvis-face", "hide-face"],
-        ["rvis-markings", "hide-markings"],
-      ];
-      for (const [id, cls] of layerMap) {
-        const el = p.querySelector(`#${id}`);
-        if (el instanceof HTMLInputElement) {
-          el.checked = !control.el.classList.contains(cls);
-          listen(el, "change", () => control.el.classList.toggle(cls, !el.checked), cleanups);
-        }
-      }
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectProperties(extraHost, "Cap Surface, Rest Shadow & Bevels", [
+          ["Rest shadow", "--gp-rest-shadow", "0.06", 0, 1, 0.01],
+          ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
+          ["Cap fill", "--gp-cap-bg", "#8c9296"],
+          ["Texture size", "--gp-cap-tex-size", "240px 240px"],
+          ["Texture blend", "--gp-cap-blend", "multiply", undefined, undefined, undefined, ["multiply", "normal", "overlay", "screen", "soft-light"]],
+          ["Bevel top", "--gp-bevel-top", "0"],
+          ["Bevel left", "--gp-bevel-left", "0"],
+          ["Bevel right", "--gp-bevel-right", "0"],
+          ["Bevel bottom", "--gp-bevel-bottom", "0"],
+        ], control, ctx, cleanups);
 
-      listen(chkBounds, "change", () => {
-        control.el.classList.toggle("show-bounds", chkBounds.checked);
-      }, cleanups);
+        inspectBooleanAttrs(extraHost, "Behavior Attributes", [
+          { attr: "data-gp-cancel-outside", label: "Cancel on leave" },
+        ], control, cleanups);
+      }
 
       emitTelemetry(control, ctx, `selected ${control.id}`);
     },

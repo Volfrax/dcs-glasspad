@@ -150,12 +150,20 @@ export function setOverride(control, prop, value) {
 }
 
 /**
- * Remove all tracked inline CSS custom property overrides from a control.
+ * Remove all tracked inline CSS custom property overrides from a control,
+ * restoring any values that were originally inline on the author's template.
  * @param {MountedStudioControl} control Target control record.
  */
 export function clearOverrides(control) {
+  const original = document.createElement("div").style;
+  original.cssText = control.initialInlineStyle || "";
   for (const prop of control.overrides.keys()) {
-    control.el.style.removeProperty(prop);
+    const origVal = original.getPropertyValue(prop);
+    if (origVal) {
+      control.el.style.setProperty(prop, origVal, original.getPropertyPriority(prop));
+    } else {
+      control.el.style.removeProperty(prop);
+    }
   }
   control.overrides.clear();
 }
@@ -185,4 +193,30 @@ export function restoreDataset(control) {
 export function formatOverrides(control) {
   if (control.overrides.size === 0) return "";
   return Array.from(control.overrides, ([k, v]) => `${k}: ${v};`).join("\n");
+}
+
+/**
+ * Format both the control's own CSS overrides and any sibling ``.gp-strip``
+ * marking overrides tracked by the universal Markings inspector.
+ * @param {MountedStudioControl} control Target control record.
+ * @param {string} [extraTokens] Additional inspector-supplied token text.
+ * @returns {string} Combined CSS declarations ready to paste into a stylesheet.
+ */
+export function formatControlTokens(control, extraTokens = "") {
+  /** @type {string[]} */
+  const blocks = [];
+  const base = extraTokens.trim() || formatOverrides(control);
+  if (base) blocks.push(base);
+
+  const stripOverrides = /** @type {Map<string, Map<string, string>> | undefined} */ (
+    control.runtime.stripOverrides
+  );
+  if (stripOverrides) {
+    for (const [label, map] of stripOverrides.entries()) {
+      if (map.size === 0) continue;
+      const lines = Array.from(map, ([k, v]) => `  ${k}: ${v};`).join("\n");
+      blocks.push(`/* ${label} */\n${lines}`);
+    }
+  }
+  return blocks.join("\n\n");
 }

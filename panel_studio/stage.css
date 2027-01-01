@@ -117,6 +117,20 @@ body {
 }
 
 /* ---------- Selection Highlight & Bounds Overlays ---------- */
+.stage-hover-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 9998;
+  border: 1.5px dashed #56a8ff;
+  background: rgba(86, 168, 255, 0.08);
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+.stage-hover-box.hidden {
+  display: none;
+}
+
 .stage-selection-box {
   position: absolute;
   pointer-events: none;

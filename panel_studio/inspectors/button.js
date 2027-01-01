@@ -14,6 +14,7 @@ import {
   restoreDataset,
   setOverride,
 } from "./helpers.js";
+import {inspectBooleanAttrs, inspectProperties} from "./appearance.js";
 
 /**
  * @typedef {{
@@ -159,7 +160,7 @@ export function createButtonInspector() {
       const valBright = p.querySelector("#val-bright");
       const chkHoldDown = requireEl("chk-hold-down", HTMLInputElement, p);
       const chkDownOverride = requireEl("chk-down-override", HTMLInputElement, p);
-      const chkBounds = requireEl("chk-bounds", HTMLInputElement, p);
+      const extraHost = p.querySelector("[data-extra-settings]");
 
       // Sync sliders strictly from computed CSS + runtime state (no writes!).
       const dx = parseCssNumber(css.getPropertyValue("--gp-press-dx"), 0);
@@ -178,7 +179,6 @@ export function createButtonInspector() {
       sldBright.value = String(bright);
       if (valBright) valBright.textContent = bright.toFixed(2);
       chkHoldDown.checked = rt.holdDown;
-      chkBounds.checked = control.el.classList.contains("show-bounds");
 
       const tplId = ctx.panel.downOverrides?.[control.id];
       const hasOverride = Boolean(tplId && ctx.pack.templates.has(tplId));
@@ -255,24 +255,33 @@ export function createButtonInspector() {
         emitTelemetry(control, ctx, chkDownOverride.checked ? "down_override on" : "down_override off");
       }, cleanups);
 
-      /** @type {Array<[string, string]>} */
-      const layerMap = [
-        ["vis-bg", "hide-bg"],
-        ["vis-face", "hide-face"],
-        ["vis-markings", "hide-markings"],
-        ["vis-illuminated", "hide-illuminated"],
-      ];
-      for (const [id, cls] of layerMap) {
-        const el = p.querySelector(`#${id}`);
-        if (el instanceof HTMLInputElement) {
-          el.checked = !control.el.classList.contains(cls);
-          listen(el, "change", () => control.el.classList.toggle(cls, !el.checked), cleanups);
-        }
-      }
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectProperties(extraHost, "Cap Surface & Bevels", [
+          ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
+          ["Cap fill", "--gp-cap-bg", "#2a2d30"],
+          ["Texture size", "--gp-cap-tex-size", "240px 240px"],
+          ["Texture blend", "--gp-cap-blend", "multiply", undefined, undefined, undefined, ["multiply", "normal", "overlay", "screen", "soft-light"]],
+          ["Bevel top", "--gp-bevel-top", "0"],
+          ["Bevel left", "--gp-bevel-left", "0"],
+          ["Bevel right", "--gp-bevel-right", "0"],
+          ["Bevel bottom", "--gp-bevel-bottom", "0"],
+          ["Shadow (up)", "--gp-shadow-up", "none"],
+          ["Shadow (down)", "--gp-shadow-down", "none"],
+        ], control, ctx, cleanups);
 
-      listen(chkBounds, "change", () => {
-        control.el.classList.toggle("show-bounds", chkBounds.checked);
-      }, cleanups);
+        inspectProperties(extraHost, "Illumination Tokens", [
+          ["Lit text color", "--gp-light-color", "inherit"],
+          ["Lit lens bg", "--gp-light-bg", "transparent"],
+          ["Text glow", "--gp-text-glow", "none"],
+          ["Symbol glow", "--gp-shape-glow", "none"],
+          ["Outer glow", "--gp-outer-glow", "none"],
+        ], control, ctx, cleanups);
+
+        inspectBooleanAttrs(extraHost, "Behavior Attributes", [
+          { attr: "data-gp-cancel-outside", label: "Cancel on leave" },
+        ], control, cleanups);
+      }
 
       emitTelemetry(control, ctx, `selected ${control.id}`);
     },

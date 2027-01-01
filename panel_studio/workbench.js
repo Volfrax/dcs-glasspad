@@ -5,7 +5,13 @@
  * and whichever primitive was touched last drives the right-hand inspector.
  */
 
-import {parseAspectRatio, requireEl, resolvePackUrl} from "./inspectors/helpers.js";
+import {formatControlTokens, parseAspectRatio, requireEl, resolvePackUrl} from "./inspectors/helpers.js";
+import {
+  inspectDynamicLighting,
+  inspectLayerTree,
+  inspectMarkings,
+  resetSharedInspectors,
+} from "./inspectors/appearance.js";
 import {createButtonInspector} from "./inspectors/button.js";
 import {createRockerInspector} from "./inspectors/rocker.js";
 import {createSwitchInspector} from "./inspectors/switch.js";
@@ -39,6 +45,7 @@ import {createGenericInspector} from "./inspectors/generic.js";
 
   const controlSelect = requireEl("control-select", HTMLSelectElement);
   const controlTypeBadge = requireEl("control-type-badge", HTMLElement);
+  const sharedHost = requireEl("shared-inspector-sections", HTMLElement);
   const chkHighlight = requireEl("chk-highlight-selected", HTMLInputElement);
   const chkAllBounds = requireEl("chk-show-all-bounds", HTMLInputElement);
   const btnResetSkin = requireEl("btn-reset-skin", HTMLButtonElement);
@@ -76,6 +83,8 @@ import {createGenericInspector} from "./inspectors/generic.js";
   let mountedControls = [];
   /** @type {MountedStudioControl | null} */
   let selectedControl = null;
+  /** @type {Array<() => void>} */
+  let sharedCleanups = [];
   /** @type {number} */
   let cacheKey = 1;
   /** @type {string} */
@@ -181,9 +190,20 @@ import {createGenericInspector} from "./inspectors/generic.js";
   }
 
   /**
+   * Unselect the current inspector, drain shared section listeners, and dispose controls.
+   */
+  function clearSharedSections() {
+    for (const fn of sharedCleanups) fn();
+    sharedCleanups = [];
+    sharedHost.replaceChildren();
+    stage?.setHoverElement(null);
+  }
+
+  /**
    * Unselect the current inspector and dispose every control on the active panel.
    */
   function disposeCurrentPanel() {
+    clearSharedSections();
     for (const insp of Object.values(typedInspectors)) insp.unselect();
     genericInspector.unselect();
     for (const ctrl of mountedControls) {
@@ -218,8 +238,9 @@ import {createGenericInspector} from "./inspectors/generic.js";
    * Select a mounted control and open its matching inspector panel on the right.
    * @param {MountedStudioControl | null} ctrl Control to inspect (or null to clear).
    */
-  function selectControl(ctrl) {
-    if (selectedControl === ctrl && ctrl !== null) return;
+  function selectControl(ctrl, force = false) {
+    if (!force && selectedControl === ctrl && ctrl !== null) return;
+    clearSharedSections();
     for (const insp of Object.values(typedInspectors)) insp.unselect();
     genericInspector.unselect();
 
@@ -250,6 +271,9 @@ import {createGenericInspector} from "./inspectors/generic.js";
     if (!ctx) return;
     ctx.panelEl.classList.remove("hidden");
     inspector.select(ctrl, ctx);
+    inspectLayerTree(sharedHost, ctrl, ctx, sharedCleanups);
+    inspectDynamicLighting(sharedHost, ctrl, ctx, sharedCleanups);
+    inspectMarkings(sharedHost, ctrl, ctx, sharedCleanups);
     syncUrlState();
   }
 
@@ -366,6 +390,7 @@ import {createGenericInspector} from "./inspectors/generic.js";
         handle: /** @type {MountedPrimitive} */ ({ el: node, setState() {} }),
         isOutput: OUTPUT_TYPES.has(type),
         initialDataset,
+        initialInlineStyle: node.style.cssText,
         overrides: new Map(),
         runtime: {},
       };
@@ -559,9 +584,14 @@ import {createGenericInspector} from "./inspectors/generic.js";
 
   btnResetSkin.addEventListener("click", () => {
     if (!selectedControl) return;
-    const { key, inspector } = getInspectorFor(selectedControl.type);
+    const target = selectedControl;
+    const { key, inspector } = getInspectorFor(target.type);
     const ctx = buildInspectorContext(key);
-    if (ctx) inspector.resetControl(selectedControl, ctx);
+    if (ctx) {
+      resetSharedInspectors(target, ctx);
+      inspector.resetControl(target, ctx);
+      selectControl(target, true);
+    }
     copyCssStatus.textContent = "Reset to skin.";
     window.setTimeout(() => {
       if (copyCssStatus.textContent === "Reset to skin.") copyCssStatus.textContent = "";
@@ -572,7 +602,8 @@ import {createGenericInspector} from "./inspectors/generic.js";
     if (!selectedControl) return;
     const { key, inspector } = getInspectorFor(selectedControl.type);
     const ctx = buildInspectorContext(key);
-    const tokens = ctx ? inspector.getCssTokens(selectedControl, ctx) : "";
+    const extra = ctx ? inspector.getCssTokens(selectedControl, ctx) : "";
+    const tokens = formatControlTokens(selectedControl, extra);
     if (!tokens) {
       copyCssStatus.textContent = "No overrides yet.";
       window.setTimeout(() => {

@@ -14,6 +14,7 @@ import {
   setOverride,
   toHexColor,
 } from "./helpers.js";
+import {inspectProperties} from "./appearance.js";
 
 /**
  * Draw the sample navigation compass/route illustration onto a canvas.
@@ -317,6 +318,16 @@ export function createScreenInspector() {
       }, cleanups);
 
       emitTelemetry();
+
+      const extraHost = p.querySelector("[data-extra-settings]");
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectProperties(extraHost, "Corner & Extra Filters", [
+          ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
+          ["Content filter", "--gp-content-filter", "none"],
+          ["Overlay filter", "--gp-overlay-filter", "none"],
+        ], control, ctx, cleanups);
+      }
     },
 
     resetControl(control, ctx) {

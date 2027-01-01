@@ -5,6 +5,7 @@
  */
 
 import {clearOverrides, formatOverrides, listen, requireEl, restoreDataset} from "./helpers.js";
+import {createFoldSection, inspectBooleanAttrs} from "./appearance.js";
 
 /**
  * @typedef {{
@@ -178,17 +179,16 @@ export function createSwitchInspector() {
       const syncReject = requireEl("sync-reject", HTMLInputElement, p);
       const syncExternal = requireEl("sync-external", HTMLButtonElement, p);
       const syncMs = requireEl("sync-ms", HTMLOutputElement, p);
-      const chkBase = requireEl("toggle-base", HTMLInputElement, p);
-      const chkShaft = requireEl("toggle-shaft", HTMLInputElement, p);
-      const chkBounds = requireEl("toggle-bounds", HTMLInputElement, p);
+      const extraHost = p.querySelector("[data-extra-settings]");
 
       const assemblyCandidate = control.el.closest(".gp-assembly");
       const assembly = assemblyCandidate && ctx.stage.isEl(assemblyCandidate) ? assemblyCandidate : null;
       const hasSideOrEnd = Boolean(assembly && ctx.stage.query(".side-labels, .end-labels", assembly));
-      layout.disabled = !hasSideOrEnd;
-      align.disabled = !hasSideOrEnd;
-      lines.disabled = !assembly;
-      if (assembly) {
+      const layoutGroup = p.querySelector("#switch-layout-group");
+      if (layoutGroup instanceof HTMLElement) {
+        layoutGroup.classList.toggle("hidden", !hasSideOrEnd);
+      }
+      if (assembly && hasSideOrEnd) {
         layout.value = assembly.dataset.layout || "side";
         lines.checked = assembly.classList.contains("with-lines");
       }
@@ -218,9 +218,6 @@ export function createSwitchInspector() {
       syncMs.value = `${rt.delayMs} ms`;
       syncReject.checked = rt.reject;
       syncDelay.disabled = syncReject.disabled = syncExternal.disabled = rt.syncMode === "local";
-      chkBase.checked = !control.el.classList.contains("hide-bg");
-      chkShaft.checked = !control.el.classList.contains("hide-shaft");
-      chkBounds.checked = control.el.classList.contains("show-bounds");
 
       syncTravelUi();
       syncUiState(control, ctx);
@@ -280,9 +277,34 @@ export function createSwitchInspector() {
         syncUiState(control, ctx);
       }, cleanups);
 
-      listen(chkBase, "change", () => control.el.classList.toggle("hide-bg", !chkBase.checked), cleanups);
-      listen(chkShaft, "change", () => control.el.classList.toggle("hide-shaft", !chkShaft.checked), cleanups);
-      listen(chkBounds, "change", () => control.el.classList.toggle("show-bounds", chkBounds.checked), cleanups);
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectBooleanAttrs(extraHost, "Behavior Attributes", [
+          { attr: "data-gp-reverse-mouse", label: "Reverse mouse buttons" },
+          { attr: "data-gp-cancel-outside", label: "Cancel on leave" },
+        ], control, cleanups);
+
+        const { details, body } = createFoldSection("Contract Attributes", false);
+        const info = document.createElement("div");
+        info.className = "attr-list";
+        for (const [k, v] of [
+          ["data-gp-axis", control.el.dataset.gpAxis || "vertical"],
+          ["data-gp-span", control.el.dataset.gpSpan || "default"],
+          ["data-gp-stops", control.el.dataset.gpStops || "uniform"],
+          ["data-gp-origin", `${control.el.dataset.gpOriginX ?? 50}%, ${control.el.dataset.gpOriginY ?? 50}%`],
+        ]) {
+          const line = document.createElement("div");
+          line.className = "attr-row";
+          const kc = document.createElement("code");
+          kc.textContent = k;
+          const vc = document.createElement("span");
+          vc.textContent = v;
+          line.append(kc, vc);
+          info.append(line);
+        }
+        body.append(info);
+        extraHost.append(details);
+      }
     },
 
     resetControl(control, ctx) {

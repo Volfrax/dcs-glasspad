@@ -72,6 +72,8 @@ Because all shared visual defaults are wrapped in `:where(...)` (zero CSS specif
    Every `.gp-layered` root sets `container-type: size`. Always give its parent container an explicit `width` **and** `height` (not just one dimension plus `aspect-ratio` inside a flex box) so the hit area matches the visual identically on every tablet size. Size borders, radii, shadows, and label fonts in `cqw`/`cqh`/`%`.
 7. **Prevent pointer-hit dead zones:**
    `base.css` keeps `pointer-events: none` on passive/overlay layers and `pointer-events: auto` on `.gp-layer-face`, `.gp-half-a`, and `.gp-half-b`. Events bubble straight to the root `<button>`, so even enlarged 3D-tilted rocker edges remain clickable.
+8. **Use dynamic silhouette lighting mainly for moving parts:**
+   Before adding `.gp-bevel` or `.gp-cast-shadow` to a stationary bezel or frame, see [Optional silhouette lighting](#optional-silhouette-lighting) for when plain CSS or baked SVG shading is sharper and cheaper on tablets.
 
 ---
 
@@ -830,14 +832,38 @@ The [example skin](../aircraft/_examples/frontend/skins/f16_master.css) applies 
 
 ### Optional silhouette lighting
 
-For rotating artwork, set `overflow: hidden` on the stationary filter wrapper and size it to fit the visible shape at every angle. Otherwise the transparent corners of a rotated square image can enlarge the filter area and change the bevel width. The MASTER grip uses a slightly larger wrapper to clear its rectangular tail.
+Dynamic lighting is built from three shared pieces: [`bevel.svg`](../frontend/shared/primitives/bevel.svg), [`lighting.css`](../frontend/shared/primitives/lighting.css), and [`lighting.js`](../frontend/shared/primitives/lighting.js). Both effects operate on an element's rendered alpha silhouette, so they respect curved shapes and transparent holes automatically:
 
-Try **Selector → Inner bevel** and **Cast shadow** independently in Panel Studio. Both effects are opt-in. Apply the classes to a stationary wrapper around the moving artwork. Use a dedicated wrapper if the element already has a CSS `filter`.
+- **`.gp-bevel`** applies the shared SVG inner-bevel filter (`#gp-inner-bevel`), which blurs `SourceAlpha`, shifts it in opposite directions to carve a white top-left highlight (`flood-opacity: 0.36`) and black bottom-right shadow (`0.48`), and composites both `atop` the artwork.
+- **`.gp-cast-shadow`** applies a CSS `filter: drop-shadow(...)` outside the silhouette. The default offset is `1cqmin 3cqmin`, blur is `2cqmin`, and color is `#000a`. Override `--gp-shadow-offset`, `--gp-shadow-blur`, and `--gp-shadow-color` in the skin.
+- **Combining both (`.gp-bevel.gp-cast-shadow`)** chains the SVG bevel filter and the CSS `drop-shadow` on that element.
 
-- `gp-bevel` uses a [shared SVG filter](../frontend/shared/primitives/bevel.svg) to lighten the upper-left edge and darken the lower-right edge inside the silhouette. Width scales with the wrapper dimensions.
-- `gp-cast-shadow` casts a shadow outside the silhouette. The default offset is `1cqmin 3cqmin`, blur is `2cqmin` and color is `#000a`. Override `--gp-shadow-offset`, `--gp-shadow-blur` and `--gp-shadow-color` in the skin.
+Both classes are opt-in and can be placed on **any** element — not only moving or dynamic layers. You can toggle `.gp-bevel` and `.gp-cast-shadow` independently per child element in HTML (for example, on a static bezel layer while leaving `.gp-layer-digits` unlit). Keep two scoping details in mind:
 
-Neither effect changes layout or the touch target. Allow room for the cast shadow because an ancestor with clipped overflow can cut it off. Omit both classes for artwork with its own lighting, such as a metal toggle whose stem disappears into a socket.
+- **Cast shadows override per element:** `--gp-shadow-offset`, `--gp-shadow-blur`, and `--gp-shadow-color` are plain CSS, so two elements inside the same control can use different shadow distances (like `.gp-raised` on a dual encoder's upper knob).
+- **Inner bevel tokens currently scope to the control root:** `refreshBevel(root)` in [`lighting.js`](../frontend/shared/primitives/lighting.js) reads `--gp-bevel-x`, `--gp-bevel-y`, `--gp-bevel-blur`, `--gp-bevel-light`, and `--gp-bevel-dark` from the control root and creates one local filter whose `--gp-inner-filter` inherits to all `.gp-bevel` descendants inside that control. If two children inside the same control need different bevel depths, they currently share that root override.
+
+#### Keeping moving artwork crisp
+
+For rotating artwork, apply the classes to a **stationary wrapper** around the moving artwork with `overflow: hidden`, and size that wrapper to fit the visible shape at every angle. Otherwise the transparent corners of a rotated square image can enlarge the filter area and change the bevel width. The MASTER grip uses a slightly larger wrapper to clear its rectangular tail. Use a dedicated wrapper if the element already has its own CSS `filter`.
+
+Neither effect changes layout or the touch target. Allow room for the cast shadow because an ancestor with clipped overflow can cut it off.
+
+#### When to use dynamic lighting (and when not to)
+
+| Use case | Recommended approach | Why |
+| :--- | :--- | :--- |
+| **Rotating or sliding parts** (knobs, selectors, encoders, levers) | **Dynamic lighting** on a stationary wrapper | Baked top-left highlights rotate with the part and break the fixed cockpit light source. |
+| **Simple rectangular stationary frames / bezels** (fixed displays, screens, flat caps) | **Plain CSS `border` + `box-shadow`** | Sharpest edges, exact `cqw`/`cqh` units, zero aspect-ratio stretch, and negligible GPU cost on tablets. |
+| **Sculpted or recessed stationary bezels & housings** (chamfers, screws, toggle stems entering sockets) | **Bake lighting into the static SVG** | Supports richer multi-pass shading at zero runtime filter cost; because the frame never moves, baked highlights stay correct. |
+| **Irregular stationary silhouettes** (rapid prototyping without editing SVG gradients) | **Dynamic lighting on a separate sibling static layer** | Works cleanly as long as you watch for aspect-ratio stretch and never wrap live-updating content (see caveats below). |
+
+Two technical caveats apply whenever you consider dynamic lighting on a stationary part:
+
+1. **Aspect-ratio stretch on non-square elements.** `bevel.svg` uses `primitiveUnits="objectBoundingBox"`, which scales `dx` as a percentage of element **width** and `dy` as a percentage of element **height** independently. On a roughly square knob or button, `1.2% × 1.6%` looks even; on a wide `4:1` display bezel, `1.2%` of width is 4× wider in pixels than `1.2%` of height, making the side rims look noticeably chunkier unless you compensate `--gp-bevel-x` and `--gp-bevel-y`.
+2. **Tablet GPU cost if wrapping live content.** Both `feGaussianBlur` and `drop-shadow()` force the browser to rasterize and re-filter the element's alpha channel whenever anything inside it changes. **Never** put `.gp-bevel` or `.gp-cast-shadow` on a wrapper containing fast-updating digits (`.gp-layer-digits`) or a live `<canvas>` / `screen` — besides lighting the digits themselves, it forces the tablet GPU to re-blur the whole display on every frame update. Keep dynamic lighting on a separate **sibling** static layer instead.
+
+In Panel Studio, use the **Dynamic Lighting (Bevel & Shadow)** section on any selected primitive to preview `.gp-bevel` and `.gp-cast-shadow` toggles and tune their CSS tokens interactively. Note that the Studio preview checkboxes currently toggle lighting control-wide rather than per individual layer node in the **Layers** tree.
 
 ### Encoder feedback
 
@@ -898,7 +924,7 @@ Set the image directly in the aircraft stylesheet, as in the [example skin](../a
 
 #### Checking your encoder in Panel Studio
 
-Select any encoder in your own Studio pack. **Layer Visibility & Bounds** groups artwork into **Background**, **Dynamic** and **Overlay**. Missing layers are disabled. Dynamic hides all moving artwork together, leaving any stationary overlay visible. Use `.gp-layer-dynamic` on a custom moving wrapper. The standard rotor and drum strip already belong to this group. CSS fields read the selected skin. **Copy CSS** exports only changed properties for the control root. Visibility and lighting checkboxes are preview switches. **Reset to skin** restores the original styles and clears the click counter.
+Select any encoder in your own Studio pack. The universal **Layers** tree groups the encoder's DOM layers and individual SVGs (including rotor parts, drum strip, and overlay) with per-node visibility toggles, hover outlines, and a **Bounds** toggle. The universal **Dynamic Lighting (Bevel & Shadow)** section exposes the bevel and shadow preview toggles and tuning tokens. CSS fields read the selected skin, **Copy CSS** exports only changed properties for the control root, and **Reset to skin** restores the original styles and clears the click counter.
 
 | Inspector group | Properties on the encoder root |
 |---|---|

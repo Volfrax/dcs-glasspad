@@ -13,6 +13,7 @@ import {
   restoreDataset,
   setOverride,
 } from "./helpers.js";
+import {inspectProperties} from "./appearance.js";
 
 /**
  * Retrieve or initialize per-control fixed display runtime state.
@@ -74,6 +75,7 @@ export function createFixedDisplayInspector() {
         gpFormat: menu("format"),
         gpAlign: menu("align"),
         gpPad: menu("pad"),
+        gpSign: menu("sign"),
         gpDecimals: menu("places"),
         gpDecimalMode: menu("mode"),
       };
@@ -84,6 +86,7 @@ export function createFixedDisplayInspector() {
       fields.gpFormat.value = d.gpFormat || "text";
       fields.gpAlign.value = d.gpAlign || (d.gpFormat === "number" ? "right" : "left");
       fields.gpPad.value = d.gpPad || "blank";
+      fields.gpSign.value = d.gpSign || "";
       fields.gpDecimals.value = d.gpDecimals || "0";
       fields.gpDecimalMode.value = d.gpDecimalMode || "cell";
       font.value = control.el.style.getPropertyValue("--gp-display-font").trim() || "";
@@ -95,7 +98,11 @@ export function createFixedDisplayInspector() {
 
       const syncDisabled = () => {
         const isText = fields.gpFormat.value === "text";
-        fields.gpPad.disabled = fields.gpDecimalMode.disabled = fields.gpDecimals.disabled = isText;
+        fields.gpPad.disabled =
+          fields.gpSign.disabled =
+          fields.gpDecimalMode.disabled =
+          fields.gpDecimals.disabled =
+            isText;
       };
       const syncLabels = () => {
         for (const slider of [light, gap, rib]) {
@@ -156,13 +163,36 @@ export function createFixedDisplayInspector() {
         listen(field, "change", () => {
           if (!count.value || !count.validity.valid) count.value = d.gpLength || "4";
           d.gpLength = count.value;
-          for (const [k, sel] of Object.entries(fields)) d[k] = sel.value;
+          for (const [k, sel] of Object.entries(fields)) {
+            if (k === "gpSign" && !sel.value) delete d[k];
+            else d[k] = sel.value;
+          }
           const handle = ctx.stage.mountContact(control.el);
           control.handle = handle;
           handle.setState({ text: rt.text, lit: rt.lit });
           syncDisabled();
           emitTelemetry();
         }, cleanups);
+      }
+
+      const extraHost = p.querySelector("[data-extra-settings]");
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectProperties(extraHost, "Colors, Glow & Sizing", [
+          ["Display bg", "--gp-display-bg", "#060c0d"],
+          ["Glyph color", "--gp-display-color", "#86ffa4"],
+          ["Glyph glow", "--gp-display-glow", "none"],
+          ["Font size", "--gp-display-size", ""],
+          ["Cell bg", "--gp-cell-bg", "transparent"],
+          ["Inactive color", "--gp-inactive-color", "#14201b"],
+          ["Divider color", "--gp-divider-color", "#262829"],
+        ], control, ctx, cleanups);
+
+        inspectProperties(extraHost, "Decimal Dot Placement", [
+          ["Offset X", "--gp-decimal-x", "0cqh", -20, 20, 0.5],
+          ["Bottom", "--gp-decimal-bottom", "15cqh", 0, 50, 0.5],
+          ["Size", "--gp-decimal-size", "8cqh", 2, 24, 0.5],
+        ], control, ctx, cleanups);
       }
     },
 

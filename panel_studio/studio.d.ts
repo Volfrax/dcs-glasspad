@@ -101,6 +101,8 @@ interface MountedStudioControl {
   isOutput: boolean;
   /** Original ``data-*`` attributes snapshot taken before any Studio edits. */
   initialDataset: Record<string, string | undefined>;
+  /** Original inline ``style.cssText`` snapshot restored cleanly on Reset. */
+  initialInlineStyle: string;
   /** CSS custom properties explicitly overridden via Studio controls. */
   overrides: Map<string, string>;
   /** Per-control inspector runtime state (timers, sync bindings, object URLs). */
@@ -124,6 +126,10 @@ interface StageBridge {
   renderPanel(html: string, options: StageRenderOptions): HTMLElement;
   /** Mark a single control element as selected for the highlight outline. */
   setSelectedElement(el: HTMLElement | null): void;
+  /** Briefly highlight a hovered layer node from the Inspector Layer Tree. */
+  setHoverElement(el: Element | null): void;
+  /** Install/refresh dynamic inner bevel SVG filter for ``el`` in the stage realm. */
+  refreshLighting(el: HTMLElement): Promise<void>;
   /** Register capture-phase selection handler (including fallback hit-testing on outputs). */
   setSelectHandler(cb: (el: HTMLElement) => void): void;
   /** Parse an HTML string inside the iframe document realm and return a fragment. */

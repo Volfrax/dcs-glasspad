@@ -6,6 +6,7 @@
  */
 
 import {clearOverrides, formatOverrides, listen, requireEl, setOverride} from "./helpers.js";
+import {inspectProperties} from "./appearance.js";
 
 /**
  * @typedef {{
@@ -188,6 +189,30 @@ export function createLampInspector() {
       }
 
       syncUi();
+
+      const extraHost = p.querySelector("[data-extra-settings]");
+      if (extraHost instanceof HTMLElement) {
+        extraHost.replaceChildren();
+        inspectProperties(extraHost, "Illumination Tokens", [
+          ["Lit text color", "--gp-light-color", "inherit"],
+          ["Lit lens bg", "--gp-light-bg", "transparent"],
+          ["Text glow", "--gp-text-glow", "none"],
+          ["Symbol glow", "--gp-shape-glow", "none"],
+          ["Outer glow", "--gp-outer-glow", "none"],
+        ], control, ctx, cleanups);
+
+        inspectProperties(extraHost, "Lens Surface & Bevels", [
+          ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
+          ["Unlit lens bg", "--gp-cap-bg", "#2a2d30"],
+          ["Texture size", "--gp-cap-tex-size", "240px 240px"],
+          ["Texture blend", "--gp-cap-blend", "multiply", undefined, undefined, undefined, ["multiply", "normal", "overlay", "screen", "soft-light"]],
+          ["Bevel top", "--gp-bevel-top", "0"],
+          ["Bevel left", "--gp-bevel-left", "0"],
+          ["Bevel right", "--gp-bevel-right", "0"],
+          ["Bevel bottom", "--gp-bevel-bottom", "0"],
+          ["Shadow (up)", "--gp-shadow-up", "none"],
+        ], control, ctx, cleanups);
+      }
     },
 
     resetControl(control, ctx) {
