@@ -55,3 +55,19 @@
 #controls .metal-toggle.aux .gp-svg-layer {
   transform: scale(1.55);
 }
+
+/* Keep both ICP rockers inside their hit boxes on iPad. Use the shared pressed
+   shadows without the perspective matrix, which can stretch the two halves. */
+#controls .f16-icp-rocker {
+  overflow: hidden;
+  border-radius: 4% / 2%;
+}
+#controls .f16-icp-rocker > :is(.gp-half-a, .gp-half-b) {
+  height: 50%;
+  bottom: auto;
+  transform: none;
+  transition: none;
+}
+#controls .f16-icp-rocker .gp-svg-layer {
+  object-fit: contain;
+}

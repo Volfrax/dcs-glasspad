@@ -1,5 +1,9 @@
 # DCS GlassPad
 
+**iPad USB 直连**　可选功能。在 config.ini 的 [server] 段添加 `tablet_usb = true`。先运行 GlassPad，再在 iPad 的 a-Shell mini 中输入 `python3 ~/Documents/gp.py`。保持应用在前台。电脑启动器的「USB 监测」可查看延迟及仪表帧率。「局域网地址」供 Wi-Fi 连接使用。首次安装见 [USB 设置](tools/ipad_usb/README.md)。
+
+**iPad over USB**　Set `tablet_usb = true` under `[server]` in config.ini. Run GlassPad and start `python3 ~/Documents/gp.py` in a-Shell mini on the iPad. Keep the app in the foreground. See [USB setup](tools/ipad_usb/README.md) for the receiver and diagnostics.
+
 [English](#dcs-glasspad) | [中文](#dcs-glasspad-中文)
 
 Use DCS World cockpit panels on your tablet, phone, or another browser over your LAN.  

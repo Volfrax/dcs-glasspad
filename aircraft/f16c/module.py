@@ -39,7 +39,7 @@ class Viper(AircraftModule):
         )) if EDGE_SUPPORT else None,
         mode_info={
             "zh": {"app_title": "DCS GlassPad - Volfrax", "check_displays": "检查显示器",
-                   "info_display": "单屏窗口导出 MFD 和 EHSI，无需虚拟显示器。请在 DCS 关闭时应用。"},
+                   "info_display": "导出双 MFD 和 EHSI，优先使用主屏下方的虚拟屏。请在 DCS 关闭时应用。"},
             "en": {"app_title": "DCS GlassPad - Volfrax", "check_displays": "Check displays",
                    "info_display": "Window capture for both MFDs and EHSI. Close DCS before applying."},
         },
@@ -59,6 +59,8 @@ class Panel(AircraftBackend):
     def __init__(self, settings, send_cmd):
         self.send = send_cmd
         self.fps = settings.display_export_live_feed_fps
+        self._config = getattr(settings, "config_path", None)
+        self._config_time = None
         self.folder = Path(settings.dcs_saved_games_dir) if settings.dcs_saved_games_dir else None
         self.pages = json.loads(resolve_aircraft_data_file("f16c", "ded.json").read_text(encoding="utf8"))
         self.callbacks = set()
@@ -87,10 +89,25 @@ class Panel(AircraftBackend):
         while True:
             if self.selected and self.folder:
                 try:
+                    await asyncio.to_thread(self._refresh_rate)
                     await asyncio.to_thread(self.check, self.folder)
                 except (OSError, ValueError, KeyError):
                     LOG.debug("Display check failed", exc_info=True)
             await asyncio.sleep(1)
+
+    def _refresh_rate(self):
+        """Adopt a validated frame limit between requests without restarting DCS."""
+        if not self._config:
+            return
+        import configparser
+        from backend.config import load_runtime_settings
+        try:
+            updated = self._config.stat().st_mtime_ns
+            if self._config_time != updated and self._config.stat().st_size:
+                self.fps = load_runtime_settings(self._config).display_export_live_feed_fps
+                self._config_time = updated
+        except (OSError, ValueError, configparser.Error):
+            LOG.debug("Keeping current instrument rate while config is being edited")
 
     @staticmethod
     def check(folder):
@@ -171,12 +188,32 @@ class Panel(AircraftBackend):
     async def stream_window(self, ws, connected):
         """Keep one strip in flight, even if the iPad cannot keep up."""
 
-        frame_period = 1 / self.fps
         feed = InstrumentFeed(self.folder or Path(), self.fps)
         deadline = 0.0
         last_insets = None
+        pending = None
+        usb = hasattr(ws, "changed_tiles")
+        sent_at = None
+        fast_frames = 0
         try:
-            while await asyncio.wait_for(ws.receive_text(), timeout=8) == "next":
+            while True:
+                if pending is None and await asyncio.wait_for(ws.receive_text(), timeout=8) != "next":
+                    break
+                if feed.fps != self.fps:
+                    await asyncio.to_thread(feed.close)
+                    feed.fps = self.fps
+                    deadline = 0.0
+                frame_period = 1 / feed.fps
+                # "next" acknowledges browser decode. Use hysteresis to avoid
+                # oscillating between full and reduced resolution on weak Wi-Fi.
+                if not usb and sent_at is not None:
+                    elapsed = time.perf_counter() - sent_at
+                    sent_at = None
+                    fast_frames = fast_frames + 1 if elapsed < 0.08 else 0
+                    if elapsed > 0.30:
+                        feed.compact = True
+                    elif fast_frames >= 20:
+                        feed.compact = False
                 await asyncio.sleep(max(0, deadline - time.perf_counter()))
                 started = time.perf_counter()
                 feed.folder = self.folder
@@ -190,11 +227,39 @@ class Panel(AircraftBackend):
                     except (OSError, ValueError, KeyError):
                         await asyncio.to_thread(feed.close)
                         frame = "CHECK DISPLAY PROFILE"
+                # USB can prepare one strip concurrently with the previous
+                # decode. Only release it on acknowledgement, never queue video.
+                prepared = time.perf_counter()
+                if pending is not None:
+                    if await pending != "next":
+                        break
+                    pending = None
+                    if time.perf_counter() - prepared > frame_period:
+                        # The tablet stalled. Resample against the last delivered
+                        # strip so a discarded change cannot disappear.
+                        feed.previous = delivered if feed.source == delivered_source else None
+                        deadline = 0
+                        frame = "unchanged"
+                if usb and feed.session:
+                    ws.link.source_counts = feed.session.counts
+                    direct = isinstance(feed.session, display.VirtualStrip) and not feed.session.fallback
+                    ws.link.capture_mode = "strip" if direct else "window"
                 if isinstance(frame, bytes):
                     if last_insets != feed.insets:
                         last_insets = feed.insets
                         await ws.send_text("insets:%d,%d" % last_insets)
+                    sent_at = time.perf_counter()
+                    if usb:
+                        ws.link.prepare_ms.append(round(1000*(prepared-started), 2))
+                        ws.changed_tiles = feed.changed_tiles
+                        delivered, delivered_source = feed.previous, feed.source
                     await ws.send_bytes(frame)
+                    if usb:
+                        if (frame.startswith(b"\x89PNG") and feed.jpeg_available
+                                and feed.last_png_size > 155000 and ws.link.ack_ms
+                                and ws.link.ack_ms[-1] > frame_period * 900):
+                            feed.jpeg_remaining = 90
+                        pending = asyncio.create_task(asyncio.wait_for(ws.receive_text(), timeout=8))
                 else:
                     await ws.send_text(frame)
                     if frame != "unchanged":
@@ -209,4 +274,7 @@ class Panel(AircraftBackend):
         except asyncio.TimeoutError:
             await ws.close()
         finally:
+            if pending is not None:
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
             await asyncio.to_thread(feed.close)

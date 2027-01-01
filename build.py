@@ -32,6 +32,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 # Required source assets verified before invoking PyInstaller.
 REQUIRED_FILES = (
     PROJECT_ROOT / "run_server.py",
+    PROJECT_ROOT / "tools" / "ipad_usb" / "gp.py",
+    PROJECT_ROOT / "tools" / "ipad_usb" / "README.md",
+    PROJECT_ROOT / "frontend" / "shared" / "usb-status.html",
     PROJECT_ROOT / "config.ini",
     PROJECT_ROOT / "assets" / "logo.svg",
     PROJECT_ROOT / "assets" / "logo_transparent.svg",
@@ -540,6 +543,8 @@ def run_pyinstaller(name: str, work_root: Path, clean: bool, aircraft_ids: list[
         "--add-data",
         f"{PROJECT_ROOT / 'frontend'}{sep}frontend",
         "--add-data",
+        f"{PROJECT_ROOT / 'tools' / 'ipad_usb' / 'gp.py'}{sep}tools/ipad_usb",
+        "--add-data",
         f"{PROJECT_ROOT / 'lua'}{sep}lua",
         "--add-data",
         f"{PROJECT_ROOT / 'drivers' / 'vdd'}{sep}drivers/vdd",
@@ -594,6 +599,10 @@ def assemble_release(exe_path: Path, release_dir: Path, aircraft_ids: list[str])
     scripts_dir.mkdir(parents=True, exist_ok=True)
 
     shutil.copy2(exe_path, release_dir / exe_path.name)
+    usb_dir = release_dir / "tools" / "ipad_usb"
+    usb_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("gp.py", "README.md"):
+        shutil.copy2(PROJECT_ROOT / "tools" / "ipad_usb" / name, usb_dir / name)
     shutil.copy2(PROJECT_ROOT / "config.ini", release_dir / "config.ini")
     shutil.copy2(PROJECT_ROOT / "README.md", release_dir / "README.md")
     shutil.copy2(PROJECT_ROOT / "LICENSE", release_dir / "LICENSE")

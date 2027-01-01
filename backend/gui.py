@@ -25,6 +25,7 @@ from typing import Any
 import uvicorn
 
 from backend.app import _detect_lan_ips, create_app
+from backend.tablet_relay import tablet_host
 from backend.config import (
     APP_ICON_ICO,
     APP_ICON_PNG,
@@ -154,6 +155,17 @@ class ServerController:
         if self._fastapi_app is None:
             return None
         return getattr(self._fastapi_app.state, "bridge", None)
+
+    @property
+    def tablet_url(self) -> str:
+        """Return a URL only after the tablet listener has bound successfully."""
+        app = self._fastapi_app
+        return app.state.tablet.url if app is not None and self.is_running else ""
+
+    def usb_summary(self):
+        """Poll the existing USB worker without creating another device connection."""
+        app = self._fastapi_app
+        return app.state.usb.summary() if app and self.is_running else ("idle", 0, None)
 
     def start(self) -> None:
         """Start FastAPI/Uvicorn in a dedicated background thread if not running."""
@@ -368,6 +380,12 @@ class GlassPadLauncherApp:
         """Return the best URL for connecting a browser or tablet on the same LAN."""
         host = self.settings.http_host
         if host in ("0.0.0.0", "::", ""):
+            if self.settings.tablet_ip:
+                try:
+                    host = tablet_host(self.settings.tablet_ip)
+                    return f"http://{host}:{self.settings.http_port}"
+                except (OSError, ValueError):
+                    pass
             ips = _detect_lan_ips()
             if ips:
                 return f"http://{ips[0]}:{self.settings.http_port}"
@@ -444,6 +462,14 @@ class GlassPadLauncherApp:
 
         self.lbl_dcs_link = ttk.Label(self.frm_server, style="Sub.TLabel")
         self.lbl_dcs_link.grid(row=2, column=0, columnspan=4, sticky="w", pady=(self._px(6), 0))
+
+        self.lbl_usb = ttk.Label(self.frm_server, style="Sub.TLabel")
+        self.btn_usb_help = ttk.Button(self.frm_server, command=lambda: self._open_usb("usb.html"))
+        self.btn_usb_stats = ttk.Button(self.frm_server, command=lambda: self._open_usb("usb-status.html"))
+        if self.settings.tablet_usb:
+            self.lbl_usb.grid(row=3, column=0, columnspan=2, sticky="w", pady=(gap, 0))
+            self.btn_usb_help.grid(row=3, column=2, sticky="e", padx=(0, self._px(4)), pady=(gap, 0))
+            self.btn_usb_stats.grid(row=3, column=3, sticky="e", pady=(gap, 0))
 
         # --- Section 2: DCS Setup & Module ---
         self.frm_setup = ttk.LabelFrame(main, padding=gap)
@@ -718,6 +744,8 @@ class GlassPadLauncherApp:
         self.lbl_url.configure(text=self._t("lbl_url"))
         self.btn_copy_url.configure(text=self._t("btn_copy"))
         self.btn_open_url.configure(text=self._t("btn_open"))
+        self.btn_usb_help.configure(text=self._t("usb_help"))
+        self.btn_usb_stats.configure(text=self._t("usb_stats"))
 
         self.frm_setup.configure(text=self._t("sec_setup"))
         self.lbl_sg.configure(text=self._t("lbl_saved_games"))
@@ -1138,6 +1166,7 @@ class GlassPadLauncherApp:
 
     def start_server(self) -> None:
         """Start the background FastAPI/Uvicorn server and refresh header widgets."""
+        self._direct_url = self._primary_lan_url()
         self.server.start()
         logger.info("Starting server on %s ...", self.var_lan_url.get())
         self._update_server_widgets()
@@ -1166,6 +1195,10 @@ class GlassPadLauncherApp:
             1400, lambda: self.btn_copy_url.configure(text=self._t("btn_copy"))
         )
 
+    def _open_usb(self, page: str) -> None:
+        """Open the local receiver instructions or live USB statistics."""
+        webbrowser.open(f"http://127.0.0.1:{self.settings.http_port}/static/shared/{page}")
+
     def _on_open_url(self) -> None:
         """Open the local DCS GlassPad page in the default browser."""
         webbrowser.open(f"http://127.0.0.1:{self.settings.http_port}")
@@ -1173,6 +1206,20 @@ class GlassPadLauncherApp:
     def _update_server_widgets(self) -> None:
         """Refresh server status dot, button caption, and live DCS link summary."""
         running = self.server.is_running
+        if self.settings.tablet_usb:
+            state, panels, latency = self.server.usb_summary()
+            key = {"idle": "usb_idle", "Connect one iPad via USB": "usb_device",
+                   "Waiting for gp.py": "usb_script", "Apple service unavailable": "usb_apple",
+                   "USB": "usb_panel" if panels else "usb_ready"}.get(state, "usb_retry")
+            label = self._t(key)
+            if latency is not None:
+                label += f"   ·   {latency:.1f} ms"
+            self.lbl_usb.configure(text=label, foreground="#1a7f37" if state == "USB" else "#555e6b")
+            for button in (self.btn_usb_help, self.btn_usb_stats):
+                button.configure(state="normal" if running else "disabled")
+        url = self.server.tablet_url or getattr(self, "_direct_url", "")
+        if url and url != self.var_lan_url.get():
+            self.var_lan_url.set(url)
         color = "#1a7f37" if running else "#8c959f"
         self.dot_server.itemconfigure(self._dot_id, fill=color)
         self.lbl_server_status.configure(
