@@ -188,16 +188,32 @@
         <!-- Switch inspector -->
         <section class="ctrl-panel hidden" data-ctrl-panel="switch">
           <div class="ctrl-group">
-            <h3>Switch travel</h3>
-            <div class="seg-group">
-              <button type="button" class="seg-btn" id="two-way" aria-pressed="false">Two positions</button>
-              <button type="button" class="seg-btn active" id="three-way" aria-pressed="true">Three positions</button>
+            <div id="switch-travel-group">
+              <h3>Switch travel</h3>
+              <div class="seg-group">
+                <button type="button" class="seg-btn" id="two-way" aria-pressed="false">Two positions</button>
+                <button type="button" class="seg-btn active" id="three-way" aria-pressed="true">Three positions</button>
+              </div>
+            </div>
+            <div id="switch-4way-group" class="hidden">
+              <h3>4-way return</h3>
+              <div class="seg-group">
+                <button type="button" class="seg-btn active" id="sw-spring-on" aria-pressed="true">Spring return</button>
+                <button type="button" class="seg-btn" id="sw-spring-off" aria-pressed="false">Latch</button>
+              </div>
             </div>
             <h3>Position</h3>
-            <div class="seg-group seg-3">
+            <div class="seg-group seg-3" id="switch-pos-linear">
               <button type="button" class="seg-btn" data-toggle-slot="first" data-toggle-state="up">Up</button>
               <button type="button" class="seg-btn" data-toggle-slot="center" data-toggle-state="center">Center</button>
               <button type="button" class="seg-btn" data-toggle-slot="last" data-toggle-state="down">Down</button>
+            </div>
+            <div class="seg-group seg-5 hidden" id="switch-pos-4way">
+              <button type="button" class="seg-btn" data-toggle-state="up">Up</button>
+              <button type="button" class="seg-btn" data-toggle-state="down">Down</button>
+              <button type="button" class="seg-btn" data-toggle-state="left">Left</button>
+              <button type="button" class="seg-btn" data-toggle-state="right">Right</button>
+              <button type="button" class="seg-btn" data-toggle-state="center">Center</button>
             </div>
           </div>
 
@@ -384,6 +400,7 @@
               <label class="slider-row"><span>Value</span><input type="range" id="generic-gauge-value" min="0" max="1" step="0.01" value="0.5" /><code id="generic-gauge-code">0.50</code></label>
             </div>
           </div>
+          <div class="ctrl-stack" data-extra-settings></div>
         </section>
 
         <!-- Universal shared inspector sections: Layers Tree, Dynamic Lighting, Panel Markings -->

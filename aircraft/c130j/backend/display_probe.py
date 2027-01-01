@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from aircraft.c130j.schema import AlignedItem, CompiledElement, CompiledPage
+from aircraft.c130j.backend.schema import AlignedItem, CompiledElement, CompiledPage
 from backend.config import (
     DEFAULT_DISPLAY_EXPORT_POLL_MS,
     DEFAULT_DISPLAY_EXPORT_SETTLE_MS,

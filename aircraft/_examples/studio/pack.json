@@ -8,6 +8,7 @@
     "/aircraft/_examples/static/skins/f16_icp_rocker.css",
     "/aircraft/_examples/static/skins/flat_rocker.css",
     "/aircraft/_examples/static/skins/metal_toggle.css",
+    "/aircraft/_examples/static/skins/f16_dobber.css",
     "/aircraft/_examples/static/skins/lamps.css",
     "/aircraft/_examples/static/skins/markings.css",
     "/aircraft/_examples/static/skins/f16_master.css",
@@ -48,9 +49,9 @@
       "id": "switch",
       "tabLabel": "SWITCH",
       "title": "Switch Reference Panel",
-      "hint": "Swipe up/down or click to operate; test delayed simulator feedback in the inspector.",
+      "hint": "Swipe or click to operate. Battery toggle tests 2/3-way travel and simulator sync; ICP DCS tests 4-way spring-return.",
       "template": "tpl-panel-switch",
-      "aspect": "4 / 3"
+      "aspect": "16 / 10"
     },
     {
       "id": "selectors",

@@ -46,7 +46,7 @@ type ContactPosition = SwitchPosition | number;
 interface PrimitiveHandlers {
   onPress?: (position: ContactPosition, event: PointerEvent) => void;
   onRelease?: (position: ContactPosition, event: PointerEvent, cancelled: boolean) => void;
-  /** Switches select on mouse down or a short directional swipe. Keyboard activation supplies null. */
+  /** Switches select on mouse down (or quadrant click / drag on 4-way) or a short directional swipe. Keyboard activation supplies null. */
   onSelect?: (position: ContactPosition | null, event: MouseEvent, swipe?: boolean, step?: 1 | -1) => void;
   /** Selectors report every new detent, including spring returns. Overrides onSelect. */
   onDetent?: (index: number, step: 1 | -1, event: MouseEvent) => void;

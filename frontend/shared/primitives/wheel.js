@@ -291,7 +291,7 @@ export class Wheel {
       this.fullTravelPx = 20 * this.pxPerStep;
       return;
     }
-    const drum = this.el.querySelector(".gp-layer-drum") ?? this.el;
+    const drum = this.el.querySelector(".gp-layer-dynamic") ?? this.el;
     const bounds = drum.getBoundingClientRect();
     const span = this.orientation === "vertical" ? bounds.height : bounds.width;
     this.drumSpan = span || 20 * this.pxPerStep;

@@ -1,4 +1,11 @@
 /* Align the printed title and data fields with the 3:1 plate artwork. */
+.identification {
+  --gp-cap-bg: #171b1c;
+  --gp-radius: calc(4 * var(--gp-unit));
+  --gp-bevel: 1.8;
+  --gp-elevation: 1;
+  --gp-wear: 0.35;
+}
 .identification .gp-layer-markings {
   display: grid;
   grid-template-columns: 1fr 1fr;

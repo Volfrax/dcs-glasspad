@@ -166,7 +166,7 @@ export function createButtonInspector() {
       const dx = parseCssNumber(css.getPropertyValue("--gp-press-dx"), 0);
       const dy = parseCssNumber(css.getPropertyValue("--gp-press-dy"), 1);
       const scale = parseCssNumber(css.getPropertyValue("--gp-press-scale"), 0.97);
-      const bright = parseFilterFn(css.getPropertyValue("--gp-press-filter"), "brightness", 1);
+      const bright = parseFilterFn(css.getPropertyValue("--gp-press-filter"), "brightness", 0.86);
 
       sldLit.value = rt.lit.toFixed(2);
       if (valLit) valLit.textContent = rt.lit.toFixed(2);
@@ -260,14 +260,7 @@ export function createButtonInspector() {
         inspectProperties(extraHost, "Cap Surface & Bevels", [
           ["Corner radius", "--gp-radius", "0", 0, 25, 0.25],
           ["Cap fill", "--gp-cap-bg", "#2a2d30"],
-          ["Texture size", "--gp-cap-tex-size", "240px 240px"],
-          ["Texture blend", "--gp-cap-blend", "multiply", undefined, undefined, undefined, ["multiply", "normal", "overlay", "screen", "soft-light"]],
-          ["Bevel top", "--gp-bevel-top", "0"],
-          ["Bevel left", "--gp-bevel-left", "0"],
-          ["Bevel right", "--gp-bevel-right", "0"],
-          ["Bevel bottom", "--gp-bevel-bottom", "0"],
-          ["Shadow (up)", "--gp-shadow-up", "none"],
-          ["Shadow (down)", "--gp-shadow-down", "none"],
+          ["Bevel", "--gp-bevel", "2.5", 0, 8, 0.1],
         ], control, ctx, cleanups);
 
         inspectProperties(extraHost, "Illumination Tokens", [

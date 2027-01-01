@@ -4,7 +4,6 @@ import {
   keyLayers,
   updateCounters,
 } from "./appearance.js";
-import { hatHit } from "/static/shared/primitives/hat.js";
 import { mount, mountDefault, sync } from "/static/shared/primitives.js";
 const canvasEl = document.querySelector("canvas");
 if (!(canvasEl instanceof HTMLCanvasElement))
@@ -1559,49 +1558,28 @@ function mountStepper(el, keys) {
   );
 }
 
-/** Map the four-way hat to a single pulse on intentional lift.
+/** Map shared four-way switch detents to one ICP pulse per gesture.
+ * The spring return only recenters the drawing.
  * @param {HTMLButtonElement} el */
-function mountHat(el) {
-  el.dataset.gpType = "hat_4";
-  el.dataset.gpCancelOutside = "true";
-  /** @param {ContactPosition | null} dir */
-  function select(dir) {
-    hatDir =
-      dir === "left"
-        ? "RTN"
-        : dir === "right"
-          ? "SEQ"
-          : dir === "up"
-            ? "UP"
-            : dir === "down"
-              ? "DOWN"
-              : "";
+function mountDobber(el) {
+  el.dataset.gpType = "switch";
+  el.dataset.gpAxis = "4way";
+  const lever = mountDefault(el, (value) => {
+    hatDir = value === "left" ? "RTN" : value === "right" ? "SEQ" :
+      value === "up" ? "UP" : value === "down" ? "DOWN" : "";
+    if (state && hatDir) {
+      pulse(hatDir);
+      glow = hatDir;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        glow = "";
+        invalidate();
+      }, 145);
+    }
     invalidate();
-  }
-  mount(el, {
-    onSelect: select,
-    onRelease(_, ev, cancelled) {
-      // Touch may deliver its final direction only in pointerup.
-      const box = el.getBoundingClientRect();
-      if (!cancelled)
-        select(
-          hatHit(
-            (ev.clientX - box.left) / box.width,
-            (ev.clientY - box.top) / box.height,
-          ),
-        );
-      if (!cancelled && state && hatDir) {
-        pulse(hatDir);
-        glow = hatDir;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          glow = "";
-          invalidate();
-        }, 145);
-      }
-      select(null);
-    },
   });
+  feedback.push(() => lever.setConnected(!!state?.connected));
+  cleanup.push(lever.dispose);
 }
 
 /** Local view navigation never issues a DCS command.
@@ -1662,7 +1640,7 @@ function mountZone(b) {
   if (b.shaft) return mountLever(el, b.shaft);
   if (b.rocker) return mountStepper(el, b.rocker);
   if (b.wheel) return mountWheel(el, b.wheel);
-  if (b.pad) return mountHat(el);
+  if (b.pad) return mountDobber(el);
   if (b.screen != null || b.id === "expand") return mountNavigation(el, b);
   cleanup.push(
     mountDefault(el, (value) => {

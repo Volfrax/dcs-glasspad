@@ -423,6 +423,8 @@ code { font: 0.92em ui-monospace, Consolas, monospace; color: #b7d8ff; }
 
 .seg-3 { grid-template-columns: repeat(3, 1fr); }
 .seg-4 { grid-template-columns: repeat(4, 1fr); }
+.seg-5 { grid-template-columns: repeat(5, 1fr); }
+.seg-5 .seg-btn { padding: 6px 2px; }
 
 .seg-btn {
   padding: 6px 6px;
