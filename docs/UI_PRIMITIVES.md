@@ -1,21 +1,14 @@
 # Building panels with GlassPad primitives
 
+[Build your first panel](UI_GETTING_STARTED.md) · [Shared settings and aircraft responsibilities](UI_PRIMITIVE_VISUALS.md#what-to-configure-in-the-shared-library) · [Choose a control](UI_GETTING_STARTED.md#choose-by-what-the-pilot-does) · [Panel Studio](../panel_studio/README.md)
+
 A panel is ordinary HTML with an aircraft stylesheet and an aircraft script. The tablet needs no editor runtime. For authoring layered primitive visuals, standalone SVG layers, and visual tokens, see [UI_PRIMITIVE_VISUALS.md](UI_PRIMITIVE_VISUALS.md). Load these assets in order, then run the aircraft script after the panel markup exists.
 
 ```html
 <link rel="stylesheet" href="/static/shared/base.css">
 <link rel="stylesheet" href="/static/shared/primitives.css">
-<link rel="stylesheet" href="./skin.css">
-<section class="panel">
-  <button type="button" id="test" data-gp-type="button" data-gp-id="test">TEST</button>
-  <div data-gp-type="selector" data-gp-id="range" data-gp-count="3"
-       data-gp-variant="linear" data-gp-axis="vertical">
-    <button type="button" data-gp-index="0">LOW</button>
-    <button type="button" data-gp-index="1">MID</button>
-    <button type="button" data-gp-index="2">HIGH</button>
-    <i class="pointer"></i>
-  </div>
-</section>
+<link rel="stylesheet" href="/aircraft/your_id/static/styles.css">
+<!-- Put the panel template and stage here. -->
 <script src="/static/shared/client.js"></script>
 <script type="module" src="/aircraft/your_id/static/app.js"></script>
 ```
@@ -33,10 +26,10 @@ For changes to the shared library, start at [primitives.js](../frontend/shared/p
 Use aircraft static URLs for skin assets when serving through GlassPad. GlassPad follows a 3-layer frontend hierarchy:
 
 1. **Primitives** (`[data-gp-type="..."]`) — individual interactive inputs, displays, and artwork.
-2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units (`position: relative; box-sizing: border-box; container-type: size; aspect-ratio: var(--gp-aspect, 16 / 10);`) defined in `frontend/shared/primitives/panel.css`. All internal sizes and spacing scale uniformly via `cqw`, `cqh`, `cqmin`, or `%`. Internal layout (grid, flexbox, absolute `%` rectangles, SVG) is completely up to each aircraft.
-3. **Page Layout** — one or more `.gp-panel` units arranged on the tablet screen.
+2. **Panels** (`.gp-panel`) — self-contained, fixed-aspect-ratio hardware units (`position: relative; box-sizing: border-box; container-type: size; aspect-ratio: var(--gp-aspect, 16 / 10);`) defined in `frontend/shared/primitives/panel.css`. Use plain divs for layout rows. Reserve a nested `.gp-panel.gp-plate` for a distinct physical plate. It inherits the resolved unit and fills its track with `aspect-ratio: auto`.
+3. **Page Layout** (`.gp-shell`, `.gp-topbar`, `.gp-stage`) — shared full-viewport shell, optional fixed top bar, and aspect-fitting stage that scales a `.gp-panel` uniformly on every screen size with zero scrolling.
 
-For a design rectangle `(x, y, w, h)` inside a panel of size `W × H`, emit absolute left, top, width, and height as percentages of `W`, `H`, `W`, and `H` respectively. Use border-box sizing. Keep hit surfaces axis-aligned and rotate or translate artwork inside them. Drag distances use displayed CSS pixels.
+Lay out banks and controls inside `.gp-panel` using **CSS Grid and Flexbox** (with `grid-template-rows: subgrid` where rows align across sibling columns, and `width: 100%; height: 100%;` on `container-type: size` controls so they fill their tracks). Avoid hardcoded `%` absolute coordinates unless an aircraft truly needs free-form overlays. Keep hit surfaces axis-aligned and rotate or translate artwork inside them. Drag distances use displayed CSS pixels.
 
 ## Start with the default behavior
 
@@ -54,7 +47,7 @@ Sliding across a rocker releases the first half before pressing the other. Your 
 
 ### Connect the controls to an aircraft
 
-Load the scripts shown above. Use your own command functions in place of `sendTest`, `sendTrim` and `sendPower`. Each control needs a unique ID. Add your skin using the [visual guide](UI_PRIMITIVE_VISUALS.md).
+These short examples show the event wiring only. For a visible cap, lever or rocker, use the [layered markup](UI_PRIMITIVE_VISUALS.md#primitive-catalog) with the same IDs. Load the scripts shown above. Use your own command functions in place of `sendTest`, `sendTrim` and `sendPower`. Each control needs a unique ID. Add your skin using the [visual guide](UI_PRIMITIVE_VISUALS.md).
 
 ```html
 <button type="button" id="test" data-gp-type="button" data-gp-id="test">TEST</button>
@@ -64,11 +57,20 @@ Load the scripts shown above. Use your own command functions in place of `sendTe
 ```
 
 ```js
-const test = mountDefault(document.getElementById("test"), position => {
+/**
+ * @param {string} id ID of a control in the mounted panel.
+ * @returns {HTMLElement} Control ready to mount.
+ */
+function control(id) {
+  const element = document.getElementById(id);
+  if (!element) throw new Error("Missing control " + id);
+  return element;
+}
+const test = mountDefault(control("test"), position => {
   sendTest(position === "down" ? "press" : "release");
 });
-const trim = mountDefault(document.getElementById("trim"), sendTrim);
-const power = mountDefault(document.getElementById("power"), sendPower);
+const trim = mountDefault(control("trim"), sendTrim);
+const power = mountDefault(control("power"), sendPower);
 
 // Run these lines whenever the aircraft reports the corresponding values.
 test.setLit(aircraft.testLampBrightness);
@@ -146,23 +148,25 @@ position.receive(aircraft.leverPosition);
 
 ### Timing and repeated requests
 
-For `optimistic`, a matching report normally ends the wait early. If you flip a switch on and quickly back off, an old OFF report could look like confirmation. The library sends both requests and waits the full grace period after the latest one. At that point it uses the most recent report, or `initial` if nothing has arrived. The exporter normally checks every 50 ms but can skip unchanged values for up to a second. Correction works even if no new packet arrives.
+For `optimistic`, a matching report normally ends the wait early. If you flip a switch on and quickly back off, an old OFF report could look like confirmation. The library sends both requests and waits the full grace period after the latest one. At that point it uses the most recent report, or `initial` if nothing has arrived. The aircraft exporter can skip unchanged values. Correction works even if no new packet arrives.
 
 Set `timeoutMs` to change the 200 ms default in a custom binding. Values must match exactly by default. For rounded readings you can supply `equals: (target, sample) => Math.abs(target - sample) < 0.01`.
 
-The `dial` primitive already binds `while-active` internally. Pass every reading to `dial.setState({value})`. For a legacy bounded `scroll_wheel`, use `isActive: () => wheel.isUserActive()`. The library checks every 32 ms while a reading is waiting. Keep sending movement through `onDelta` and showing the local value through `onLocalValue`. Feed DCS readings to `receive()`. Start [Panel Studio](../panel_studio/README.md) to view the [working examples](http://localhost:8130/feedback.html) and [complete script](../panel_studio/feedback.js).
+A bounded `dial` already binds `while-active` internally. A relative dial ignores `setState`. Pass every reading to `dial.setState({value})`. For a legacy bounded `scroll_wheel`, use `isActive: () => wheel.isUserActive()`. The library checks every 32 ms while a reading is waiting. Keep sending movement through `onDelta` and showing the local value through `onLocalValue`. Feed DCS readings to `receive()`. Start [Panel Studio](../panel_studio/README.md) to view the [working examples](http://localhost:8130/feedback.html) and [complete script](../panel_studio/feedback.js).
 
 ### Disconnecting and cleaning up
 
 - Default controls and custom bindings start connected. Call `setConnected(false)` when DCS disconnects, when the socket closes or before changing seats. This restores the initial position and clears pending corrections. Clear independent lamps separately with `setLit(false)` if appropriate.
 - Call `setConnected(true)` before passing in fresh data. Previous commands are never replayed. If your panel calls `socket.close()` itself, reset the controls first because that bypasses the close callback.
 - On a custom binding, `cancel()` restores the last reported value. It cannot undo a command already sent to DCS. Send the required release for any held control before deliberately leaving a connected session.
-- Call `dispose()` when removing the panel to stop pending position updates and commands. Remove the control elements and stop any timers or outgoing commands your panel owns.
+- Call `dispose()` on default controls and custom `sync` bindings when removing the panel. For a dial use `disposeDial()`. Remove the control elements and stop any timers or outgoing commands your panel owns.
 
 In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for game**. Try **Reject requests** and **Move in game**. Studio deliberately uses 900 ms to make corrections easy to see.
 
 
 ## Rendering
+
+Use this table with the handle from `mount`. The simpler `mountDefault` handle exposes `receive` for switch feedback, `setLit` for brightness, `setConnected` and `dispose`. It has no `setState` method.
 
 | Type | Fields passed to setState | Skin hooks |
 |---|---|---|
@@ -171,10 +175,11 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 | `switch` | `state` up/down or left/right, plus `center` with `data-gp-center="true"` | Contact |
 | `hat_4` | `state` center, up, down, left or right | Contact |
 | `selector` | Integer `index` from 0 through count − 1, or −1 to clear | Selection, position and angle |
-| `scroll_wheel` | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
-| `dial` | Bounded by default. Relative mode sends signed deltas. | Bounded position or relative movement. See [Mounting a dial](#mounting-a-dial). |
+| [`encoder`](#mounting-an-encoder) | No position feedback. Send signed `onDelta` counts and update the associated display. | `--gp-clicks` and either `--gp-angle` or `--gp-drum-offset` |
+| `scroll_wheel` (legacy) | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
+| `dial` | Pass `{value}` for bounded feedback. Relative mode sends signed deltas. | Bounded position or relative movement. See [Mounting a dial](#mounting-a-dial). |
 | `lamp` | `lit` as a Boolean or brightness from 0 to 1 | [Passive lens with shared button lighting](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp) |
-| `fixed_display` | `text` string or number | [Fixed character cells](#fixed-length-readouts) or plain text |
+| `fixed_display` | `text` string or number, optional `lit` for layered digits and points | [Fixed character cells](#fixed-length-readouts) or plain text |
 | `screen` | Optional named `state` | Contact hook on the container, children untouched |
 | `gauge_radial` | `value` clamped to 0…1 | `--gp-value` and `--gp-angle` |
 | `gauge_linear` | `value` clamped to 0…1 | Unitless `--gp-value` |
@@ -186,11 +191,9 @@ In Panel Studio, open **Switch** and choose **Move immediately** or **Wait for g
 
 ```css
 /* Example skin bindings. The aircraft specifies dimensions and transform origins. */
-[data-gp-id="test"][data-gp-state="down"] { transform: translateY(1px); }
-[data-gp-id="range"] .pointer { position: absolute; top: var(--gp-pos); }
+[data-gp-id="test"] { --gp-press-dy: 2%; }
 [data-gp-type="gauge_radial"] .needle { transform: rotate(var(--gp-angle)); }
 [data-gp-type="gauge_linear"] .fill { transform: scaleX(var(--gp-value)); }
-[data-gp-type="lamp"] .lens { opacity: var(--gp-lit, 0); }
 ```
 
 A separate `indicator` for magnetic flags and other named artwork states is planned. It is not yet a mountable control.
@@ -229,13 +232,13 @@ Rounding happens before the point is placed or removed. With two decimal places,
 
 If the reading is too long, the root gets `data-gp-overflow="true"`. Numbers keep the rightmost cells, which can hide a sign or leading digits. Text keeps the leftmost cells. The flag clears when the next reading fits.
 
-Mounting sets `--gp-count` and creates one direct `.gp-layer-content` child with a `.gp-cell` for each position. Each cell contains a `.gp-glyph` and a normally hidden `.gp-decimal`. Direct text in the root supplies the initial reading. Blank glyphs are empty. Background and overlay layers stay in place. Updates change only the glyphs and decimal markers that differ.
+For a layered readout, pass `setState({lit: 0.5})` to dim the glyphs and decimal points together. The inactive glyphs retain their own color. Mounting sets `--gp-count` and creates or reuses one direct `.gp-layer-content` child with a `.gp-cell` for each position. Each cell contains a `.gp-glyph` and a normally hidden `.gp-decimal`. Direct text in the root supplies the initial reading. Blank glyphs are empty. Background and overlay layers stay in place. Updates change only the glyphs and decimal markers that differ.
 
 Without `gp-layered`, the readout keeps a single text node and displays the first N Unicode code points. Supply the already formatted string for this plain version.
 
 ## Selector, encoder and dial design
 
-Selectors, encoders and dials use the interactions below. See [Wheel and dial engine](#wheel-and-dial-engine) for the existing wheel API.
+Selectors, encoders and dials use the interactions below. For existing `scroll_wheel` controls only, see the [legacy API](#legacy-wheel-api).
 
 Each primitive has one standard interaction across aircraft. Aircraft authors choose the physical layout, define positions or limits, supply [artwork](UI_PRIMITIVE_VISUALS.md#selectors-encoders-and-dials) and map commands and feedback to the simulator. The library handles gestures, immediate visual feedback and reconciliation with reported state.
 
@@ -302,11 +305,11 @@ selector.setState({index: aircraft.fanPosition});
 
 Both use the same drag and inertia model as the existing thumbwheels. Drag slowly for precision. Flick and lift to coast with decaying velocity. Touch a moving control to brake immediately without triggering a push. Cancellation never starts a coast. Rotary artwork uses horizontal travel and thumbwheels follow their visible axis.
 
-**Encoder.** Accumulate fractional travel internally. Each complete click emits one signed increment or decrement. Both rotary and linear artwork step once per click. Process every whole click even during fast coasting. The encoder has no absolute target or end stops.
+**Encoder.** The shared engine tracks fractional travel, reversal and coasting. One `onDelta` callback can carry several clicks. Map the signed `count` to aircraft commands and preserve its magnitude. The encoder has no absolute target or end stops.
 
 - During one drag, moving +1.8 clicks emits +1 and retains +0.8. Another +0.2 emits the next click.
-- Ignore tiny reverse jitter. On a deliberate reversal, discard the previous fraction and measure a full click from the turning point. Reversing by 0.3 and then 0.7 produces one reverse click.
-- A coast continues the gesture and can use its remaining fraction. Clear the fraction on release without coasting, cancellation, braking or natural coast completion. A fresh touch always needs a full click.
+- The engine ignores tiny reverse jitter. On a deliberate reversal it discards the previous fraction and measures a full click from the turning point. Reversing by 0.3 and then 0.7 produces one reverse click.
+- A coast continues the gesture and can use its remaining fraction. The engine clears the fraction on release without coasting, cancellation, braking or natural coast completion. A fresh touch always needs a full click.
 
 #### Mounting an encoder
 
@@ -400,11 +403,11 @@ All handlers are optional. A primary mouse button, pen or finger captures the ro
 - Switches use the same axis. See the [two-layer switch example](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) for the markup and artwork. See [switch gestures](#switch-gestures) for mouse and touchscreen behavior.
 - Hats fire `onSelect(position, event)` immediately after press and on changes. The hat takes the dominant axis measured in fractions of the surface. The central radius of 0.2 reports `center`.
 - For [stationary panel markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings), mount the selector inside a `.gp-assembly`. The labels and pointer share the same coordinates. Changing the span, stops or pivot changes the artwork without changing swipe distance. Indexed children reflect the selection. Their location does not determine which detent a swipe requests.
-- Selection writes `data-gp-selected` on the root and `data-gp-active="true"` or `"false"` on indexed children. Index −1 clears highlights and leaves the previous position and angle in place. Use a CSS fallback before the first selection.
+- For optional highlights, set `data-gp-index="0"` on the first indexed element inside the selector root and number the others in order. Selection writes `data-gp-selected` on the root and `data-gp-active="true"` or `"false"` on those descendants. Sibling marking strips use `data-gp-linked` for positioning only. Index −1 clears highlights and leaves the previous position and angle in place. Use a CSS fallback before the first selection.
 
 ### Switch gestures
 
-Initialize `data-gp-state` to a valid position or call `setState` with the simulator's position before accepting input. A mouse button press selects immediately. A short swipe with a finger or pen moves the lever immediately, before you lift. Large and small switches on the same page require the same movement. The threshold is `0.75rem`, three quarters of the page’s root font size. A quick flick and a slow deliberate swipe both work. Where the gesture starts on the switch does not affect the requested position.
+For a custom `mount` handler, initialize `data-gp-state` or call `setState({state})` before accepting input. With `mountDefault`, supply the simulator position through `receive(position)`. A mouse button press selects immediately. A short swipe with a finger or pen moves the lever immediately, before you lift. Large and small switches on the same page require the same movement. The threshold is `0.75rem`, three quarters of the page’s root font size. A quick flick and a slow deliberate swipe both work. Where the gesture starts on the switch does not affect the requested position.
 
 | Input | Two positions | Three positions (`data-gp-center="true"`) |
 | --- | --- | --- |
@@ -503,11 +506,11 @@ leverHandle.setState({state: aircraft.testLever});
 
 For a two-ended momentary switch, release either direction. Use the aircraft command handler to translate these gestures into DCS commands. Avoid also sending a release from `onRelease`, which runs even for a tap.
 
-Keyboard activation of a native button calls `onSelect(null, clickEvent, false)`. The aircraft chooses its keyboard action and owns latching, spring return and simulator synchronization. Only `setState` changes the displayed position through the handle.
+Keyboard activation of a native button used as a `switch` calls `onSelect(null, clickEvent, false)`. The aircraft chooses its keyboard action and owns latching, spring return and simulator synchronization. For a switch wired with `mount`, call `setState` to display the new position. The default switch binding handles keyboard cycling itself.
 
-## Wheel and dial engine
+## Legacy wheel API
 
-This section documents the existing `scroll_wheel` controls. For new panels use [encoder](#mounting-an-encoder) for discrete clicks or [dial](#mounting-a-dial) for continuous movement.
+> **Legacy:** `scroll_wheel` is retained only for backwards compatibility. For all new panels, use [`encoder`](#mounting-an-encoder) for discrete clicks or [`dial`](#mounting-a-dial) for continuous bounded or relative movement.
 
 Dragging up or right increases the logical value. A wheel event uses the dominant delta axis, one step per event, with positive delta equivalent to dragging down or right. Touching a moving control brakes it. Capture continues outside the track. Cancellation ends motion without launching a flick.
 

@@ -1,5 +1,7 @@
 # Panel Studio
 
+[Build your first panel](../docs/UI_GETTING_STARTED.md) · [Shared settings and aircraft responsibilities](../docs/UI_PRIMITIVE_VISUALS.md#what-to-configure-in-the-shared-library) · [Choose a control](../docs/UI_GETTING_STARTED.md#choose-by-what-the-pilot-does) · [Visual catalog](../docs/UI_PRIMITIVE_VISUALS.md)
+
 Start the local server for desktop and tablet previews. Panel Studio uses browser modules and discovers Studio Packs dynamically, so opening the HTML file directly from disk will not work.
 
 From the repository root, activate your Python virtual environment or conda environment, then run:
@@ -35,46 +37,31 @@ Use the viewport aspect selector (`Fit`, `iPad 4:3`, `Tablet 16:10`, `16:9`, `Po
 
 ## Loading Your Own Aircraft Panels (Studio Packs)
 
-Panel Studio is a pure shell. Both the built-in examples (`aircraft/_examples/`) and real aircraft modules use the exact same **Studio Pack** format and folder layout — you never need to edit `panel_studio/` HTML, CSS, or JavaScript.
-
-Create an optional `studio/` folder inside your aircraft module (copy `aircraft/_examples/` as a reference):
-
-```text
-aircraft/<id>/
-├── frontend/             # Real aircraft skins, SVGs, CSS (served at /aircraft/<id>/static/)
-│   ├── assets/
-│   └── skins/
-└── studio/               # Developer-only Studio Pack (excluded from release builds by build.py)
-    ├── pack.json         # Manifest declaring stylesheets & panels
-    └── panels.html       # <template id="..."> panel markup snippets
-```
-
-> Folders under `aircraft/` that start with `_` (like `_examples`) or lack an `__init__.py` are automatically ignored by GlassPad's runtime registry and `build.py`, so template/example packs never appear in the live server or release `.exe`.
-
-Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/<id>/static/...`) plus `/aircraft/<id>/studio/...` for your pack files. Each pack renders inside an isolated `<iframe>` stage (`stage.html`), so your real aircraft CSS can safely style `:root`, `body`, or layout classes without colliding with the Studio toolbar.
+For a live aircraft, follow the [aircraft starter](../docs/ADDING_AIRCRAFT.md#single-source-of-truth-panel-studio-integration). Keep the template in `frontend/index.html`. Both the aircraft page and Studio read it. Studio mounts the controls for inspection without running the aircraft's `app.js`. Test commands and simulator feedback on the live page.
 
 ### Minimal `pack.json`
+
+Save this as `aircraft/my_id/studio/pack.json`. Replace `my_id` with the aircraft folder name. Match the template ID, aspect ratio and stylesheet order to the live page. Scope styles to your panel so they also work in the preview frame.
 
 ```json
 {
   "name": "My Aircraft",
-  "stylesheets": [
-    "/aircraft/my_id/static/skins/buttons.css"
-  ],
-  "templates": "./panels.html",
-  "backdrop": { "color": "#464741", "texture": true },
+  "kind": "aircraft",
+  "stylesheets": ["/aircraft/my_id/static/styles.css"],
+  "templates": "/aircraft/my_id/static/index.html",
   "panels": [
     {
-      "id": "ufc",
-      "tabLabel": "UFC",
-      "title": "Up-Front Controller",
-      "hint": "Click any control to inspect its CSS tokens.",
-      "template": "tpl-panel-ufc",
-      "aspect": "16 / 10"
+      "id": "main",
+      "tabLabel": "MAIN",
+      "title": "Main panel",
+      "template": "cockpit",
+      "aspect": "1000 / 625"
     }
   ]
 }
 ```
+
+Compare the [C-130J pack](../aircraft/c130j/studio/pack.json) with its [live template](../aircraft/c130j/frontend/index.html). The [Examples pack](../aircraft/_examples/studio/pack.json) uses a separate `./panels.html` because it only runs in Studio. Keep any artwork your aircraft needs in its own `frontend/` folder. The live server does not register `_examples`.
 
 ### Supported Panel Fields
 
@@ -97,7 +84,7 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
 - Sliders read the control's computed CSS (`getComputedStyle`) when selected and only write inline overrides when you adjust them.
 - **Reset to skin** clears inline overrides and restores the original `data-*` attributes from your template.
 - **Copy CSS** copies only the custom properties you overrode, ready to paste into your stylesheet.
-- Every primitive automatically gets the shared inspector sections below its type-specific controls: a collapsible **Layers** tree (layer groups and individual SVGs with visibility toggles, stage hover highlight, and **Bounds**), **Dynamic Lighting (Bevel & Shadow)**, and **Panel Markings** (when placed inside a `.gp-assembly` with `.gp-strip` siblings).
+- Every primitive automatically gets the shared inspector sections below its type-specific controls: a collapsible **Layers** tree (layer groups and individual SVGs with visibility toggles, stage hover highlight, and **Bounds**), **Dynamic Lighting (Bevel & Shadow)**, **Elevation** and **Weathering** where supported, and **Panel Markings** (when placed inside a `.gp-assembly` with `.gp-strip` siblings).
 - Tap **↻** to reload Panel Studio (including shared scripts, styles, and packs).
 - URL query parameters preserve your view: `?pack=<id>&panel=<panel-id>&control=<data-gp-id>`.
 - See [aircraft/_examples/studio/pack.json](../aircraft/_examples/studio/pack.json) and [aircraft/_examples/studio/panels.html](../aircraft/_examples/studio/panels.html) for a complete working reference.
@@ -106,7 +93,7 @@ Panel Studio exposes the exact same URLs as GlassPad (`/static/...`, `/aircraft/
 
 ## Implementing a New Primitive Type in Panel Studio
 
-Any unknown `data-gp-type` placed in a Studio Pack already auto-mounts through the fallback inspector ([`inspectors/generic.js`](inspectors/generic.js)) and still receives the universal **Layers**, **Dynamic Lighting**, and **Panel Markings** sections. Add a dedicated inspector when a new primitive has interactive states, physics, or CSS tokens that authors should be able to test and discover interactively.
+Register a new type in [the shared runtime](../frontend/shared/primitives.js) first. A supported type without a dedicated inspector uses the fallback inspector ([`inspectors/generic.js`](inspectors/generic.js)) and still receives the universal **Layers**, **Dynamic Lighting**, and **Panel Markings** sections. Add a dedicated inspector when a new primitive has interactive states, physics, or CSS tokens that authors should be able to test and discover interactively.
 
 ### Inspector Design Philosophy
 
