@@ -23,14 +23,14 @@ A thumbwheel can send one click at a time or a continuous adjustment. Check the 
 | --- | --- | --- |
 | Momentary key, including a lit key | [button](UI_PRIMITIVE_VISUALS.md#primitive-1-button) | Press and release. Drive the light separately from telemetry. |
 | Two ends that spring back | [rocker](UI_PRIMITIVE_VISUALS.md#primitive-2-rocker) | Direction and center release |
-| Maintained lever | [switch](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) | Requested and reported positions. See [spring-loaded variants](UI_PRIMITIVES.md#holding-a-spring-loaded-switch). |
+| Maintained lever or 4-way switch | [switch](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) | Requested and reported positions (`data-gp-axis="4way"` springs back to `center` under `mountDefault`). See [spring-loaded variants](UI_PRIMITIVES.md#holding-a-spring-loaded-switch). |
 | Named stops such as OFF, LOW, HIGH | [selector](UI_PRIMITIVES.md#wiring-a-selector) | Detent index or step |
 | Knob or drum that sends clicks | [encoder](UI_PRIMITIVES.md#mounting-an-encoder) | Signed count. Update the associated readout separately. |
 | Continuous adjustment | [dial](UI_PRIMITIVES.md#mounting-a-dial) | Absolute value with limits or [relative changes](UI_PRIMITIVES.md#endless-relative-dials) |
 | Warning light, digit windows, video or text page | [lamp](UI_PRIMITIVE_VISUALS.md#primitive-4-lamp), [fixed_display](UI_PRIMITIVES.md#fixed-length-readouts), [screen](UI_PRIMITIVE_VISUALS.md#primitive-5-screen) | Brightness, formatted value, or aircraft-rendered content |
 | Placard or scale | [static_artwork](UI_PRIMITIVE_VISUALS.md#static-artwork) or [markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings) | Fixed artwork or labels aligned with a control |
 
-Check the [catalog](UI_PRIMITIVE_VISUALS.md#primitive-catalog) for gaps. Hats and gauges have runtime support but need artwork and styling. A mechanical `indicator` has no registered primitive yet.
+Check the [catalog](UI_PRIMITIVE_VISUALS.md#primitive-catalog) for gaps. Gauges have runtime support but need artwork and styling. A mechanical `indicator` has no registered primitive yet.
 
 ## Assemble the first panel
 

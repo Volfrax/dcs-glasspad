@@ -9,6 +9,7 @@ import {formatControlTokens, parseAspectRatio, requireEl, resolvePackUrl} from "
 import {
   inspectDynamicLighting,
   inspectElevation,
+  inspectHitArea,
   inspectLayerTree,
   inspectMarkings,
   inspectWeathering,
@@ -276,6 +277,7 @@ import {createGenericInspector} from "./inspectors/generic.js";
     ctx.panelEl.classList.remove("hidden");
     inspector.select(ctrl, ctx);
     inspectLayerTree(sharedHost, ctrl, ctx, sharedCleanups);
+    inspectHitArea(sharedHost, ctrl, ctx, sharedCleanups);
     inspectElevation(sharedHost, ctrl, ctx, sharedCleanups);
     inspectWeathering(sharedHost, ctrl, ctx, sharedCleanups);
     inspectDynamicLighting(sharedHost, ctrl, ctx, sharedCleanups);

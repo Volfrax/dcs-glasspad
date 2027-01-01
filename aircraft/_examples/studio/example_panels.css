@@ -130,15 +130,16 @@
   height: 13.5cqw;
 }
 
-/* ---------- Switch Panel (4:3) ---------- */
+/* ---------- Switch Panel (16:10) ---------- */
 .ex-switch-panel {
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: space-evenly;
 }
 
 .ex-switch-panel .switch-demo {
-  width: 28cqw;
-  height: 56cqw;
+  width: 24cqw;
+  height: 48cqw;
 }
 
 /* Match the selector panel's tablet scale. */

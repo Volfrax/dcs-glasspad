@@ -41,7 +41,7 @@ Use `mountDefault(element, send)` for these three controls. The library calls yo
 | --- | --- | --- | --- |
 | **Button** | The cap goes down immediately. Your function receives `"down"`. | The cap springs back. Your function receives `"up"`. | The lamp can turn on or off at any time, including while you hold the button. |
 | **Rocker** | The pressed half moves immediately. Your function receives `"up"` or `"down"`, or `"left"` or `"right"` for a horizontal rocker. | The rocker springs back. Your function receives `"center"`. | The aircraft decides what holding that direction does. |
-| **Switch** | A mouse press or a short directional swipe moves the lever one step and sends its position once. | The lever stays put. No second command. | The lever stays there if DCS agrees. If DCS still reports another position after 200 ms, the lever moves there. |
+| **Switch** | A mouse press or a short directional swipe moves the lever one step and sends its position once. | Maintained 1D switches stay put with no second command; `data-gp-axis="4way"` switches spring back to `"center"` and send `"center"` on release. | Maintained levers stay there if DCS agrees, or move to the reported position after 200 ms. For custom 4-way latching or DCS-confirmed behavior, use `mount()`. |
 
 Sliding across a rocker releases the first half before pressing the other. Your function receives `"center"` between the two directions. If the browser cancels a gesture, the button or rocker returns to rest and sends its release. Cancelling before the switch moves sends nothing. Cancelling afterwards cannot undo a position already sent.
 
@@ -172,8 +172,7 @@ Use this table with the handle from `mount`. The simpler `mountDefault` handle e
 |---|---|---|
 | `button` | `state` up or down, optional `lit` | Contact and lamp are independent |
 | `rocker` | `state` center, up, down or horizontal left, right | Contact |
-| `switch` | `state` up/down or left/right, plus `center` with `data-gp-center="true"` | Contact |
-| `hat_4` | `state` center, up, down, left or right | Contact |
+| `switch` | `state` up/down or left/right, `center` with `data-gp-center="true"`, or all five (`center`, `up`, `down`, `left`, `right`) with `data-gp-axis="4way"` | Contact |
 | `selector` | Integer `index` from 0 through count − 1, or −1 to clear | Selection, position and angle |
 | [`encoder`](#mounting-an-encoder) | No position feedback. Send signed `onDelta` counts and update the associated display. | `--gp-clicks` and either `--gp-angle` or `--gp-drum-offset` |
 | `scroll_wheel` (legacy) | `offset` in pixels, plus `value` when bounded | `--gp-offset` in px |
@@ -400,8 +399,7 @@ All handlers are optional. A primary mouse button, pen or finger captures the ro
 
 - `onPress(position, event)` runs at pointer down. `onRelease(position, event, cancelled)` runs once at the end with the last sampled position. Use the cancellation flag for release-to-commit behavior. Always release held simulator keys.
 - A button reports `down` as the contact. A rocker reports the initial half, then `onSelect(position, event)` when the finger changes halves. `data-gp-axis` defaults to `vertical` (up to down). Use `horizontal` for left to right. Center is the aircraft's optional rest position.
-- Switches use the same axis. See the [two-layer switch example](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) for the markup and artwork. See [switch gestures](#switch-gestures) for mouse and touchscreen behavior.
-- Hats fire `onSelect(position, event)` immediately after press and on changes. The hat takes the dominant axis measured in fractions of the surface. The central radius of 0.2 reports `center`.
+- Switches use the same axis, or `data-gp-axis="4way"` for cardinal four-way movement returning to `center`. See the [switch examples](UI_PRIMITIVE_VISUALS.md#primitive-3-switch) for markup and artwork. See [switch gestures](#switch-gestures) for mouse and touchscreen behavior.
 - For [stationary panel markings](UI_PRIMITIVE_VISUALS.md#stationary-panel-markings), mount the selector inside a `.gp-assembly`. The labels and pointer share the same coordinates. Changing the span, stops or pivot changes the artwork without changing swipe distance. Indexed children reflect the selection. Their location does not determine which detent a swipe requests.
 - For optional highlights, set `data-gp-index="0"` on the first indexed element inside the selector root and number the others in order. Selection writes `data-gp-selected` on the root and `data-gp-active="true"` or `"false"` on those descendants. Sibling marking strips use `data-gp-linked` for positioning only. Index −1 clears highlights and leaves the previous position and angle in place. Use a CSS fallback before the first selection.
 
@@ -409,14 +407,16 @@ All handlers are optional. A primary mouse button, pen or finger captures the ro
 
 For a custom `mount` handler, initialize `data-gp-state` or call `setState({state})` before accepting input. With `mountDefault`, supply the simulator position through `receive(position)`. A mouse button press selects immediately. A short swipe with a finger or pen moves the lever immediately, before you lift. Large and small switches on the same page require the same movement. The threshold is `0.75rem`, three quarters of the page’s root font size. A quick flick and a slow deliberate swipe both work. Where the gesture starts on the switch does not affect the requested position.
 
-| Input | Two positions | Three positions (`data-gp-center="true"`) |
-| --- | --- | --- |
-| Left click | Toggle | One step down or left |
-| Right click | Toggle | One step up or right |
-| Touch or pen swipe | Select the indicated end | Move one step toward the indicated end |
-| Touch or pen tap | No change | No change |
+| Input | Two positions | Three positions (`data-gp-center="true"`) | Four-way (`data-gp-axis="4way"`) |
+| --- | --- | --- | --- |
+| Left click | Toggle | One step down or left | Deflect toward clicked outer quadrant (outside `0.2` center radius); dragging `0.75rem` from center also selects |
+| Right click | Toggle | One step up or right | Ignored |
+| Touch or pen swipe | Select the indicated end | Move one step toward the indicated end | Deflect along the dominant cardinal direction (`0.75rem` threshold) |
+| Touch or pen tap | No change | No change | No change |
 
-Set `data-gp-reverse-mouse="true"` for a cockpit with the opposite three-position mouse mapping. Swipe directions stay physical. The switch suppresses the browser context menu. Movement along the switch must exceed sideways movement. Once a swipe qualifies, moving farther or reversing direction has no effect until you lift, even if you started at a travel limit. A captured swipe can finish outside the switch unless cancellation outside is enabled.
+Set `data-gp-reverse-mouse="true"` for a cockpit with the opposite three-position mouse mapping (ignored on `4way` switches). Swipe directions stay physical. The switch suppresses the browser context menu. Movement along a 1D switch must exceed sideways movement; on a `4way` switch the larger axis (`|Δx|` vs `|Δy|`) picks the direction. Once a swipe qualifies, moving farther or reversing direction has no effect until you lift, even if you started at a travel limit. A captured swipe can finish outside the switch unless cancellation outside is enabled.
+
+With `mountDefault()`, a `4way` switch is **momentary**: it springs back to `"center"` and calls `send("center")` on release or cancel. To latch a 4-way switch or wait for DCS confirmation, use `mount()` and wire `onSelect` / `onSwitchRelease` yourself. No center push-down action is generated. To widen a small control's click and swipe target over surrounding panel markings (`pointer-events: none`), set `--gp-hit-pad` (or `--gp-hit-pad-x` / `--gp-hit-pad-y` / per-side overrides) on its root in CSS.
 
 Use `onSelect(position, event, swipe)` to send the requested **destination**. For example, swiping up from down on a three-position switch requests `center`. The last argument is true for a swipe and false for a mouse click. At a travel limit, further movement in that direction sends no selection. An uninitialized switch sends no selection. The ordinary `onPress` and `onRelease` callbacks report contact even for a tap that never moved the lever.
 

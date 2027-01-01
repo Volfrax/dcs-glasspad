@@ -211,28 +211,59 @@
 </template>
 
 <template id="tpl-panel-switch">
-  <section class="gp-panel gp-plate ex-panel ex-switch-panel" style="--gp-aspect: 4 / 3;" aria-label="Switch Reference Panel">
-    <div class="gp-assembly switch-demo" data-layout="side">
-      <button
-        type="button"
-        class="gp-layered metal-toggle"
-        data-gp-type="switch"
-        data-gp-id="battery_toggle"
-        data-gp-span="75"
-        data-gp-center="true"
-        data-gp-state="center"
-        aria-label="Battery toggle"
-      >
-        <img class="gp-svg-layer gp-layer-bg" src="/aircraft/_examples/static/assets/metal_toggle/base.svg" draggable="false" alt="" />
-        <span class="gp-layer-dynamic">
-          <img class="gp-svg-layer" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-up.svg" alt="" />
-          <img class="gp-svg-layer" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-center.svg" alt="" />
-          <img class="gp-svg-layer" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-down.svg" alt="" />
-        </span>
-      </button>
-      <div class="gp-strip switch-title" data-gp-text="stacked" aria-hidden="true"><span><span>BATTERY</span></span></div>
-      <div class="gp-strip side-labels" aria-hidden="true" data-gp-linked data-gp-align="left"><span><span>ON</span></span><span><span>AUTO</span></span><span><span>OFF</span></span></div>
-      <div class="gp-strip end-labels" aria-hidden="true" data-gp-align="left" data-gp-span="96"><span><span>ON</span></span><span><span>OFF</span></span></div>
+  <section class="gp-panel gp-plate ex-panel ex-switch-panel" style="--gp-aspect: 16 / 10;" aria-label="Switch Reference Panel">
+    <div class="ex-cell">
+      <span class="ex-plate-label">Toggle (2 / 3-way)</span>
+      <div class="gp-assembly switch-demo" data-layout="side">
+        <button
+          type="button"
+          class="gp-layered metal-toggle"
+          data-gp-type="switch"
+          data-gp-id="battery_toggle"
+          data-gp-span="75"
+          data-gp-center="true"
+          data-gp-state="center"
+          aria-label="Battery toggle"
+        >
+          <img class="gp-svg-layer gp-layer-bg" src="/aircraft/_examples/static/assets/metal_toggle/base.svg" draggable="false" alt="" />
+          <span class="gp-layer-dynamic">
+            <img class="gp-svg-layer" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-up.svg" alt="" />
+            <img class="gp-svg-layer" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-center.svg" alt="" />
+            <img class="gp-svg-layer" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/metal_toggle/shaft-down.svg" alt="" />
+          </span>
+        </button>
+        <div class="gp-strip switch-title" data-gp-text="stacked" aria-hidden="true"><span><span>BATTERY</span></span></div>
+        <div class="gp-strip side-labels" aria-hidden="true" data-gp-linked data-gp-align="left"><span><span>ON</span></span><span><span>AUTO</span></span><span><span>OFF</span></span></div>
+        <div class="gp-strip end-labels" aria-hidden="true" data-gp-align="left" data-gp-span="96"><span><span>ON</span></span><span><span>OFF</span></span></div>
+      </div>
+    </div>
+
+    <div class="ex-cell dobber-unit">
+      <span class="ex-plate-label">ICP DCS (4-way)</span>
+      <div class="dobber-cluster">
+        <img class="dobber-mark dobber-mark-up dobber-arrow" src="/aircraft/_examples/static/assets/f16_dobber/arrow-up.svg" draggable="false" alt="" aria-hidden="true" />
+        <span class="dobber-mark dobber-mark-left" aria-hidden="true">RTN</span>
+        <button
+          type="button"
+          class="gp-layered f16-dobber"
+          data-gp-type="switch"
+          data-gp-id="icp_dcs"
+          data-gp-axis="4way"
+          data-gp-state="center"
+          aria-label="ICP Data Control Switch"
+        >
+          <img class="gp-svg-layer gp-layer-bg" src="/aircraft/_examples/static/assets/f16_dobber/base.svg" draggable="false" alt="" />
+          <span class="gp-layer-dynamic">
+            <img class="gp-svg-layer" data-gp-position="up" draggable="false" src="/aircraft/_examples/static/assets/f16_dobber/shaft-up.svg" alt="" />
+            <img class="gp-svg-layer" data-gp-position="down" draggable="false" src="/aircraft/_examples/static/assets/f16_dobber/shaft-down.svg" alt="" />
+            <img class="gp-svg-layer" data-gp-position="left" draggable="false" src="/aircraft/_examples/static/assets/f16_dobber/shaft-left.svg" alt="" />
+            <img class="gp-svg-layer" data-gp-position="right" draggable="false" src="/aircraft/_examples/static/assets/f16_dobber/shaft-right.svg" alt="" />
+            <img class="gp-svg-layer" data-gp-position="center" draggable="false" src="/aircraft/_examples/static/assets/f16_dobber/shaft-center.svg" alt="" />
+          </span>
+        </button>
+        <span class="dobber-mark dobber-mark-right" aria-hidden="true">SEQ</span>
+        <img class="dobber-mark dobber-mark-down dobber-arrow" src="/aircraft/_examples/static/assets/f16_dobber/arrow-down.svg" draggable="false" alt="" aria-hidden="true" />
+      </div>
     </div>
   </section>
 </template>

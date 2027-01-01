@@ -115,7 +115,10 @@ export function layoutMarks(el, count) {
   if (![x, y].every(n => n >= 0 && n <= 100)) throw new RangeError("Invalid control origin");
   const radial = d.gpVariant === "circular";
   const axis = radial ? "radial" : d.gpAxis || "vertical";
-  const n = d.gpType === "selector" ? count : d.gpType === "switch" ? (d.gpCenter === "true" ? 3 : 2) : 0;
+  // 4-way switches use independent directional markings rather than a 1D stop strip.
+  const n = d.gpType === "selector" ? count
+    : (d.gpType === "switch" && d.gpAxis !== "4way") ? (d.gpCenter === "true" ? 3 : 2)
+    : 0;
   const points = n ? coordinates(d, n, radial) : [];
   const origin = axis === "horizontal" ? x : y;
   if (!radial && points.some((p, i) => origin + p < 0 || origin + p > 100 || (i && p <= points[i - 1]))) {

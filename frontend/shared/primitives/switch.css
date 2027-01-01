@@ -31,6 +31,10 @@
   --gp-sw-r: var(--gp-shaft-radius, 42cqw);
 }
 
+:where(.gp-layered[data-gp-type="switch"][data-gp-axis="4way"] > .gp-switch-shadow) {
+  --gp-sw-r: var(--gp-shaft-radius, 42cqmin);
+}
+
 :where(.gp-layered[data-gp-type="switch"][data-gp-state="up"] > .gp-switch-shadow) {
   transform: translate(var(--gp-sw-base-x), var(--gp-sw-base))
     matrix(1, 0, calc(-1 * var(--gp-sw-kx)), calc(1 - var(--gp-sw-k)), 0, 0);

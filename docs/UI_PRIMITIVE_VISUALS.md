@@ -41,8 +41,7 @@ The table describes visual support. See [runtime fields](UI_PRIMITIVES.md#render
 | :--- | :--- | :--- | :--- |
 | **Input** | [`button`](#primitive-1-button) | Specified | [`button.css`](../frontend/shared/primitives/button.css) |
 | **Input** | [`rocker`](#primitive-2-rocker) | Specified | [`rocker.css`](../frontend/shared/primitives/rocker.css) |
-| **Input** | [`switch`](#primitive-3-switch) | Specified | [`switch.css`](../frontend/shared/primitives/switch.css) |
-| **Input** | `hat_4` | Runtime only | Pending |
+| **Input** | [`switch`](#primitive-3-switch) | 2-way, 3-way, and 4-way | [`switch.css`](../frontend/shared/primitives/switch.css) |
 | **Input** | [`selector`](#selectors-encoders-and-dials) | Rotary and linear | [`selector.css`](../frontend/shared/primitives/selector.css) |
 | **Input** | [`encoder`](#encoder-feedback) | Rotary and linear | [`encoder.css`](../frontend/shared/primitives/encoder.css) |
 | **Input** | [`dial`](#dial-artwork) | Rotary and linear examples | [`dial.css`](../frontend/shared/primitives/dial.css) |
@@ -537,15 +536,17 @@ Give all files the same full-control `viewBox` and pivot coordinates. Leave room
 | `--gp-elevation` | `1` | Signed base height (`> 0` alpha-following outer drop shadow, `0` flush, `< 0` recessed inner well). |
 | `--gp-shaft-elevation` | `2.5` | Height of the shaft/lever tip above the panel. Controls shadow offset and softness toward the tip while keeping the socket pivot grounded. |
 | `--gp-shaft-light-x` | `0.25` | Slight horizontal light angle relative to vertical drop (`0` for strict straight-down light). |
-| `--gp-shaft-radius` | `42cqh` / `42cqw` | Effective pivot-to-tip distance used to compute the shadow taper slope (vertical / horizontal). |
+| `--gp-shaft-radius` | `42cqh` / `42cqw` / `42cqmin` | Effective pivot-to-tip distance used to compute the shadow taper slope (vertical / horizontal / 4-way). |
 | `--gp-elevation-unit` | `2 * --gp-unit` / `3.5cqmin` | Optional inheriting CSS length for 1 elevation step. |
+| `--gp-hit-pad` | `0px` | Transparent hit-area expansion around interactive `.gp-layered` controls so clicks and swipes reach surrounding markings (`--gp-hit-pad-x`, `--gp-hit-pad-y`, and per-side `--gp-hit-pad-top`/`right`/`bottom`/`left` override it). |
 
 ### State Reference (`switch.css`)
 
-| Orientation | Root attribute | Two positions | Optional third position |
+| Orientation | Root attribute | Directions | Optional rest/center position |
 | --- | --- | --- | --- |
-| Vertical | Default | `up`, `down` | `center` |
-| Horizontal | `data-gp-axis="horizontal"` | `left`, `right` | `center` |
+| Vertical | Default | `up`, `down` | `center` (with `data-gp-center="true"`) |
+| Horizontal | `data-gp-axis="horizontal"` | `left`, `right` | `center` (with `data-gp-center="true"`) |
+| Four-way | `data-gp-axis="4way"` | `up`, `down`, `left`, `right` | `center` (default rest position) |
 
 Set `data-gp-position` on each shaft image. The shared CSS displays the image whose position matches the root's `data-gp-state`. Set an initial state explicitly. A missing or unmatched state leaves only the base visible. No switch-specific CSS tokens are required.
 
@@ -581,9 +582,12 @@ Load the shared styles and scripts as described in [the mounting guide](UI_PRIMI
 
 With `mountDefault`, call `handle.receive("down")`. With a custom `mount` handler, call `handle.setState({ state: "down" })` when the aircraft reports that position. The [contact contract](UI_PRIMITIVES.md#switch-gestures) describes mouse direction, one-step swipes and keyboard activation. A selection is a request, so the aircraft can wait for simulator confirmation before changing the image.
 
-### Reference Specimen
+### Reference Specimens
 
-The [metal toggle skin](../aircraft/_examples/frontend/skins/metal_toggle.css) uses [four SVGs](../aircraft/_examples/frontend/assets/metal_toggle/) for three positions. In [Panel Studio](../panel_studio/README.md), select **switch** to compare two- and three-position gestures, inspect each layer or change the preview height. Switching to two positions from center starts the preview at down. The default local mode keeps the last selection and cycles positions on keyboard activation. See [Synchronizing a property](UI_PRIMITIVES.md#synchronizing-a-property) to try delayed feedback, rejected moves and external changes with the same skin.
+- **Toggle (2 / 3-way):** The [metal toggle skin](../aircraft/_examples/frontend/skins/metal_toggle.css) uses [four SVGs](../aircraft/_examples/frontend/assets/metal_toggle/) for three positions.
+- **4-way switch (F-16 ICP DCS):** The [F-16 Dobber skin](../aircraft/_examples/frontend/skins/f16_dobber.css) uses [six SVGs](../aircraft/_examples/frontend/assets/f16_dobber/) (`base.svg`, `center`, `up`, `down`, `left`, `right`) inside a recessed circular bezel (`--gp-elevation: -1`) with a square brushed-steel shaft (`--gp-shaft-elevation: 2.2`). Separate static arrow SVGs (`arrow-up.svg`, `arrow-down.svg`) and `RTN`/`SEQ` labels sit in a 3×3 CSS Grid around the control.
+
+In [Panel Studio](../panel_studio/README.md), select **Switch** to compare both specimens side by side: test two- and three-position travel and delayed simulator sync on the battery toggle, or test spring-return vs. latch inspection on the 4-way ICP DCS switch. The [contact contract](UI_PRIMITIVES.md#switch-gestures) describes mouse direction, outer-quadrant clicks, one-step swipes, and keyboard activation.
 
 ---
 
@@ -1095,9 +1099,8 @@ Open **Artwork** in Panel Studio to inspect the [example plate](../aircraft/_exa
 
 ## Controls without finished skins
 
-The shared runtime accepts hats and gauges. Supply their artwork and bind it to the [rendering hooks](UI_PRIMITIVES.md#rendering). The proposed `indicator` has no runtime support.
+The shared runtime accepts gauges. Supply their artwork and bind it to the [rendering hooks](UI_PRIMITIVES.md#rendering). The proposed `indicator` has no runtime support.
 
-- **`hat_4`** *(Input)* — 4-way mini-stick/hat (`center`, `up`, `down`, `left`, `right`).
 - **`indicator`** *(planned output)* — selects one piece of artwork for each named position of a mechanical or magnetic flag. No runtime support yet.
 - **`gauge_radial`** *(Output, non-interactive)* — rotating needle/pointer indicator (`--gp-angle`).
 - **`gauge_linear`** *(Output, non-interactive)* — linear bar/tape fill or sliding pointer (`--gp-value`).

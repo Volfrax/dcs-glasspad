@@ -1,6 +1,7 @@
 /*
  * Shared Inspector UI builders for Panel Studio:
  * - inspectLayerTree: universal DOM-backed layer & SVG visibility tree
+ * - inspectHitArea: universal `--gp-hit-pad` editor & live hit-box overlay
  * - inspectElevation: universal signed `--gp-elevation` control for rectangular primitives
  * - inspectDynamicLighting: universal .gp-bevel & .gp-cast-shadow section
  * - inspectMarkings: universal .gp-assembly / .gp-strip markings editor
@@ -686,6 +687,173 @@ export function inspectDynamicLighting(host, control, ctx, cleanups) {
   host.append(details);
 }
 
+const INTERACTIVE_HIT_TYPES = new Set(["button", "rocker", "switch", "selector", "encoder", "dial"]);
+
+/**
+ * Parse a CSS hit-pad length (e.g. ``"12%"``, ``"-4px"``, ``"0"``) into a numeric
+ * value and unit, defaulting unitless values to ``"%"`` for slider editing.
+ * @param {string} raw Raw CSS custom property string.
+ * @returns {{ num: number, unit: string, text: string }} Parsed slider state.
+ */
+function parseHitPad(raw) {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^(-?(?:\d*\.)?\d+)([a-z%]*)$/i);
+  if (!match) return { num: 0, unit: "%", text: "0%" };
+  const num = Number(match[1]);
+  const unit = match[2] || "%";
+  return { num: Number.isFinite(num) ? num : 0, unit, text: `${num}${unit}` };
+}
+
+/**
+ * Render a universal Hit Area inspector for interactive ``.gp-layered`` controls,
+ * exposing ``--gp-hit-pad-x``, ``--gp-hit-pad-y``, and per-side overrides plus a
+ * live hit-box preview toggle in the summary row.
+ * @param {HTMLElement} host Container where the Hit Area section is appended.
+ * @param {MountedStudioControl} control Selected control record.
+ * @param {InspectorContext} ctx Inspector context with stage bridge.
+ * @param {Array<() => void>} cleanups Disposer list drained on unselect.
+ */
+export function inspectHitArea(host, control, ctx, cleanups) {
+  if (!control.el.classList.contains("gp-layered") || !INTERACTIVE_HIT_TYPES.has(control.type)) {
+    return;
+  }
+
+  const { details, body, summary } = createFoldSection("Hit Area", false);
+
+  // Summary toggle mirrors "Bounds" in Layers so authors can inspect the hit box quickly.
+  const showLabel = document.createElement("label");
+  showLabel.className = "summary-toggle";
+  const showInput = document.createElement("input");
+  showInput.type = "checkbox";
+  showInput.checked = control.el.classList.contains("show-hit-box");
+  showLabel.append(showInput, "Show hit box");
+  listen(showLabel, "click", (ev) => ev.stopPropagation(), cleanups);
+  listen(showInput, "change", () => {
+    control.el.classList.toggle("show-hit-box", showInput.checked);
+  }, cleanups);
+  summary.append(showLabel);
+
+  const ensureVisible = () => {
+    if (!showInput.checked) {
+      showInput.checked = true;
+      control.el.classList.add("show-hit-box");
+    }
+  };
+
+  /**
+   * Remove an inline override for ``prop``, restoring any initial template value.
+   * @param {string} prop CSS custom property name.
+   */
+  const clearProp = (prop) => {
+    const orig = document.createElement("div").style;
+    orig.cssText = control.initialInlineStyle || "";
+    const origVal = orig.getPropertyValue(prop);
+    if (origVal) {
+      control.el.style.setProperty(prop, origVal, orig.getPropertyPriority(prop));
+    } else {
+      control.el.style.removeProperty(prop);
+    }
+    control.overrides.delete(prop);
+  };
+
+  const css = ctx.stage.getComputedStyle(control.el);
+  const rawUniform = css.getPropertyValue("--gp-hit-pad").trim() || "0%";
+  const initX = css.getPropertyValue("--gp-hit-pad-x").trim() || rawUniform;
+  const initY = css.getPropertyValue("--gp-hit-pad-y").trim() || rawUniform;
+
+  /**
+   * Build one hit-pad slider row and return its live DOM updater.
+   * @param {HTMLElement} container Parent container for the row.
+   * @param {string} label Short human label.
+   * @param {string} prop CSS custom property name.
+   * @param {string} initial Initial CSS value string.
+   * @param {(value: string) => void} onWrite Callback fired on slider drag.
+   * @returns {(value: string) => void} Helper to sync the slider readout to ``value``.
+   */
+  const addPadSlider = (container, label, prop, initial, onWrite) => {
+    const parsed = parseHitPad(initial);
+    const row = document.createElement("label");
+    row.className = "slider-row";
+    const caption = document.createElement("span");
+    const token = document.createElement("code");
+    token.className = "token-name";
+    token.textContent = prop;
+    caption.append(label, token);
+
+    const input = document.createElement("input");
+    input.type = "range";
+    input.name = prop;
+    input.min = String(Math.min(-20, parsed.num));
+    input.max = String(Math.max(80, parsed.num));
+    input.step = "1";
+    input.value = String(parsed.num);
+
+    const output = document.createElement("code");
+    output.textContent = parsed.text;
+    let activeUnit = parsed.unit;
+
+    listen(input, "input", () => {
+      const value = `${input.value.trim()}${activeUnit}`;
+      output.textContent = value;
+      ensureVisible();
+      onWrite(value);
+    }, cleanups);
+
+    row.append(caption, input, output);
+    container.append(row);
+
+    return (value) => {
+      const next = parseHitPad(value);
+      activeUnit = next.unit;
+      input.min = String(Math.min(-20, next.num));
+      input.max = String(Math.max(80, next.num));
+      input.value = String(next.num);
+      output.textContent = next.text;
+    };
+  };
+
+  /** @type {Array<(value: string) => void>} */
+  const syncSideX = [];
+  /** @type {Array<(value: string) => void>} */
+  const syncSideY = [];
+
+  addPadSlider(body, "Horizontal", "--gp-hit-pad-x", initX, (value) => {
+    clearProp("--gp-hit-pad-left");
+    clearProp("--gp-hit-pad-right");
+    setOverride(control, "--gp-hit-pad-x", value);
+    for (const sync of syncSideX) sync(value);
+  });
+  addPadSlider(body, "Vertical", "--gp-hit-pad-y", initY, (value) => {
+    clearProp("--gp-hit-pad-top");
+    clearProp("--gp-hit-pad-bottom");
+    setOverride(control, "--gp-hit-pad-y", value);
+    for (const sync of syncSideY) sync(value);
+  });
+
+  const sidesGroup = document.createElement("div");
+  sidesGroup.className = "ctrl-sub";
+  const sidesTitle = document.createElement("h4");
+  sidesTitle.className = "ctrl-subtitle";
+  sidesTitle.textContent = "Per-side overrides";
+  sidesGroup.append(sidesTitle);
+
+  /** @type {Array<[string, string, string, Array<(value: string) => void>]>} */
+  const sideSpecs = [
+    ["Top", "--gp-hit-pad-top", css.getPropertyValue("--gp-hit-pad-top").trim() || initY, syncSideY],
+    ["Right", "--gp-hit-pad-right", css.getPropertyValue("--gp-hit-pad-right").trim() || initX, syncSideX],
+    ["Bottom", "--gp-hit-pad-bottom", css.getPropertyValue("--gp-hit-pad-bottom").trim() || initY, syncSideY],
+    ["Left", "--gp-hit-pad-left", css.getPropertyValue("--gp-hit-pad-left").trim() || initX, syncSideX],
+  ];
+  for (const [label, prop, initial, bucket] of sideSpecs) {
+    bucket.push(addPadSlider(sidesGroup, label, prop, initial, (value) => {
+      setOverride(control, prop, value);
+    }));
+  }
+
+  body.append(sidesGroup);
+  host.append(details);
+}
+
 /**
  * Render a universal Panel Markings inspector whenever ``control`` sits inside
  * a ``.gp-assembly`` with sibling ``.gp-strip`` elements.
@@ -843,7 +1011,7 @@ export function inspectMarkings(host, control, ctx, cleanups) {
  * @param {InspectorContext} ctx Inspector context.
  */
 export function resetSharedInspectors(control, ctx) {
-  control.el.classList.remove("show-bounds", "studio-hidden-layer");
+  control.el.classList.remove("show-bounds", "show-hit-box", "studio-hidden-layer");
   for (const node of ctx.stage.queryAll(".studio-hidden-layer", control.el)) {
     node.classList.remove("studio-hidden-layer");
   }
