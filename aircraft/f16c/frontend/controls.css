@@ -219,3 +219,11 @@
 #panel dialog [aria-pressed="true"]::after {
   content: "  ✓";
 }
+
+/* The shared shaft artwork occupies the center of the larger touch target. */
+#controls .standard-dobber > .gp-layer-bg,
+#controls .standard-dobber > .gp-layer-dynamic {
+  inset: 28%;
+  width: 44%;
+  height: 44%;
+}

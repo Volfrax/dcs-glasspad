@@ -629,6 +629,7 @@ function rocker(a) {
       a === (sign < 0 ? "UP" : "DOWN") ? A : W,
     );
   }
+  if (standard) return;
   circ(0, 1, 25, "#101112", "#555653", 1.3);
   circ(0, 0, 21, "#42474a", "#0a0a0b", 1.25);
   circ(0, 0, 16, "#131517", "#555550");
@@ -1391,7 +1392,7 @@ function mountLever(el, id) {
   });
   el.className = "gp-layered metal-toggle";
   if (id === "drift" || id === "gain") el.classList.add("aux");
-  const dir = "/aircraft/f16c/static/assets/metal_toggle/";
+  const dir = "/static/shared/assets/metal_toggle/";
   el.innerHTML =
     '<img class="gp-svg-layer gp-layer-bg" draggable="false" alt="" src="' +
     dir +
@@ -1528,7 +1529,7 @@ function mountStepper(el, keys) {
     gpAxis: "vertical",
     gpState: "center",
   });
-  const dir = "/aircraft/f16c/static/assets/f16_icp_rocker/";
+  const dir = "/static/shared/assets/f16_icp_rocker/";
   const mark = keys[0] === "dedUp" ? "tri_" : "arrow_";
   el.innerHTML =
     '<img class="gp-layer-bg gp-svg-layer" src="' +
@@ -1564,6 +1565,25 @@ function mountStepper(el, keys) {
 function mountDobber(el) {
   el.dataset.gpType = "switch";
   el.dataset.gpAxis = "4way";
+  if (standard) {
+    el.classList.add("gp-layered", "standard-dobber");
+    const base = "/static/shared/assets/f16_dobber/";
+    const image = (/** @type {string} */ file, /** @type {string} */ position = "") => {
+      const layer = document.createElement("img");
+      layer.className = "gp-svg-layer";
+      layer.src = base + file + ".svg";
+      layer.alt = "";
+      layer.draggable = false;
+      if (position) layer.dataset.gpPosition = position;
+      else layer.classList.add("gp-layer-bg");
+      return layer;
+    };
+    const shaft = document.createElement("span");
+    shaft.className = "gp-layer-dynamic";
+    for (const position of ["up", "down", "left", "right", "center"])
+      shaft.append(image("shaft-" + position, position));
+    el.append(image("base"), shaft);
+  }
   const lever = mountDefault(el, (value) => {
     hatDir = value === "left" ? "RTN" : value === "right" ? "SEQ" :
       value === "up" ? "UP" : value === "down" ? "DOWN" : "";
