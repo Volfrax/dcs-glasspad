@@ -54,3 +54,22 @@ bounded to 32 KiB of vertices and 4 KiB of indices. Sparse indices beyond
 the copied range are rejected. Deferred draws, procedural lines and other
 formats require additional validation or another adapter. The Hornet remains
 unverified. The module has no automatic aircraft registration.
+
+## Porting checklist
+
+1. Capture several powered and unpowered frames in a local test mission.
+   Compare descriptor keys across frames and verify that the capture budget
+   was not exhausted before making negative claims.
+2. Confirm the candidate sheet and its GPU format. If the game uses a
+   compressed sheet or deferred context, extend the shared reader first.
+3. Add the aircraft profile and decoder in the aircraft module. Keep DCS
+   names, coordinate transforms and symbol meanings out of the shared layer.
+4. Compare several live targets against cockpit positions across mission
+   reloads and zoom or view changes before enabling the adapter by default.
+
+The shared discovery path ran in a local Hornet session. All three requests
+filled the descriptor table, including 512 by 512 DXGI format 77 (BC3)
+textures. Their association with the RWR is unconfirmed. The current shared
+geometry reader cannot match BC3 alpha, and no Hornet decoder is supplied.
+The independent DX11 test verified discovery and geometry for a rectangular
+RGBA8 sheet with a non-indexed draw.
