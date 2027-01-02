@@ -24,6 +24,7 @@ class Profile:
     max_vertices: int = 2048
     multiple: int = 1
     indexed_only: bool = False
+    filter_discovery: bool = False
 
     def __post_init__(self):
         if not (
@@ -152,7 +153,7 @@ def _inspect(pid, profile):
                 profile.max_vertices,
                 profile.multiple,
                 profile.indexed_only,
-                not refs,
+                0 if refs else (2 if profile.filter_discovery else 1),
             )
             ct.memmove(options, params, len(params))
             ct.memmove(base + 16, raw, 128)

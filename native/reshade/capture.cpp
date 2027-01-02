@@ -443,7 +443,7 @@ static void observe(api::command_list *cmd, U nverts, U inst, U first, int32_t b
 {
     if (!active || cmd->get_device() != owner || cmd->get_native() != uint64_t(immediate))
         return;
-    if (!symbols::profile.discover && ((symbols::profile.indexedOnly && !isIndexed) || inst != 1 ||
+    if (symbols::profile.discover != 1 && ((symbols::profile.indexedOnly && !isIndexed) || inst != 1 ||
                                        nverts > symbols::profile.maxVertices || nverts % symbols::profile.multiple))
         return;
     if (++report.draws > 40000)
@@ -481,7 +481,10 @@ static void observe(api::command_list *cmd, U nverts, U inst, U first, int32_t b
         texture->GetDesc(&d);
         if (symbols::profile.discover)
         {
+            // Narrow discovery before the descriptor table fills with scenery.
             using namespace symbols;
+            if (profile.discover == 2 && (d.Width != profile.width || d.Height != profile.height))
+                continue;
             symbols::Candidate key{d.Width, d.Height, U(d.Format), U(isIndexed), nverts, inst, slot, 1};
             U i = 0;
             while (i < candidateCount && memcmp(&candidates[i], &key, offsetof(symbols::Candidate, hits)))
@@ -589,7 +592,7 @@ static void tick()
         request = req;
         auto &p = symbols::profile;
         auto next = symbols::data->options;
-        if (memcmp(&next, &p, sizeof(p)))
+        if (memcmp(&next, &p, sizeof(p)) || memcmp(symbols::signatures, symbols::data->reference, 128))
             symbols::forget();
         p = next;
         p.multiple = std::max(1u, p.multiple);

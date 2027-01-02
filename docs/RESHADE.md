@@ -4,6 +4,8 @@ Use this guide to connect an instrument that DCS already renders into a DX11 tex
 
 **Integration status.** The native add-on, Python service and installer are available. Existing aircraft still use their current video source. The installer cannot identify a display. Declare each direct channel in `AircraftMetadata.reshade`. [Stream integration](#stream-integration) shows how to reuse the viewport WebSocket and snapshot routes.
 
+For layered symbols, see [RWR discovery, capture and drawing](RWR_CAPTURE.md).
+
 ## How a frame reaches GlassPad
 
 1. **Discover.** ReShade loads `GlassPad.addon64` inside the DX11 host. In `native/reshade/capture.cpp`, `viewCreated` assigns each eligible render-target view a temporary ID. While a reader is active, `bound` records how often and in what order immediate and deferred contexts bind each view.
