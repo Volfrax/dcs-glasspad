@@ -11,7 +11,7 @@ if (!(canvasEl instanceof HTMLCanvasElement))
 const context = canvasEl.getContext("2d");
 if (!context) throw new Error("F-16C panel 2D context is unavailable");
 const canvas = canvasEl;
-const g = context;
+let g = context;
 g.scale(2, 2);
 let classic = false,
   clean = false,
@@ -343,111 +343,22 @@ function key(id, x, y, w, h, label = "", opt = {}) {
     py = 2,
     grip = false,
   } = opt;
-  const push = down(id),
-    cx = x + w / 2,
-    cy = y + h / 2;
-  const layered = standard && id !== "expand";
-  zone(
-    id,
-    x - px,
-    y - py,
-    w + 2 * px,
-    h + 2 * py,
-    layered
-      ? {
-          cap: {
-            label,
-            on,
-            circle,
-            grip,
-            dx: (100 * px) / (w + 2 * px),
-            dy: (100 * py) / (h + 2 * py),
-            caption: opt.caption,
-            direction: opt.direction,
-          },
-        }
-      : {},
-  );
-  if (layered) {
-    if (id === "wing" || id === "center")
-      document
-        .querySelector('[data-gp-id="' + id + '"]')
-        ?.classList.toggle("lit-key", on);
-    return;
-  }
-  /**
-   * @param {number} inset
-   * @param {number} dy
-   * @param {string | HTMLCanvasElement | null} fill
-   * @param {string | null} edge
-   * @param {number} [b]
-   */
-  function cap(inset, dy, fill, edge, b = 1) {
-    if (circle) circ(cx, cy + dy, w / 2 - inset, fill, edge, b);
-    else
-      rect(
-        x + inset,
-        y + dy + inset,
-        w - inset * 2,
-        h - inset * 2,
-        fill,
-        Math.max(1, r - inset * 0.35),
-        edge,
-        b,
-      );
-  }
-  if (atlas && grip && !push) {
-    const size = Math.min(w, h) + 1;
-    detail(99, 191, 43, 46, cx - size / 2, cy - size / 2, size, size);
-    return;
-  }
-  const d = push ? 2 : 0;
-  cap(-0.7, 1, "#11151a", "#0b0d11", 1.15);
-  cap(0.6, 1, "#20252d", "#12151b");
-  cap(1, d, "#828e96", "#151a20");
-  cap(
-    2,
-    d,
-    push
-      ? "#252e38"
-      : on
-        ? classic
-          ? "#2c402e"
-          : "#163f46"
-        : circle
-          ? paint.round
-          : paint.key,
-    push ? W : on ? A : "#697783",
-    0.7,
-  );
-  if (!circle && !push) {
-    line(x + 5, y + 2, x + w - 5, y + 2, "#a5b0b8", 0.9);
-    line(x + 3, y + h - 2, x + w - 3, y + h - 2, "#252c34", 1.8);
-  }
-  if (grip) {
-    if (clean) line(cx - 8, cy, cx + 8, cy, W, 2.8);
-    else cap(6, d, null, push ? W : "#ced1cc", 1);
-  }
-  if (on) line(cx - 19, y + 6, cx + 19, y + 6, A, 2.5);
-  if (atlas && circle && !push) {
-    // Preserve the outer rings, redraw all legends at native canvas resolution.
-    g.save();
-    g.beginPath();
-    g.arc(cx, cy, w / 2, 0, Math.PI * 2);
-    g.arc(cx, cy, w * 0.401, 0, Math.PI * 2, true);
-    g.clip("evenodd");
-    detail(580, 29, 58, 58, x, y, w, h);
-    g.restore();
-  }
-  if (atlas && !circle && !push && !on && !grip) {
-    // Use the photographed unmarked rim of the 3 key. Live legends stay vector.
-    const t = 4;
-    detail(602, 94, 64, 9, x - 1, y - 1, w + 2, t + 1);
-    detail(602, 155, 64, 7, x - 1, y + h - t, w + 2, t + 1);
-    detail(602, 102, 8, 53, x - 1, y + t, t + 1, h - 2 * t);
-    detail(658, 102, 8, 53, x + w - t, y + t, t + 1, h - 2 * t);
-  }
-  if (label) txt(cx, cy + (push ? 1 : 0), label, font, on ? A : W, w - 9);
+  zone(id, x - px, y - py, w + 2 * px, h + 2 * py, {
+    cap: {
+      label,
+      on,
+      circle,
+      grip,
+      dx: (100 * px) / (w + 2 * px),
+      dy: (100 * py) / (h + 2 * py),
+      caption: opt.caption,
+      direction: opt.direction,
+    },
+  });
+  if (id === "wing" || id === "center")
+    document
+      .querySelector('[data-gp-id="' + id + '"]')
+      ?.classList.toggle("lit-key", on);
 }
 /**
  * @param {string} id
@@ -467,10 +378,6 @@ function zone(id, x, y, w, h, opt = {}) {
     h: (h * m.d) / 2,
     ...opt,
   });
-}
-/** @param {string} id */
-function down(id) {
-  return flashes.has(id) || pressed.has(id);
 }
 /**
  * @param {number} x
@@ -546,6 +453,56 @@ function pair(x, start) {
       });
   });
 }
+/** @type {Map<string, HTMLElement>} */
+const outputs = new Map();
+
+/** Mount each instrument once per view below the shared input layer.
+ * @param {string} id @param {string} type @param {number} x @param {number} y
+ * @param {number} width @param {number} height */
+function output(id, type, x, y, width, height) {
+  const el = document.createElement("div");
+  el.className = "gp-layered f16-output";
+  Object.assign(el.dataset, { gpId: id, gpType: type });
+  Object.assign(el.style, {
+    left: x / 12 + "%",
+    top: y / 8.34 + "%",
+    width: width / 12 + "%",
+    height: height / 8.34 + "%",
+  });
+  controls?.before(el);
+  outputs.set(id, el);
+  return el;
+}
+
+/** Reuse the media surface during telemetry updates and video playback.
+ * @param {string} id @param {number} x @param {number} y
+ * @param {number} w @param {number} h @param {() => void} paint */
+function screen(id, x, y, w, h, paint) {
+  let el = outputs.get(id);
+  if (!el) {
+    el = output(id, "screen", x, y, w, h);
+    const media = document.createElement("canvas");
+    media.className = "gp-layer-media";
+    media.width = Math.round(w * 2);
+    media.height = Math.round(h * 2);
+    el.append(media);
+    mount(el);
+  }
+  const ctx = el.querySelector("canvas")?.getContext("2d");
+  if (!ctx) return;
+  const previous = g;
+  g = ctx;
+  ctx.save();
+  try {
+    ctx.setTransform(ctx.canvas.width / w, 0, 0, ctx.canvas.height / h, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    paint();
+  } finally {
+    ctx.restore();
+    g = previous;
+  }
+}
+
 /**
  * @param {number} x
  * @param {number} y
@@ -553,7 +510,7 @@ function pair(x, start) {
  * @param {number} h
  */
 function ded(x, y, w, h) {
-  local(x, y, 1, () => {
+  screen("ded", x, y, w, h, () => {
     if (atlas) face(w, h);
     else rect(0.5, 0.5, w - 1, h - 1, "#080e0b", 10, "#45524f");
     rect(5, 5, w - 10, h - 10, "#08100b", 7, "#122019");
@@ -588,8 +545,6 @@ function ded(x, y, w, h) {
       txt(w - 6, 10, "!", 13, Y);
   });
 }
-/** @type {Partial<Record<F16PadDir, [number, number]>>} */
-const arrows = { UP: [0, -1], DOWN: [0, 1], RTN: [-1, 0], SEQ: [1, 0] };
 /** @type {F16PadDir} */
 let glow = "";
 /** @type {number | undefined} */
@@ -616,7 +571,6 @@ function arrowhead(x, y, dx, dy, r, c) {
  * @param {F16PadDir | undefined} a
  */
 function rocker(a) {
-  const [dx, dy] = (a && arrows[a]) || [0, 0];
   for (const sign of [-1, 1]) {
     const name = sign < 0 ? "RTN" : "SEQ";
     txt(sign * 43, 0, name, 18, a === name ? A : W, 29);
@@ -629,31 +583,6 @@ function rocker(a) {
       a === (sign < 0 ? "UP" : "DOWN") ? A : W,
     );
   }
-  circ(0, 1, 25, "#101112", "#555653", 1.3);
-  circ(0, 0, 21, "#42474a", "#0a0a0b", 1.25);
-  circ(0, 0, 16, "#131517", "#555550");
-  line(0, 0, dx * 22, dy * 22, "#aaa89f", 10);
-  const x = dx * 18,
-    y = dy * 18;
-  if (atlas) {
-    g.save();
-    g.beginPath();
-    g.arc(0, 0, 25, 0, Math.PI * 2);
-    g.clip();
-    detail(578, 318, 55, 54, -25, -25, 50, 50);
-    g.restore();
-    g.save();
-    g.beginPath();
-    g.roundRect(x - 12, y - 13, 24, 26, 5);
-    g.clip();
-    detail(592, 343, 26, 26, x - 12, y - 13, 24, 26);
-    g.restore();
-    if (a) rect(x - 12, y - 13, 24, 26, null, 5, A, 1.5);
-    return;
-  }
-  rect(x - 10, y - 14, 20, 30, "#babcb9", 3, a ? A : "#181919", 1.5);
-  for (let i = -2; i <= 2; i++)
-    line(x - 8, y + 4 * i, x + 8, y + 4 * i, "#55585c", 1.5);
 }
 /**
  * @param {number} x
@@ -683,10 +612,6 @@ function keyboard(full) {
       i < 2 ? "" : s,
       { circle: true, font: 15, px: 4, py: 4, caption: "COM" },
     );
-    if (!standard && i < 2) {
-      txt(cx, cy - 7, "COM", full ? 12 : 13);
-      txt(cx, cy + 8, s[3], full ? 15 : 16);
-    }
   });
   const names = [
     "T-ILS",
@@ -720,12 +645,6 @@ function keyboard(full) {
       px: full ? 5 : 6,
       py: full ? 5 : 3.8,
     });
-    if (!standard && !act) {
-      const dir = { 2: "N", 4: "W", 6: "E", 8: "S", 0: "–" }[code];
-      if (s) txt(cx, cy - (full ? 9 : 14), s, 13, W, w - 10);
-      txt(cx, cy + (full ? 9 : 9.5), code, full ? 19 : 28);
-      if (dir) txt(cx + w / 2 - 10, cy + (full ? 10 : 16), dir, 10);
-    }
   });
 }
 /**
@@ -746,32 +665,7 @@ function stepper(x, y, w, h, up, dn) {
  * @param {boolean} close
  */
 function expandKey(x, y, size, close) {
-  key("expand", x, y, size, size);
-  const gap = size * 0.23,
-    arm = size * 0.16;
-  for (const i of [-1, 1])
-    for (const j of [-1, 1]) {
-      const a = x + size / 2 + gap * i,
-        b = y + size / 2 + gap * j;
-      const u = a - arm * i,
-        v = b - arm * j;
-      path(
-        close
-          ? [
-              [u, b],
-              [u, v],
-              [a, v],
-            ]
-          : [
-              [u, b],
-              [a, b],
-              [a, v],
-            ],
-        null,
-        W,
-        size * 0.045,
-      );
-    }
+  key("expand", x, y, size, size, close ? "↙" : "⛶");
 }
 function icp() {
   local(414, 170, 1, () => {
@@ -795,34 +689,6 @@ const wheelValues = new Map();
 /** @param {F16WheelId} id @param {number} x @param {number} y */
 function wheel(id, x, y) {
   zone(id, x - 5, y - 4, 40, 111, { wheel: id });
-  const value = wheelValues.get(id) ?? bounded(state?.args?.[id] ?? 0);
-  const active = pressed.has(id);
-  g.save();
-  rect(x - 2, y - 2, 33, 106, "#0c0f14", 5, active ? "#77aa82" : "#4b535c");
-  g.beginPath();
-  g.roundRect(x, y, 29, 102, 4);
-  g.clip();
-  // Ten design pixels per ridge. Discrete bands instead of CSS gradients.
-  const pitch = (10 * 432) / 822;
-  const offset = ((1 - value) * travel * 432) / 822;
-  for (let top = y - pitch + (offset % pitch); top < y + 102; top += pitch) {
-    const edge = Math.min(top - y, y + 102 - top);
-    const color = edge < 6 ? "#343d49" : edge < 16 ? "#56616d" : "#7c8996";
-    rect(x, top, 29, pitch + 0.5, "#1b212b");
-    rect(x, top + pitch * 0.18, 29, pitch * 0.53, color);
-    line(
-      x,
-      top + pitch * 0.31,
-      x + 29,
-      top + pitch * 0.31,
-      edge < 12 ? "#68747f" : "#a5b1ba",
-      0.65,
-    );
-  }
-  for (const side of [x + 0.7, x + 28.3])
-    line(side, y, side, y + 102, "#10141aba", 1.6);
-  if (active) rect(x, y + 99 - value * 99, 29, 3, A);
-  g.restore();
 }
 
 function fullICP() {
@@ -896,7 +762,7 @@ function auxSwitch(x, y, arg, labels, ids) {
       cy = y + (i - 1) * shift;
     const w = i === 1 ? 25 : arg === "gain" ? 43 : 68;
     zone(ids[i], cx - w / 2, cy - 10.5, w, 21, { detent: [arg, i] });
-    txt(cx, cy, s, 12, down(ids[i]) ? A : W, w);
+    txt(cx, cy, s, 12, flashes.has(ids[i]) || pressed.has(ids[i]) ? A : W, w);
   });
   zone(arg, x - 12, y - 14, 24, 28, { shaft: arg });
 }
@@ -987,7 +853,11 @@ function rwrTracks(data) {
     if (helmet && at < 0) continue;
     const label = at >= 0 ? labels.splice(at, 1)[0] : "";
     const r = helmet
-      ? (data.rwrGeometry && typeof radius === "number" && Number.isFinite(radius) ? radius : 85)
+      ? data.rwrGeometry &&
+        typeof radius === "number" &&
+        Number.isFinite(radius)
+        ? radius
+        : 85
       : 95 -
         56 *
           (typeof power === "number" && Number.isFinite(power)
@@ -1023,48 +893,66 @@ function rwr(x, y, w, h) {
     const header = h > 250 ? 64 : 0;
     const space = 0;
     const r = Math.min(w / 2 - 13, (h - header) / 2 - 9);
-    if (unplaced.length && !tracks.length && !state?.rwrGeometry && missingSince &&
-        performance.now()-missingSince>1250) {
+    if (
+      unplaced.length &&
+      !tracks.length &&
+      !state?.rwrGeometry &&
+      missingSince &&
+      performance.now() - missingSince > 1250
+    ) {
       txt(39, h <= 250 ? 47 : 30, "NO BRG", 12, Y);
     }
     local(w / 2, (h + header - space) / 2, r / 115, () => {
       circ(0, 0, 115, "#07110e", "#364a46", 2);
       // The engraved reticle stays fixed, even when several emitters coincide.
       const ink = "#63806c";
-      for (const i of [57, 19]) circ(0, 0, i, null, ink, .9);
+      for (const i of [57, 19]) circ(0, 0, i, null, ink, 0.9);
       g.save();
-      for (let i=0;i<24;i++) {
-        line(0,-108,0,i%6 ? -98 : 0,ink,.95);
-        g.rotate(Math.PI/12);
+      for (let i = 0; i < 24; i++) {
+        line(0, -108, 0, i % 6 ? -98 : 0, ink, 0.95);
+        g.rotate(Math.PI / 12);
       }
       g.restore();
-      for (const k of [-1,1]) {
-        line(0,8*k,0,18*k,G,2);
-        line(8*k,0,18*k,0,G,2);
+      for (const k of [-1, 1]) {
+        line(0, 8 * k, 0, 18 * k, G, 2);
+        line(8 * k, 0, 18 * k, 0, G, 2);
       }
       if (mode) txt(12, 11, mode, 12, G, 14);
       const outlines = state?.rwrGeometry ? state.rwrOverlays : null;
       // A diamond with half-diagonal d encloses a square of side d
       // and a circle of radius d / sqrt(2).
-      const d = 22, ring = d / Math.SQRT2;
+      const d = 22,
+        ring = d / Math.SQRT2;
       /** @param {number} x @param {number} y */
-      function diamond(x,y) {
-        path([[x,y-d],[x+d,y],[x,y+d],[x-d,y],[x,y-d]],null,G,1.5);
+      function diamond(x, y) {
+        path(
+          [
+            [x, y - d],
+            [x + d, y],
+            [x, y + d],
+            [x - d, y],
+            [x, y - d],
+          ],
+          null,
+          G,
+          1.5,
+        );
       }
-      for (const {kind,x,y} of outlines || []) {
-        if (kind==="diamond") diamond(x,y);
-        if (kind==="circle") circ(x,y,ring,null,G,1.5);
-        if (kind==="square") rect(x-d/2,y-d/2,d,d,null,0,G,1.5);
+      for (const { kind, x, y } of outlines || []) {
+        if (kind === "diamond") diamond(x, y);
+        if (kind === "circle") circ(x, y, ring, null, G, 1.5);
+        if (kind === "square")
+          rect(x - d / 2, y - d / 2, d, d, null, 0, G, 1.5);
       }
-      for (const {x,y,label,caret,signal,primary} of tracks) {
+      for (const { x, y, label, caret, signal, primary } of tracks) {
         if (typeof caret === "number" && Number.isFinite(caret)) {
-          line(x-5,y-caret+2,x,y-caret-1,G,1.6);
-          line(x,y-caret-1,x+5,y-caret+2,G,1.6);
+          line(x - 5, y - caret + 2, x, y - caret - 1, G, 1.6);
+          line(x, y - caret - 1, x + 5, y - caret + 2, G, 1.6);
         }
-        if (!outlines && (primary || signal==="lock")) diamond(x,y);
-        const launch=signal==="missile_radio_guided";
-        if (launch) circ(x,y,ring,null,G,1.5);
-        if (label) txt(x,y,label,14,G,20);
+        if (!outlines && (primary || signal === "lock")) diamond(x, y);
+        const launch = signal === "missile_radio_guided";
+        if (launch) circ(x, y, ring, null, G, 1.5);
+        if (label) txt(x, y, label, 14, G, 20);
         else if (launch) tri(x, y, true, G, 8);
         else if (signal === "track_while_scan")
           rect(x - 5, y - 5, 10, 10, null, 0, G, 1.6);
@@ -1120,6 +1008,61 @@ function fuelReadings(data) {
 function fuelAngle(pounds) {
   return (-126 + pounds * 0.06) * rad;
 }
+/** @type {Map<string, (value: number|null) => void>} */
+const gauges = new Map();
+
+/** @type {((text:string)=>void)|undefined} */
+let updateTotal;
+
+/** Preserve leading zeros and blank indications on the mechanical counter.
+ * @param {DOMMatrix} matrix @param {string} text */
+function fuelCounter(matrix, text) {
+  if (!updateTotal) {
+    const scale = matrix.a / 2;
+    const el = output(
+      "fuel-total",
+      "fixed_display",
+      matrix.e / 2 - 50 * scale,
+      matrix.f / 2 + 39 * scale,
+      100 * scale,
+      32 * scale,
+    );
+    el.dataset.gpLength = "5";
+    const handle = mount(el);
+    if ("isMoving" in handle) throw new Error("Expected a counter");
+    updateTotal = (value) => handle.setState({ text: value });
+  }
+  updateTotal(text);
+}
+
+/** Use the shared radial scale for the two independently driven needles.
+ * @param {string} id @param {number|null} value @param {DOMMatrix} m @param {string} color */
+function fuelNeedle(id, value, m, color) {
+  if (!gauges.has(id)) {
+    const size = 106 * m.a;
+    const el = output(
+      id,
+      "gauge_radial",
+      (m.e - size) / 2,
+      (m.f - size) / 2,
+      size,
+      size,
+    );
+    Object.assign(el.dataset, { gpStart: "-126", gpSweep: "252" });
+    el.style.color = color;
+    const needle = document.createElement("span");
+    needle.className = "gp-layer-dynamic";
+    el.append(needle);
+    const gauge = mount(el);
+    if ("isMoving" in gauge) throw new Error("Expected a gauge");
+    gauges.set(id, (reading) => {
+      el.hidden = reading === null;
+      if (reading !== null) gauge.setState({ value: reading / 4200 });
+    });
+  }
+  gauges.get(id)?.(value);
+}
+
 /**
  * @param {number} x
  * @param {number} y
@@ -1140,33 +1083,9 @@ function fuel(x, y, w, h) {
         line(0, -96, 0, i % 5 ? -89 : -82, W, i % 5 ? 1.25 : 2.6);
         g.restore();
       }
-      // The longer, wider A/L needle remains visible under F/R at equal values.
-      /**
-       * @param {number | null} value
-       * @param {string} c
-       * @param {number} width
-       * @param {number} len
-       */
-      function needle(value, c, width, len) {
-        if (typeof value !== "number" || !Number.isFinite(value)) return;
-        g.save();
-        g.rotate(fuelAngle(value));
-        path(
-          [
-            [-width, 1],
-            [-width * 0.81, -len + 15],
-            [0, -len],
-            [width * 0.81, -len + 15],
-            [width, 1],
-          ],
-          c,
-          "#070a0c",
-          0.6,
-        );
-        g.restore();
-      }
-      needle(left, aftColor, 6, 92);
-      needle(right, W, 3.5, 86);
+      const matrix = g.getTransform();
+      fuelNeedle("aft", left, matrix, aftColor);
+      fuelNeedle("forward", right, matrix, W);
       for (let i = 0; i <= 40; i += 5) {
         const a = fuelAngle(i * 100),
           x = Math.sin(a) * 72,
@@ -1178,10 +1097,7 @@ function fuel(x, y, w, h) {
       circ(0, 0, 5, "#070b10");
       txt(0, 28, "× 100 LB", 11.5, M, 48);
       rect(-50, 39, 100, 32, "#020406", 3, "#34414b");
-      for (let n = 0; n < 5; n++) {
-        if (n) line(n * 20 - 50, 41, n * 20 - 50, 69, "#26313b");
-        txt(n * 20 - 40, 55, total[n], 26, W, 19, mono);
-      }
+      fuelCounter(matrix, total);
       txt(0, 83, "TOTAL LB", 12, M);
     });
     const mid = w * 0.77,
@@ -1242,15 +1158,22 @@ function instrument(idx, x, y, size, bleed = 0) {
 }
 /** @param {F16VideoArea} area */
 function drawArea({ idx, x, y, size, bleed, matrix }) {
-  g.save();
-  g.setTransform(matrix);
-  g.beginPath();
-  g.rect(x, y, size, size);
-  g.clip();
-  tile(idx, x - bleed, y - bleed, size + 2 * bleed);
-  g.restore();
+  const scale = matrix.a / 2;
+  const width = size * scale;
+  screen(
+    "video-" + idx,
+    (matrix.e + x * matrix.a) / 2,
+    (matrix.f + y * matrix.d) / 2,
+    width,
+    width,
+    () => {
+      g.scale(scale, scale);
+      tile(idx, -bleed, -bleed, size + 2 * bleed);
+    },
+  );
 }
 function draw() {
+  if (layout !== focusSide) unmountLayout();
   videoAreas.length = 0;
   g.fillStyle = "#06090c";
   g.fillRect(0, 0, 1200, 834);
@@ -1391,11 +1314,11 @@ function mountLever(el, id) {
   });
   el.className = "gp-layered metal-toggle";
   if (id === "drift" || id === "gain") el.classList.add("aux");
-  const dir = "/aircraft/f16c/static/assets/metal_toggle/";
+  const dir = "/static/shared/assets/metal_toggle/";
   el.innerHTML =
     '<img class="gp-svg-layer gp-layer-bg" draggable="false" alt="" src="' +
     dir +
-    'base.svg">' +
+    'base.svg"><span class="gp-layer-dynamic">' +
     stops
       .map(
         (stop) =>
@@ -1407,7 +1330,8 @@ function mountLever(el, id) {
           stop +
           '.svg">',
       )
-      .join("");
+      .join("") +
+    "</span>";
   const handle = mount(el, {
     onSelect(value) {
       if (!state || typeof value !== "string") return;
@@ -1458,6 +1382,12 @@ function mountWheel(el, id) {
     gpFlush: "40",
     gpSettle: "300",
   });
+  el.classList.add("gp-layered", "icp-wheel");
+  el.dataset.gpPeriod = "10";
+  const drum = document.createElement("span");
+  drum.className = "gp-layer-dynamic";
+  for (let i = 0; i < 21; i++) drum.append(document.createElement("i"));
+  el.append(drum);
   let live = true;
   // The shared wheel handles motion and braking. Preserve the F-16 half-tap
   // shortcut only for stationary contacts that did not interrupt coasting.
@@ -1528,7 +1458,7 @@ function mountStepper(el, keys) {
     gpAxis: "vertical",
     gpState: "center",
   });
-  const dir = "/aircraft/f16c/static/assets/f16_icp_rocker/";
+  const dir = "/static/shared/assets/f16_icp_rocker/";
   const mark = keys[0] === "dedUp" ? "tri_" : "arrow_";
   el.innerHTML =
     '<img class="gp-layer-bg gp-svg-layer" src="' +
@@ -1564,9 +1494,39 @@ function mountStepper(el, keys) {
 function mountDobber(el) {
   el.dataset.gpType = "switch";
   el.dataset.gpAxis = "4way";
+  {
+    el.classList.add("gp-layered", "standard-dobber");
+    const base = "/static/shared/assets/f16_dobber/";
+    const image = (
+      /** @type {string} */ file,
+      /** @type {string} */ position = "",
+    ) => {
+      const layer = document.createElement("img");
+      layer.className = "gp-svg-layer";
+      layer.src = base + file + ".svg";
+      layer.alt = "";
+      layer.draggable = false;
+      if (position) layer.dataset.gpPosition = position;
+      else layer.classList.add("gp-layer-bg");
+      return layer;
+    };
+    const shaft = document.createElement("span");
+    shaft.className = "gp-layer-dynamic";
+    for (const position of ["up", "down", "left", "right", "center"])
+      shaft.append(image("shaft-" + position, position));
+    el.append(image("base"), shaft);
+  }
   const lever = mountDefault(el, (value) => {
-    hatDir = value === "left" ? "RTN" : value === "right" ? "SEQ" :
-      value === "up" ? "UP" : value === "down" ? "DOWN" : "";
+    hatDir =
+      value === "left"
+        ? "RTN"
+        : value === "right"
+          ? "SEQ"
+          : value === "up"
+            ? "UP"
+            : value === "down"
+              ? "DOWN"
+              : "";
     if (state && hatDir) {
       pulse(hatDir);
       glow = hatDir;
@@ -1664,6 +1624,10 @@ function receiveControls() {
 function unmountLayout() {
   for (const dispose of cleanup.splice(0)) dispose();
   feedback.length = 0;
+  for (const el of outputs.values()) el.remove();
+  outputs.clear();
+  gauges.clear();
+  updateTotal = undefined;
   bindings.clear();
   positions.clear();
   controls?.replaceChildren();
@@ -1675,7 +1639,6 @@ function unmountLayout() {
 /** Rebuild only when changing views. Telemetry must never disturb pointer capture. */
 function mountLayout() {
   if (layout === focusSide) return;
-  unmountLayout();
   layout = focusSide;
   for (const b of hit) mountZone(b);
   receiveControls();
@@ -1776,7 +1739,8 @@ function connectVideo() {
   /** @param {string | Blob} data */
   async function consume(data) {
     try {
-      if (videoSocket !== stream || stream.readyState !== WebSocket.OPEN) return;
+      if (videoSocket !== stream || stream.readyState !== WebSocket.OPEN)
+        return;
       if (typeof data === "string" && data.startsWith("insets:")) {
         insets = data.slice(7).split(",").map(Number);
         return;
@@ -1784,10 +1748,18 @@ function connectVideo() {
       clearTimeout(watchdog);
       next();
       if (typeof data === "string") {
-        if (data === "unchanged") videoGap=0;
-        else if (strip && ["SYNCING INSTRUMENTS","WAITING FOR TEXTURES","CHECK EHSI","CHECK MFD TARGETS"].includes(data)) {
+        if (data === "unchanged") videoGap = 0;
+        else if (
+          strip &&
+          [
+            "SYNCING INSTRUMENTS",
+            "WAITING FOR TEXTURES",
+            "CHECK EHSI",
+            "CHECK MFD TARGETS",
+          ].includes(data)
+        ) {
           videoGap ||= performance.now();
-          if (performance.now()-videoGap>240) discardFrame(data);
+          if (performance.now() - videoGap > 240) discardFrame(data);
         } else discardFrame(data);
       } else {
         const frame = await createImageBitmap(data);
@@ -1800,7 +1772,7 @@ function connectVideo() {
           return;
         }
         strip?.close?.();
-        videoGap=0;
+        videoGap = 0;
         strip = frame;
         if (state) videoAreas.forEach(drawArea);
       }
@@ -1861,9 +1833,13 @@ function connect() {
         if (state) clearPanel();
         return;
       }
-      if (!data.rwrGeometry && Object.keys(data.rwr || {}).length &&
-          data.rwrSource!=="restricted") missingSince ||= performance.now();
-      else missingSince=0;
+      if (
+        !data.rwrGeometry &&
+        Object.keys(data.rwr || {}).length &&
+        data.rwrSource !== "restricted"
+      )
+        missingSince ||= performance.now();
+      else missingSince = 0;
       state = data;
       receiveControls();
       clearTimeout(timeout);

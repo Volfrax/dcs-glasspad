@@ -23,7 +23,7 @@ Tap the bracket button in the lower-right corner of the ICP area (visible in the
 
 ### Other styles
 
-Tap the sliders in the top right of the RWR panel in the main view. Choose **Standard** for the shared GlassPad button layers, switch artwork, rocker surfaces and display fonts. **Volfrax** restores the classic finish. The choice is local to this browser and origin. It changes no DCS settings. A URL override such as `?style=standard` previews a skin without changing the saved choice.
+Tap the sliders in the top right of the RWR panel in the main view. All four finishes use shared GlassPad controls. Choose **Standard** for the default materials. **Volfrax** restores the classic finish. The choice is local to this browser and origin. It changes no DCS settings. A URL override such as `?style=standard` previews a skin without changing the saved choice.
 
 | Upstream GlassPad palette — add `?style=glasspad` | No textures — add `?style=clean` |
 |---|---|
@@ -43,7 +43,7 @@ An expanded ICP preview in the GlassPad palette is also available at [glasspad-e
 
 Every touch zone is mounted through GlassPad’s [primitive library](../../docs/UI_PRIMITIVES.md). The canvas retains the existing panel geometry, legends and instrument rendering. Shared buttons and rockers handle press and release. The switches use shared gestures with optimistic feedback, the ICP Dobber uses the shared spring-return `switch` with `data-gp-axis="4way"`, and all four thumbwheels use the bounded wheel engine. Tap a switch label to select a specific position or swipe the shaft one detent. The two fuel keys send a latched selection. The bracket and double-tap gestures change the local view only.
 
-The light-grey ICP rocker skin and metal toggle SVG layers come from [the upstream examples](../_examples/frontend/). The module ships its own copies because the reference package is excluded from aircraft releases. The weathered panel and powder-coated caps continue to use the shared textures. See [control visuals](../../docs/UI_PRIMITIVE_VISUALS.md) for the layer conventions.
+All finishes mount the shared button, switch, rocker, wheel, screen, radial gauge and fixed display primitives. Studio examples and the aircraft use the same [SVG layers](../../frontend/shared/assets/). The aircraft supplies the cockpit layout, panel markings, scales, DCS command mapping, video decoding and DED cell formatting. Canvas remains the media layer for instrument pixels, inverted DED glyphs and aircraft-specific graphics. See [control visuals](../../docs/UI_PRIMITIVE_VISUALS.md) for the layer conventions.
 
 
 ### Panel map and basic use

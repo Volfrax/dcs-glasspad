@@ -31,8 +31,7 @@
   z-index: 1;
 }
 
-/* F-16 rocker tokens and SVG layers from aircraft/_examples/frontend.
-   Kept aircraft-local so standalone releases do not depend on the Studio pack. */
+/* Aircraft-specific tokens for the shared rocker layers. */
 .f16-icp-rocker {
   --gp-radius: 4.35cqw;
   --gp-cap-bg: #9ea4a8;
@@ -218,4 +217,81 @@
 }
 #panel dialog [aria-pressed="true"]::after {
   content: "  ✓";
+}
+
+/* The shared shaft artwork occupies the center of the larger touch target. */
+#controls .standard-dobber > .gp-layer-bg,
+#controls .standard-dobber > .gp-layer-dynamic {
+  inset: 28%;
+  width: 44%;
+  height: 44%;
+}
+
+[data-skin="classic"] .standard-key {
+  --gp-cap-bg: #857e74;
+  --gp-bevel-top: 3cqh solid #bbb2a3;
+  --gp-bevel-left: 2.5cqh solid #a2998e;
+}
+[data-skin="classic"] .standard-key.round {
+  --gp-cap-bg: #48433f;
+}
+[data-skin="glasspad"] .standard-key {
+  --gp-cap-bg: #596471;
+}
+[data-skin="clean"] .standard-key > .gp-layer-face {
+  background-image: none;
+}
+#controls .standard-key.lit-key {
+  --gp-cap-bg: #405a49;
+}
+#controls .standard-key[data-gp-id="wing"] .gp-layer-markings,
+#controls .standard-key[data-gp-id="center"] .gp-layer-markings {
+  font-size: 27cqh;
+}
+#controls .icp-wheel {
+  overflow: hidden;
+  border: 2px solid #161b21;
+  border-radius: 5%;
+  background: #1b212b;
+}
+.icp-wheel .gp-layer-dynamic {
+  position: absolute;
+  inset: -10px 0 auto;
+  transform: translateY(var(--gp-offset, 0px));
+  pointer-events: none;
+}
+.icp-wheel i {
+  display: block;
+  height: 10px;
+  box-sizing: border-box;
+  border-top: 2px solid #a5b1ba;
+  border-bottom: 3px solid #20252d;
+  background: #707d89;
+}
+
+.f16-output {
+  position: absolute;
+  pointer-events: none;
+}
+.f16-output[data-gp-type="screen"] {
+  --gp-screen-bg: #04090d;
+}
+.f16-output[data-gp-type="gauge_radial"] .gp-layer-dynamic {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--gp-angle));
+  background: currentColor;
+  clip-path: polygon(50% 7%, 52% 14%, 53% 46%, 47% 46%, 48% 14%);
+}
+.f16-output[data-gp-id="forward"] .gp-layer-dynamic {
+  clip-path: polygon(50% 10%, 51% 16%, 51.6% 46%, 48.4% 46%, 49% 16%);
+}
+
+.f16-output[data-gp-id="fuel-total"] {
+  container-type: size;
+  --gp-display-bg: #020406;
+  --gp-display-color: #fafcf6;
+  --gp-display-font: Consolas, Menlo, monospace;
+  --gp-display-size: 78cqh;
+  font-weight: 700;
 }
