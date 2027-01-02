@@ -53,7 +53,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import managed39 as m
 from aircraft.f16c import rwr as rwr42
-import symbols39, json, threading, queue
+import json, threading, queue
 
 def change_files(folder,action):
     """Try normal permissions first. The HTTP service is never the UAC child."""
@@ -79,8 +79,9 @@ def build_app(settings,active_aircraft,folder,profile):
     backend=app.state.bridge.get_backend('f16c')
     p.reader.shared_v4=m.is_v4(folder)
     # Older rollback builds still use v4. Keep each map paired with its reader.
-    import reshade5, reshade33
-    p.reader.catalog_api = reshade5 if m.diagnostic(folder) else reshade33
+    from backend import reshade
+    import reshade33
+    p.reader.catalog_api = reshade if m.is_v5(folder) else reshade33
     backend.use_textures(allowed,p.reader)
     backend.can_trace=m.diagnostic(folder)
     backend.game_folder=folder
@@ -98,17 +99,16 @@ def build_app(settings,active_aircraft,folder,profile):
             started=time.monotonic()
             try:
                 if eligible(pid):
-                    if refs is None:refs=await asyncio.to_thread(symbols39.local_refs,folder)
-                    report=await asyncio.to_thread(symbols39.inspect,pid,refs)
-                    tracks=await asyncio.to_thread(rwr42.decode,report)
+                    if refs is None:refs=await asyncio.to_thread(rwr42.profile,folder)
+                    tracks, draw_count = await asyncio.to_thread(rwr42.capture, pid, refs)
                     if eligible(pid) and time.monotonic()-started<.35 and isinstance(tracks,rwr42.Snapshot):
                         backend.rwr_frame=(started+.36,tracks)
                     else:
                         # A complete central reticle with missing labels is a
                         # visible blink. Missing geometry is a transport gap.
-                        if len(report.get("geometry",[]))==4:
+                        if draw_count==4:
                             backend.rwr_frame=(0,[])
-                        elif not report.get("geometry"):delay=.5
+                        elif not draw_count:delay=.5
                         if not eligible(pid):backend.rwr_frame=(0,[])
                 else:backend.rwr_frame=(0,[])
             except Exception:

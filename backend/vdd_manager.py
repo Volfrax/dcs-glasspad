@@ -1639,17 +1639,14 @@ class _ProcessEntry32W(ctypes.Structure):
 
 
 def is_dcs_running() -> bool:
-    """Return True if a ``DCS.exe`` process is currently running on Windows.
+    """Return whether DCS.exe is running, including a minimized game."""
+    return find_dcs_pid() is not None
 
-    Uses ``CreateToolhelp32Snapshot`` directly via ``ctypes`` so disabling or
-    removing the Virtual Display can be skipped safely while the game is open
-    (zero extra dependencies).
 
-    Returns:
-        ``True`` when ``DCS.exe`` is found in the process table, else ``False``.
-    """
+def find_dcs_pid() -> int | None:
+    """Return a DCS.exe process ID from the Windows snapshot, or None."""
     if sys.platform != "win32":
-        return False
+        return None
 
     from ctypes import wintypes
 
@@ -1665,15 +1662,15 @@ def is_dcs_running() -> bool:
 
     snap = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
     if not snap or snap == _INVALID_HANDLE_VALUE:
-        return False
+        return None
     try:
         entry = _ProcessEntry32W()
         entry.dwSize = ctypes.sizeof(_ProcessEntry32W)
         ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
         while ok:
             if entry.szExeFile.lower() == "dcs.exe":
-                return True
+                return int(entry.th32ProcessID)
             ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snap)
-    return False
+    return None

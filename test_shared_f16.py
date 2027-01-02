@@ -1,0 +1,56 @@
+"""Offline regression for the combined F-16C host and shared provider."""
+
+import math
+import struct
+import unittest
+from unittest.mock import patch
+
+from aircraft.f16c import rwr
+
+
+def draw(role, cells, x, y):
+    """Build a live indexed draw with translated camera and UV centers."""
+    matrix = [0.0] * 16
+    matrix[2] = matrix[5] = 1
+    matrix[3], matrix[7] = 1 + x / 2750, 2 + y / 2750
+    vertices = bytearray()
+    order = []
+    for i, cell in enumerate(cells):
+        u, v = cell if isinstance(cell, tuple) else ((cell % 7 + .5)/7, (cell // 7 + .5)/7)
+        for a, b in ((-1,-1), (1,-1), (1,1), (-1,1)):
+            vertices.extend(struct.pack("<12x2f", u + a*.02, v + b*.02))
+        order.extend(i*4+j for j in (0,1,2,0,2,3))
+    return dict(sheet=role, instances=1, topology=4, stride=20,
+                vertices=bytes(vertices), order=tuple(order),
+                constants=struct.pack("<16f", *matrix))
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.arms = [draw("marks", [18], x, y)
+                     for x,y in ((17.38,0),(-17.38,0),(0,17.38),(0,-17.38))]
+
+    def test_live(self):
+        geometry = [draw("text", [4,9], 30,40), draw("text", [4,9], -30,-40),
+                    draw("marks", [4], 30,49),
+                    *(draw("marks", [tuple(uv)], 30,40)
+                      for uv in rwr.CONFIG["outlines"].values()), *self.arms]
+        with patch("backend.rwr.sample", return_value=dict(geometry=geometry)) as sample:
+            snapshot, count = rwr.capture(100, "profile")
+            sample.assert_called_once_with(100, "profile")
+        self.assertEqual(count, len(geometry))
+        state = dict(rwrSource="hmd", rwr=["16", "16"])
+        rwr.apply(state, snapshot)
+        a, b = state["contacts"]
+        self.assertTrue(a["primary"])
+        self.assertFalse(b["primary"])
+        self.assertAlmostEqual(a["caret"], 9, places=2)
+        self.assertAlmostEqual(a["az"], math.atan2(30,40), places=4)
+        self.assertAlmostEqual(a["radius"], 50, places=2)
+        self.assertEqual([d["kind"] for d in snapshot.overlays], list(rwr.CONFIG["outlines"]))
+
+    def test_blink_and_loss(self):
+        self.assertIsInstance(rwr.decode(dict(geometry=self.arms)), rwr.Snapshot)
+        self.assertIsNone(rwr.decode(dict(geometry=self.arms[:-1])))
+        self.assertIsNone(rwr.decode(dict(geometry=self.arms, recorded=5)))
+        self.assertIsNone(rwr.decode(dict(geometry=self.arms, skipped=1)))
