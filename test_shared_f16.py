@@ -54,3 +54,22 @@ class AdapterTests(unittest.TestCase):
         self.assertIsNone(rwr.decode(dict(geometry=self.arms[:-1])))
         self.assertIsNone(rwr.decode(dict(geometry=self.arms, recorded=5)))
         self.assertIsNone(rwr.decode(dict(geometry=self.arms, skipped=1)))
+
+
+class LauncherTests(unittest.TestCase):
+    def test_worker_uses_selected_factory(self):
+        """Exercise the actual server thread without opening a network port."""
+        from backend import gui
+        from unittest.mock import AsyncMock, Mock
+
+        settings = Mock(host="127.0.0.1", port=8130)
+        controller = gui.ServerController(settings=settings, active_aircraft="f16c")
+        self.assertIs(controller.app_factory, gui.create_app)
+        controller.app_factory = Mock()
+        with patch.object(gui.uvicorn, "Config"), patch.object(gui.uvicorn, "Server") as server:
+            server.return_value.serve = AsyncMock()
+            controller.start()
+            controller._thread.join(3)
+            self.assertIsNone(controller.last_error)
+            controller.app_factory.assert_called_once_with(settings, active_aircraft="f16c")
+            server.return_value.serve.assert_awaited_once()

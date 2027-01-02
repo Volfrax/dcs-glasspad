@@ -112,6 +112,8 @@ def build_app(settings,active_aircraft,folder,profile):
                         if not eligible(pid):backend.rwr_frame=(0,[])
                 else:backend.rwr_frame=(0,[])
             except Exception:
+                import logging
+                logging.getLogger(__name__).exception("RWR sampling failed")
                 backend.rwr_frame=(0,[])
                 delay=4
             await asyncio.sleep(max(.035,delay-(time.monotonic()-started)))

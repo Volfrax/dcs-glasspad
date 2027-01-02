@@ -93,6 +93,8 @@ class ServerController:
         self._saved_games_dir = saved_games_dir
         self._thread: threading.Thread | None = None
         self._server: uvicorn.Server | None = None
+        # Companions may supply a lifespan with instrument workers.
+        self.app_factory = create_app
         self._fastapi_app: Any = None
         self._lock = threading.Lock()
         self._started_event = threading.Event()
@@ -170,7 +172,7 @@ class ServerController:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
-            self._fastapi_app = create_app(self.settings, active_aircraft=self._active_aircraft)
+            self._fastapi_app = self.app_factory(self.settings, active_aircraft=self._active_aircraft)
             if hasattr(self._fastapi_app.state, "set_live_feed"):
                 self._fastapi_app.state.set_live_feed(self._live_feed)
             if self._saved_games_dir is not None:
