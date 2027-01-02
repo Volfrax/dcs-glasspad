@@ -91,9 +91,14 @@ def decode(report):
     return result
 
 
+def needs_geometry(state):
+    """Use live cockpit state for both mission types, independent of Tacview."""
+    return state.get("rwrSource") in ("hmd", "empty", "unavailable")
+
+
 def apply(state,tracks):
     """Use the visible instrument snapshot even when the helmet has no bearing."""
-    if state.get('rwrSource') not in ('hmd','empty','unavailable') or not isinstance(tracks,Snapshot):return
+    if not needs_geometry(state) or not isinstance(tracks,Snapshot):return
     labels=state.get('rwr') or []
     left=list(labels.values() if isinstance(labels,dict) else labels)
     chosen=[]
