@@ -49,6 +49,17 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(a["radius"], 50, places=2)
         self.assertEqual([d["kind"] for d in snapshot.overlays], list(rwr.CONFIG["outlines"]))
 
+    def test_atlas_and_duplicate_emitters(self):
+        for cell, char in enumerate(" -/0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+            self.assertEqual(rwr.decode_label(f"text/{cell}"), char.strip() or None)
+        self.assertIsNone(rwr.decode_label("text/4,40"))
+        self.assertIsNone(rwr.decode_label("marks/4"))
+        draws = [draw("text", cells, x, 40) for x, cells in enumerate(
+            ([4,4], [4,4], [18,6], [8,3], [4,8], [4,9], [5,12], [6,3], [4,4]))]
+        state = dict(rwrSource="hmd", rwr=["11","11","E3","50","15","16","29","30"])
+        rwr.apply(state, rwr.decode(dict(geometry=draws + self.arms)))
+        self.assertEqual([track["code"] for track in state["contacts"]], state["rwr"])
+
     def test_blink_and_loss(self):
         self.assertIsInstance(rwr.decode(dict(geometry=self.arms)), rwr.Snapshot)
         self.assertIsNone(rwr.decode(dict(geometry=self.arms[:-1])))
