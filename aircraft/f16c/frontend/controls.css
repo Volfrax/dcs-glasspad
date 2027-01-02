@@ -254,19 +254,9 @@
   border-radius: 5%;
   background: #1b212b;
 }
-.icp-wheel .gp-layer-dynamic {
-  position: absolute;
-  inset: -10px 0 auto;
-  transform: translateY(var(--gp-offset, 0px));
-  pointer-events: none;
-}
-.icp-wheel i {
-  display: block;
-  height: 10px;
-  box-sizing: border-box;
-  border-top: 2px solid #a5b1ba;
-  border-bottom: 3px solid #20252d;
-  background: #707d89;
+.icp-wheel .gp-drum-strip {
+  --gp-drum-period: 14cqmin;
+  background-image: url("/static/shared/assets/tread.svg");
 }
 
 .f16-output {

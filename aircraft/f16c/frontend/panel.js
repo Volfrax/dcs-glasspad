@@ -48,10 +48,6 @@ let lastTap = null;
 const switchKeys = ["roll", "pitch", "master", "laser"];
 /** @type {Map<string, number>} */
 const pulseTimers = new Map();
-/** @type {Set<string>} */
-const pressed = new Set();
-/** @type {Map<string, number>} */
-const flashes = new Map();
 /** @type {F16Hit[]} */
 const hit = [];
 /**
@@ -683,9 +679,6 @@ function icp() {
 }
 /** @param {number} v */
 const bounded = (v) => Math.max(0, Math.min(1, v));
-const travel = 220;
-/** @type {Map<string, number>} */
-const wheelValues = new Map();
 /** @param {F16WheelId} id @param {number} x @param {number} y */
 function wheel(id, x, y) {
   zone(id, x - 5, y - 4, 40, 111, { wheel: id });
@@ -762,7 +755,7 @@ function auxSwitch(x, y, arg, labels, ids) {
       cy = y + (i - 1) * shift;
     const w = i === 1 ? 25 : arg === "gain" ? 43 : 68;
     zone(ids[i], cx - w / 2, cy - 10.5, w, 21, { detent: [arg, i] });
-    txt(cx, cy, s, 12, flashes.has(ids[i]) || pressed.has(ids[i]) ? A : W, w);
+    txt(cx, cy, s, 12, positions.get(arg) === i ? A : W, w);
   });
   zone(arg, x - 12, y - 14, 24, 28, { shaft: arg });
 }
@@ -1276,27 +1269,9 @@ function invalidate() {
     });
 }
 
-/** Keep brief taps visible for a minimum of 125 ms, independent of DCS latency.
- * @param {string} id @param {boolean} active */
-function highlight(id, active) {
-  if (active) {
-    pressed.add(id);
-    clearTimeout(flashes.get(id));
-    flashes.set(
-      id,
-      setTimeout(() => {
-        flashes.delete(id);
-        invalidate();
-      }, 125),
-    );
-  } else pressed.delete(id);
-  invalidate();
-}
-
 /** Release only contacts whose press reached the control socket.
  * @param {string} id @param {boolean} active */
 function momentary(id, active) {
-  highlight(id, active);
   if (active) {
     if (send(id, "press")) held.add(id);
   } else if (held.delete(id)) send(id, "release");
@@ -1373,53 +1348,39 @@ function mountLever(el, id) {
  * @param {HTMLButtonElement} el @param {F16WheelId} id */
 function mountWheel(el, id) {
   Object.assign(el.dataset, {
-    gpType: "scroll_wheel",
-    gpMode: "bounded",
+    gpType: "dial",
+    gpVariant: "linear",
+    gpAxis: "vertical",
     gpMin: "0",
     gpMax: "1",
-    gpTravel: String(travel),
-    gpStep: String(travel * 0.05),
     gpFlush: "40",
     gpSettle: "300",
   });
   el.classList.add("gp-layered", "icp-wheel");
-  el.dataset.gpPeriod = "10";
   const drum = document.createElement("span");
   drum.className = "gp-layer-dynamic";
-  for (let i = 0; i < 21; i++) drum.append(document.createElement("i"));
+  const tread = document.createElement("span");
+  tread.className = "gp-drum-strip";
+  drum.append(tread);
   el.append(drum);
   let live = true;
   // The shared wheel handles motion and braking. Preserve the F-16 half-tap
   // shortcut only for stationary contacts that did not interrupt coasting.
   let tap = false;
-  let lastAxis = NaN;
-  /** Ignore the bounded wheel's forced final flush if already delivered.
-   * @param {number} value */
+  /** @param {number} value */
   function sendAxis(value) {
-    if (!live || !state || !socket?.isOpen() || lastAxis === value) return;
-    lastAxis = value;
-    socket.send({ type: "axis", key: id, value });
+    if (live && state && socket?.isOpen())
+      socket.send({ type: "axis", key: id, value: Number(value.toFixed(4)) });
   }
   el.addEventListener("pointerdown", (ev) => {
-    if ("isMoving" in wheel && !wheel.isMoving()) tap = ev.button === 0;
+    tap = ev.button === 0 && "isMoving" in wheel && !wheel.isMoving();
   });
   el.addEventListener("pointermove", () => {
     tap = false;
   });
   const wheel = mount(el, {
-    onLocalValue(value) {
-      if (!live) return;
-      wheelValues.set(id, value);
-      invalidate();
-    },
     onDelta(motion) {
       if ("value" in motion) sendAxis(motion.value);
-    },
-    onInteractStart() {
-      if (live) highlight(id, true);
-    },
-    onInteractStop() {
-      if (live) highlight(id, false);
     },
   });
   if (!("isMoving" in wheel)) throw new Error("Expected a wheel");
@@ -1430,22 +1391,18 @@ function mountWheel(el, id) {
     const box = el.getBoundingClientRect();
     const direction = ev.clientY < box.top + box.height / 2 ? 1 : -1;
     const value = Number(
-      bounded((wheelValues.get(id) ?? 0) + direction * 0.05).toFixed(4),
+      bounded(wheel.boundedValue + direction * 0.05).toFixed(4),
     );
     wheel.setLocalBoundedValue(value);
     sendAxis(value);
   });
   feedback.push(() => {
-    if (wheel.isUserActive()) return;
-    const value = bounded(state?.args?.[id] ?? 0);
-    lastAxis = Number(value.toFixed(4));
-    wheel.setState({ value });
-    wheelValues.set(id, value);
+    const value = state?.args?.[id];
+    if (typeof value === "number") wheel.setState({ value });
   });
   cleanup.push(() => {
     live = false;
-    wheel.setLocalBoundedValue(0);
-    wheelValues.delete(id);
+    wheel.disposeDial();
   });
 }
 
@@ -1552,10 +1509,8 @@ function mountNavigation(el, b) {
     onPress(_, ev) {
       x = ev.clientX;
       y = ev.clientY;
-      if (b.id === "expand") highlight(b.id, true);
     },
     onRelease(_, ev, cancelled) {
-      if (b.id === "expand") highlight(b.id, false);
       if (
         cancelled ||
         held.size ||
@@ -1608,7 +1563,6 @@ function mountZone(b) {
       if (b.detent) {
         if (active && state) bindings.get(b.detent[0])?.request(b.detent[1]);
       } else if (b.id === "wing" || b.id === "center") {
-        highlight(b.id, active);
         if (active) send(b.id, "press");
       } else momentary(b.id, active);
     }).dispose,
@@ -1631,7 +1585,6 @@ function unmountLayout() {
   bindings.clear();
   positions.clear();
   controls?.replaceChildren();
-  pressed.clear();
   hatDir = "";
   layout = null;
 }
