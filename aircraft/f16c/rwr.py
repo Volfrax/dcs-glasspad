@@ -8,6 +8,18 @@ import struct
 CONFIG = json.loads((Path(__file__).parent / "data/rwr.json").read_text("utf8"))
 
 
+def decode_label(key):
+    """Read the F-16 font in draw order. Unknown cells invalidate the whole label."""
+    role, _, cells = key.partition("/")
+    if role != "text":
+        return None
+    alphabet = CONFIG["characters"]
+    indices = cells.split(",")
+    if not all(i.isdecimal() and int(i) < len(alphabet) for i in indices):
+        return None
+    return "".join(alphabet[int(i)] for i in indices).strip() or None
+
+
 def profile(bin_dir):
     """Build once per installation from local cockpit assets, outside the frame loop."""
     from backend.rwr import Profile, alpha_signature
@@ -66,8 +78,8 @@ def decode(report):
                 if abs(u - a) < .045 and abs(v - b) < .045:
                     result.overlays.append(dict(kind=kind, x=x, y=y))
                     break
-        code = CONFIG["labels"].get(key)
-        if not key.startswith("text/") or not code or not .275 < radius < 115.5:
+        code = decode_label(key)
+        if not code or not .275 < radius < 115.5:
             continue
         # Shared coordinates increase downwards. The panel uses clockwise
         # radians from twelve o'clock and positive upward caret offsets.
