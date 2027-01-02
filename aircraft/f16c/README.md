@@ -5,7 +5,7 @@ A community-contributed **F-16C Block 50** touch panel for DCS GlassPad. It turn
 **Created by Volfrax and ChatGPT (AI-assisted).**
 
 > [!IMPORTANT]
-> The stock launcher provides controls, telemetry and optional window capture. The [Volfrax companion source](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v43/DIRECT.md) adds the Windows direct reader and local single-player RWR sampling. This module alone never installs ReShade.
+> The stock launcher provides controls, telemetry and optional window capture. The [Volfrax companion source](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v43/DIRECT.md) adds the Windows direct reader and RWR sampling in missions that grant sensor export. This module alone never installs ReShade.
 
 ## Preview
 
@@ -105,7 +105,7 @@ For the scope the companion samples matching font and indication draws at up to 
 
 ### Developer example
 
-See [calibration](data/rwr.json), [adapter](rwr.py) and the [working host](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v43/gui42.py). With both branches present, use this pattern inside a local mission worker with a connected viewer and fresh, permitted cockpit exports.
+See [calibration](data/rwr.json), [adapter](rwr.py) and the [working host](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v43/gui42.py). With both branches present, use this pattern inside a mission worker with a connected viewer and fresh, permitted cockpit exports.
 
 ```python
 import asyncio
