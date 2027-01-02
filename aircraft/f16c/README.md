@@ -101,7 +101,29 @@ When bearings stay unavailable, the scope shows `NO BRG` after a short delay. No
 
 The companion calls `Panel.use_textures(get_pid, driver)` before server startup. The driver supplies the catalog API, a reader, a transient error type and a PNG packer. The F-16 adapter in `texture.py` looks for the two MFDs and EHSI, checks compass marks and attempts to reacquire fresh resources after mission reloads. The browser requests one frame ahead and applies inset metadata in order. No second desktop is needed in this mode.
 
-For the scope the companion samples matching font and indication draws at up to 6 Hz. It reads two local atlas signatures and passes draw records to `rwr.decode`. Four reticle marks establish the center. The decoder projects symbol offsets into the instrument plane. Radius is a display coordinate, never a measured range. The host supplies `Panel.rwr_frame = (monotonic_expiry, snapshot)`. Only matching exported labels consume bearings, including duplicate labels. Restricted feeds remain blank. Geometry requires visible draws and a compatible DCS build. Only 15, 16, 29, E3 and 50 have mappings. Circle and square identification and missile flash timing still need cockpit verification. NumPy is needed only for the optional reader.
+For the scope the companion samples matching font and indication draws at up to 6 Hz. It reads two local atlas signatures and passes draw records to `rwr.decode`. Four reticle marks establish the center. The decoder projects symbol offsets into the instrument plane. Radius is a display coordinate, never a measured range. The host supplies `Panel.rwr_frame = (monotonic_expiry, snapshot)`. Only matching exported labels consume bearings, including duplicate labels. Restricted feeds remain blank. Geometry requires visible draws and a compatible DCS build. Only 15, 16, 29, E3 and 50 have mappings. Circle and square identification and missile flash timing still need cockpit verification. The optional reader requires the [shared RWR provider](https://github.com/omltcat/dcs-glasspad/pull/6) and its matching native add-on. The stock launcher can run without either.
+
+### Developer example
+
+See [calibration](data/rwr.json), [adapter](rwr.py) and the [working host](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v43/gui42.py). With both branches present, use this pattern inside a local mission worker with a connected viewer and fresh, permitted cockpit exports.
+
+```python
+import asyncio
+import time
+from aircraft.f16c import rwr
+
+# Cache once per DCS installation.
+selection = await asyncio.to_thread(rwr.profile, bin_dir)
+# Schedule at most six times per second, with one request in flight.
+started = time.monotonic()
+snapshot, count = await asyncio.to_thread(rwr.capture, pid, selection)
+if still_eligible(pid) and time.monotonic() - started < 0.35 and snapshot is not None:
+    panel.rwr_frame = (started + 0.36, snapshot)
+```
+
+The host supplies the PID, DCS bin directory and eligibility check. Clear the frame on disconnect, mission change or provider failure. A complete reticle with no text is an empty snapshot and must clear previous symbols immediately. A missing or malformed frame returns None. Allow the previous frame to expire and back off if count is zero.
+
+For a new aircraft follow the [discovery and replay guide](https://github.com/Volfrax/dcs-glasspad/blob/feat/shared-rwr/docs/RWR_CAPTURE.md). For this example use the local F-16C Cockpit/IndicationResources/RWR directory as the sheet root and data/rwr.json as the profile. Verify the two materials, six indices per quad, UV offset, matrix axes and four trailing reticle arms before mapping labels. Recalibrate every one of these for a different instrument. Angular placement uses atan2(x, -y). Outline centers are independent of label order. Never redistribute the source textures.
 
 **CH** and **FL** show the visible chaff and flare quantities from CMDS indication 16 in all three layouts. Zero means depleted. Dashes mean missing or unreadable data. Update the F-16C Lua module along with the panel to receive these fields. Verify both counters against the cockpit after changing loadouts.
 
