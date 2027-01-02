@@ -132,3 +132,20 @@ textures. Their association with the RWR is unconfirmed. The current shared
 geometry reader cannot match BC3 alpha, and no Hornet decoder is supplied.
 The independent DX11 test verified discovery and geometry for a rectangular
 RGBA8 sheet with a non-indexed draw.
+
+## Live integration
+
+Use the same calibration for replay and live frames. Pass the geometry from
+`sample(pid, profile)` directly to `backend.rwr_geometry.project(draws, cfg)`.
+It accepts raw buffers and the preview tool's hex records. Each returned key
+and x/y pair corresponds to one input draw in order, excluding the trailing
+reference marks. Positive y points down. Use `quad_centers(draw, cfg)` for
+nonuniform atlas regions. Set `opposite_tolerance` in scope units only for
+reticles with opposing arms. Reject incomplete samples when `skipped` is
+nonzero or `recorded` differs from the geometry length. Check `instances`
+before assigning one position per draw.
+
+The [F-16C adapter](https://github.com/Volfrax/dcs-glasspad/blob/feat/f16c-volfrax/aircraft/f16c/rwr.py)
+shows how to cache a profile, match repeated labels and preserve blinking.
+See the [combined host](https://github.com/Volfrax/dcs-glasspad/blob/volfrax/f16c-v43/gui42.py)
+for scheduling and expiration.

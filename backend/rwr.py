@@ -162,7 +162,7 @@ def _inspect(pid, profile):
             _, seq, n, ignored = struct.unpack("<4I", ct.string_at(base, 16))
             if not ack or ack != seq or n > 64:
                 raise RuntimeError("Trace changed")
-            report = dict(info, skipped=ignored, materials=[], geometry=[])
+            report = dict(info, recorded=n, skipped=ignored, materials=[], geometry=[])
             names = list(refs)
             count = ct.c_uint32.from_address(options + 24).value
             if count > 256:
@@ -223,6 +223,7 @@ def _inspect(pid, profile):
                         order=tuple(order),
                         stride=stride,
                         topology=topology,
+                        instances=instances,
                         constants=ct.string_at(start + 56, size),
                     )
                 )
