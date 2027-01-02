@@ -1,5 +1,5 @@
 /** Aircraft-local visual settings. Switching never sends cockpit commands. */
-import { fixedDisplay } from "/static/shared/primitives/fixed_display.js";
+import { mount } from "/static/shared/primitives.js";
 
 const names = {
   classic: "Volfrax",
@@ -99,7 +99,9 @@ export function keyLayers(el, b) {
 function counter(id) {
   const el = document.getElementById(id);
   if (!el) throw new Error("Missing CMDS counter");
-  const render = fixedDisplay(el);
+  el.dataset.gpId = id;
+  const display = mount(el);
+  if ("isMoving" in display) throw new Error("Expected a counter");
   return (/** @type {number | undefined} */ value) => {
     const text =
       typeof value === "number" &&
@@ -109,7 +111,7 @@ function counter(id) {
         ? String(value)
         : "--";
     el.dataset.digits = String(text.length);
-    render(text);
+    display.setState({ text });
   };
 }
 const ch = counter("chaff"),
