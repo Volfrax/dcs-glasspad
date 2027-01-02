@@ -97,3 +97,14 @@ class LauncherTests(unittest.TestCase):
             self.assertIsNone(controller.last_error)
             controller.app_factory.assert_called_once_with(settings, active_aircraft="f16c")
             server.return_value.serve.assert_awaited_once()
+
+
+class SensorRightsTests(unittest.TestCase):
+    def test_live_source_without_external_log(self):
+        for source in ("hmd", "empty", "unavailable"):
+            self.assertTrue(rwr.needs_geometry(dict(rwrSource=source)))
+        for source in ("restricted", "tws", None):
+            state = dict(rwrSource=source)
+            self.assertFalse(rwr.needs_geometry(state))
+            rwr.apply(state, rwr.Snapshot())
+            self.assertNotIn("rwrGeometry", state)

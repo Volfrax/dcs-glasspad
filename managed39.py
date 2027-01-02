@@ -314,7 +314,6 @@ class Gate:
         self.log=profile/'Logs/dcs.log'
         self.signature=None
         self.valid=False
-        self.local=False
         self.pid=None
         self.next_check=0
 
@@ -325,8 +324,6 @@ class Gate:
             if sig!=self.signature:
                 log=self.log.read_text('utf-8-sig',errors='replace')
                 self.valid=cockpit_ready(log,self.folder)
-                last=log.rsplit("Dispatcher (Main): Stop",1)[-1]
-                self.local=("Running in single player mode." in last and "Running in multiplayer" not in last and "PlayerSensors=[1]" in last)
                 self.signature=sig
             if not self.valid:
                 self.pid=None

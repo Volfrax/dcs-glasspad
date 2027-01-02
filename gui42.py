@@ -88,9 +88,9 @@ def build_app(settings,active_aircraft,folder,profile):
 
     backend.rwr_enabled=backend.can_trace
     def eligible(pid):
-        return (pid and pid==allowed() and backend.rwr_enabled and gate.local
+        return (pid and pid==allowed() and backend.rwr_enabled
                 and backend.textures.users and time.monotonic()-backend.last_packet<1
-                and backend.payload.get("rwrSource") in ("hmd","empty","unavailable") and backend.payload.get("rwr"))
+                and rwr42.needs_geometry(backend.payload) and backend.payload.get("rwr"))
     async def sample_rwr():
         refs=None
         while True:
