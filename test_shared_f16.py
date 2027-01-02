@@ -60,6 +60,19 @@ class AdapterTests(unittest.TestCase):
         rwr.apply(state, rwr.decode(dict(geometry=draws + self.arms)))
         self.assertEqual([track["code"] for track in state["contacts"]], state["rwr"])
 
+    def test_numeric_and_mixed_labels(self):
+        """Exercise all numeric draws up to the four-quad capture limit."""
+        alphabet = " -/0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        labels = [str(n).zfill(width) for width in range(1, 5) for n in range(10**width)]
+        labels.extend(["SA5", "SA6", "SA-5", "SA-6", "E3", "S", "L", "5", "5", "6"])
+        for start in range(0, len(labels), 16):
+            batch = labels[start:start + 16]
+            draws = [draw("text", [alphabet.index(c) for c in code], x, 40)
+                     for x, code in enumerate(batch)]
+            state = dict(rwrSource="hmd", rwr=batch[::-1])
+            rwr.apply(state, rwr.decode(dict(geometry=draws + self.arms)))
+            self.assertEqual([track["code"] for track in state["contacts"]], batch)
+
     def test_blink_and_loss(self):
         self.assertIsInstance(rwr.decode(dict(geometry=self.arms)), rwr.Snapshot)
         self.assertIsNone(rwr.decode(dict(geometry=self.arms[:-1])))
